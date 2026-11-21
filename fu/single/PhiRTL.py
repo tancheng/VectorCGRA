@@ -134,7 +134,8 @@ class PhiRTL(Fu):
       if s.reset | s.clear:
         for i in range (2 ** s.CtrlAddrType.nbits):
           s.first[i] <<= b1(1)
-      if ((s.recv_opt.msg.operation == OPT_PHI_CONST) | (s.recv_opt.msg.operation == OPT_PHI_START)) & s.reached_vector_factor:
+      if ((s.recv_opt.msg.operation == OPT_PHI_CONST) | (s.recv_opt.msg.operation == OPT_PHI_START)) & \
+         s.reached_vector_factor & s.recv_opt.val & s.recv_opt.rdy:
         s.first[s.ctrl_addr_inport] <<= b1(0)
 
   def line_trace(s):
