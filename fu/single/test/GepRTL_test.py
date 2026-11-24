@@ -11,6 +11,7 @@ Author : Shangkun Li
 import pytest
 from itertools import product
 from pymtl3 import *
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..GepRTL import GepRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
@@ -241,6 +242,41 @@ def test_gep_2d_const():
                    src_in0, src_in1, src_in2, src_const, src_opt,
                    src_from_ctrl, sink_out)
   run_sim(th)
+
+
+def test_gep_2d_operands(cmdline_opts):
+  Data, Ctrl, Port, Payload, Packet = make_types()
+  dut = config_model_with_cmdline_opts(GepRTL(Packet, 4, 1), cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.recv_from_ctrl_mem.msg @= Payload(CMD_CONFIG_GEP_STRIDE, Data(3, 1), 0, Ctrl(0), 0)
+  dut.recv_from_ctrl_mem.val @= 1
+  dut.sim_tick()
+  dut.recv_from_ctrl_mem.val @= 0
+
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_in[1].val @= 1
+  dut.recv_in[0].msg @= Data(0xfffffffe, 1)
+  dut.recv_in[1].msg @= Data(5, 1)
+  dut.recv_in[2].msg @= Data(9, 0)
+  dut.recv_const.msg @= Data(20, 0)
+
+  for opcode, result in ((OPT_GEP_2D, Data(22, 0)), (OPT_GEP_2D_CONST, Data(19, 1))):
+    dut.recv_opt.msg @= Ctrl(opcode, [Port(1), Port(2), Port(3), Port(0)])
+    selected, unused = (dut.recv_const, dut.recv_in[2]) if opcode == OPT_GEP_2D_CONST else (dut.recv_in[2], dut.recv_const)
+    for valid, ready, unused_valid in ((0, 1, 1), (1, 0, 1), (1, 1, 0)):
+      selected.val @= valid
+      unused.val @= unused_valid
+      dut.send_out[0].rdy @= ready
+      dut.sim_eval_combinational()
+      fire = valid & ready
+      signals = (dut.send_out[0].val, dut.recv_opt.rdy, dut.recv_in[0].rdy, dut.recv_in[1].rdy, selected.rdy, unused.rdy)
+      if tuple(map(int, signals)) != (valid, fire, fire, fire, fire, 0):
+        pytest.fail(f"Unexpected handshake for opcode {opcode}: {signals}")
+      if valid and dut.send_out[0].msg != result:
+        pytest.fail(f"Expected {result}, got {dut.send_out[0].msg}")
+      dut.sim_tick()
 
 
 #-------------------------------------------------------------------------
