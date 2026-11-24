@@ -244,7 +244,7 @@ def test_gep_2d_const():
   run_sim(th)
 
 
-def test_gep_2d_operands(cmdline_opts):
+def test_gep_operands(cmdline_opts):
   Data, Ctrl, Port, Payload, Packet = make_types()
   dut = config_model_with_cmdline_opts(GepRTL(Packet, 4, 1), cmdline_opts, [])
   dut.apply(DefaultPassGroup())
@@ -262,18 +262,29 @@ def test_gep_2d_operands(cmdline_opts):
   dut.recv_in[2].msg @= Data(9, 0)
   dut.recv_const.msg @= Data(20, 0)
 
-  for opcode, result in ((OPT_GEP_2D, Data(22, 0)), (OPT_GEP_2D_CONST, Data(19, 1))):
+  # Every operation consumes in0. The other operand ports depend on the address mode.
+  cases = (
+    (OPT_GEP_2D, Data(22, 0), (dut.recv_in[1], dut.recv_in[2])),
+    (OPT_GEP, Data(3, 1), (dut.recv_in[1],)),
+    (OPT_GEP_2D_CONST, Data(19, 1), (dut.recv_in[1], dut.recv_const)),
+    (OPT_GEP_CONST, Data(18, 1), (dut.recv_const,)),
+  )
+  ports = (dut.recv_in[1], dut.recv_in[2], dut.recv_const)
+  for opcode, result, operands in cases:
     dut.recv_opt.msg @= Ctrl(opcode, [Port(1), Port(2), Port(3), Port(0)])
-    selected, unused = (dut.recv_const, dut.recv_in[2]) if opcode == OPT_GEP_2D_CONST else (dut.recv_in[2], dut.recv_const)
-    for valid, ready, unused_valid in ((0, 1, 1), (1, 0, 1), (1, 1, 0)):
-      selected.val @= valid
-      unused.val @= unused_valid
+    for valid, ready in ((0, 1), (1, 0), (1, 1)):
+      for port in ports:
+        port.val @= 1 if port in operands else 1 - valid
+      operands[-1].val @= valid
       dut.send_out[0].rdy @= ready
       dut.sim_eval_combinational()
       fire = valid & ready
-      signals = (dut.send_out[0].val, dut.recv_opt.rdy, dut.recv_in[0].rdy, dut.recv_in[1].rdy, selected.rdy, unused.rdy)
-      if tuple(map(int, signals)) != (valid, fire, fire, fire, fire, 0):
+      signals = (dut.send_out[0].val, dut.recv_opt.rdy, dut.recv_in[0].rdy)
+      if tuple(map(int, signals)) != (valid, fire, fire):
         pytest.fail(f"Unexpected handshake for opcode {opcode}: {signals}")
+      for port in ports:
+        if int(port.rdy) != (fire if port in operands else 0):
+          pytest.fail(f"Unexpected ready on {port} for opcode {opcode}")
       if valid and dut.send_out[0].msg != result:
         pytest.fail(f"Expected {result}, got {dut.send_out[0].msg}")
       dut.sim_tick()
