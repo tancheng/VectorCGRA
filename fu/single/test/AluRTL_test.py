@@ -8,7 +8,9 @@ Author : Cheng Tan
   Date : November 27, 2019
 """
 
+import pytest
 from pymtl3 import *
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..AdderRTL import AdderRTL
 from ..LogicRTL import LogicRTL
 from ..MulRTL import MulRTL
@@ -155,6 +157,42 @@ def test_shifter():
                    src_in0, src_in1, src_const, src_opt,
                    sink_out)
   run_sim(th)
+
+def test_shifter_operands(cmdline_opts):
+  Data = mk_data(32, 1)
+  Ctrl = mk_ctrl(2, 1)
+  Payload = mk_cgra_payload(Data, b3, Ctrl, b3)
+  Packet = mk_intra_cgra_pkt(1, 1, 1, Payload)
+  dut = config_model_with_cmdline_opts(ShifterRTL(Packet, 2, 1), cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_in[0].msg @= Data(0x80000001, 1)
+  dut.recv_in[1].msg @= Data(1, 1)
+
+  cases = (
+    (OPT_LLS, Data(3, 0), Data(2, 1)),
+    (OPT_LLS_CONST, Data(3, 0), Data(8, 0)),
+    (OPT_LLS_CONST, Data(32, 1), Data(0, 1)),
+    (OPT_LRS, Data(3, 0), Data(0x40000000, 1)),
+  )
+  for opcode, constant, expected in cases:
+    dut.recv_const.msg @= constant
+    dut.recv_opt.msg @= Ctrl(opcode, [b2(1), b2(2)])
+    selected, unused = (dut.recv_const, dut.recv_in[1]) if opcode == OPT_LLS_CONST else (dut.recv_in[1], dut.recv_const)
+    for valid, ready in ((0, 1), (1, 0), (1, 1)):
+      selected.val @= valid
+      unused.val @= 1 - valid
+      dut.send_out[0].rdy @= ready
+      dut.sim_eval_combinational()
+      fire = valid & ready
+      handshake = (dut.send_out[0].val, dut.recv_opt.rdy, dut.recv_in[0].rdy, selected.rdy, unused.rdy)
+      if tuple(map(int, handshake)) != (valid, fire, fire, fire, 0):
+        pytest.fail(f"Unexpected handshake for opcode {opcode}: {handshake}")
+      if valid and dut.send_out[0].msg != expected:
+        pytest.fail(f"Expected {expected}, got {dut.send_out[0].msg}")
+      dut.sim_tick()
 
 def test_mul():
   FU = MulRTL

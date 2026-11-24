@@ -60,27 +60,19 @@ class ShifterRTL(Fu):
         if s.recv_opt.msg.fu_in[1] != FuInType(0):
           s.in1 @= s.recv_opt.msg.fu_in[1] - FuInType(1)
 
+      use_const = s.recv_opt.msg.operation == OPT_LLS_CONST
       if s.recv_opt.val:
-        if s.recv_opt.msg.operation == OPT_LLS:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload << s.recv_in[s.in1_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
+        if (s.recv_opt.msg.operation == OPT_LLS) | use_const:
+          amount = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
+          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload << amount.payload
+          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & amount.predicate & s.reached_vector_factor
+          s.recv_all_val @= s.recv_in[s.in0_idx].val & (s.recv_const.val if use_const else s.recv_in[s.in1_idx].val)
           s.send_out[0].val @= s.recv_all_val
           s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_LLS_CONST:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload << s.recv_const.msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_const.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
+          if use_const:
+            s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
+          else:
+            s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
           s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
 
         elif s.recv_opt.msg.operation == OPT_LRS:
