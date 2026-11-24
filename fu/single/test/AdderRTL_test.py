@@ -8,7 +8,10 @@ Author : Cheng Tan
   Date : November 27, 2019
 """
 
+import pytest
+
 from pymtl3 import *
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..AdderRTL import AdderRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as ValRdyTestSrcRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as ValRdyTestSinkRTL
@@ -100,3 +103,28 @@ def test_alu():
                    src_const, src_opt, sink_out)
   run_sim(th)
 
+
+def test_unary_and_register_operands(cmdline_opts):
+  Data = mk_data(16, 1)
+  Ctrl = mk_ctrl(2, 1)
+  Payload = mk_cgra_payload(Data, b3, Ctrl, b3)
+  Packet = mk_intra_cgra_pkt(1, 1, 1, Payload)
+  dut = config_model_with_cmdline_opts(AdderRTL(Packet, 2, 1), cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_in[0].msg @= Data(0xffff, 1)
+  dut.recv_in[1].msg @= Data(2, 0)
+  dut.recv_const.val @= 0
+  dut.send_out[0].rdy @= 1
+
+  for op, binary, expected in ((OPT_ADD, 1, Data(1, 0)), (OPT_SUB, 1, Data(0xfffd, 0)),
+                               (OPT_INC, 0, Data(0, 1)), (OPT_PAS, 0, Data(0xffff, 1))):
+    dut.recv_opt.msg @= Ctrl(op, [b2(1), b2(2)])
+    dut.recv_in[1].val @= binary
+    dut.sim_eval_combinational()
+    handshake = (dut.recv_in[0].rdy, dut.recv_in[1].rdy, dut.recv_const.rdy, dut.recv_opt.rdy, dut.send_out[0].val)
+    if tuple(map(int, handshake)) != (1, binary, 0, 1, 1) or dut.send_out[0].msg != expected:
+      pytest.fail(f"Opcode {op}: handshake {handshake}, expected {expected}, got {dut.send_out[0].msg}")
+    dut.sim_tick()
