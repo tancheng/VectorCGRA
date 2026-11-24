@@ -168,14 +168,14 @@ def test_shifter_operands(cmdline_opts):
   dut.sim_reset()
   dut.recv_opt.val @= 1
   dut.recv_in[0].val @= 1
-  dut.recv_in[0].msg @= Data(0x80000001, 1)
+  dut.recv_in[0].msg @= Data(0x81234003, 1)
   dut.recv_in[1].msg @= Data(1, 1)
 
   cases = (
-    (OPT_LLS, Data(3, 0), Data(2, 1)),
-    (OPT_LLS_CONST, Data(3, 0), Data(8, 0)),
+    (OPT_LLS, Data(3, 0), Data(0x02468006, 1)),
+    (OPT_LLS_CONST, Data(3, 0), Data(0x091a0018, 0)),
     (OPT_LLS_CONST, Data(32, 1), Data(0, 1)),
-    (OPT_LRS, Data(3, 0), Data(0x40000000, 1)),
+    (OPT_LRS, Data(3, 0), Data(0x4091a001, 1)),
   )
   for opcode, constant, expected in cases:
     dut.recv_const.msg @= constant
