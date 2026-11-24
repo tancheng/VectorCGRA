@@ -13,6 +13,7 @@ import hypothesis
 from hypothesis import strategies as st
 from itertools import product
 from pymtl3 import *
+from pymtl3.passes.backends.verilog import VerilogTranslationPass
 from pymtl3.stdlib.test_utils import (run_sim,
                                       config_model_with_cmdline_opts)
 from ..ExclusiveDivRTL import ExclusiveDivRTL
@@ -86,3 +87,68 @@ def test_mul():
                    src_in0, src_in1, src_const, src_opt,
                    sink_out)
   run_sim(th)
+
+
+@pytest.mark.parametrize("latency", [4, 5])
+@pytest.mark.parametrize("pipelined", [False, True])
+def test_div_handshake(cmdline_opts, latency, pipelined):
+  DataType = mk_data(32, 1)
+  CtrlType = mk_ctrl(2, 1)
+  Payload = mk_cgra_payload(DataType, mk_bits(3), CtrlType, mk_bits(3))
+  Packet = mk_intra_cgra_pkt(1, 1, 1, Payload)
+  dut = ExclusiveDivRTL(Packet, 2, 1, latency=latency, pipelined=pipelined)
+  dut.set_metadata(VerilogTranslationPass.explicit_module_name, f"ExclusiveDivL{latency}P{int(pipelined)}")
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  ports = [b2(1), b2(2)]
+  dut.recv_opt.val @= 1
+  dut.recv_opt.msg @= CtrlType(OPT_DIV, ports)
+  dut.recv_in[0].val @= 1
+  dut.recv_in[0].msg @= DataType(0xffffffff, 1)
+  dut.recv_in[1].val @= 0
+  dut.recv_in[1].msg @= DataType(11, 1)
+  dut.send_out[0].rdy @= 1
+
+  def check(valid, fire, uses_const):
+    dut.sim_eval_combinational()
+    observed = tuple(int(signal) for signal in (
+        dut.send_out[0].val, dut.recv_opt.rdy, dut.recv_in[0].rdy,
+        dut.recv_in[1].rdy, dut.recv_const.rdy))
+    expected = (valid, fire, fire, fire and not uses_const, fire and uses_const)
+    if observed != expected:
+      pytest.fail(f"Expected (valid, ctrl, dividend, divisor, const) {expected}, got {observed}")
+
+  # Control arriving before the divisor must not start the iteration.
+  for _ in range(latency + 1):
+    check(False, False, False)
+    dut.sim_tick()
+
+  # Cancel a partially computed request and immediately reuse the divider.
+  dut.recv_in[1].val @= 1
+  dut.sim_tick()
+  dut.clear @= 1
+  dut.sim_tick()
+  dut.clear @= 0
+
+  for opcode, dividend, divisor, expected in ((OPT_DIV, 0xffffffff, 3, 0xffffffff // 3),
+                                              (OPT_REM, 0xfedcba98, 37, 0xfedcba98 % 37),
+                                              (OPT_DIV_CONST, 0x80000001, 3, 0x80000001 // 3),
+                                              (OPT_REM, 0xdeadbeef, 0, 0xdeadbeef)):
+    uses_const = opcode == OPT_DIV_CONST
+    dut.recv_opt.msg @= CtrlType(opcode, ports)
+    dut.recv_in[0].msg @= DataType(dividend, 1)
+    dut.recv_in[1].msg @= DataType(divisor, 1)
+    dut.recv_in[1].val @= int(not uses_const)
+    dut.recv_const.msg @= DataType(divisor, 1)
+    dut.recv_const.val @= int(uses_const)
+    dut.send_out[0].rdy @= 0
+    for _ in range(latency - 1):
+      check(False, False, uses_const)
+      dut.sim_tick()
+    for ready in (0, 0, 1):
+      dut.send_out[0].rdy @= ready
+      check(True, ready, uses_const)
+      if dut.send_out[0].msg != DataType(expected, 1):
+        pytest.fail(f"Expected {expected} for opcode {opcode}, got {dut.send_out[0].msg}")
+      dut.sim_tick()

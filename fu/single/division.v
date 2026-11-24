@@ -63,9 +63,6 @@ module pipeline_division #(
     output [WIDTH-1:0] remainder
 );
 
-    parameter num_div = WIDTH / CYCLE;
-    parameter res_div = WIDTH - CYCLE * num_div;
-
     // Pipeline registers between stages
     reg [WIDTH-1:0] q_i[0:CYCLE-1];             // Temporal quotient          
     reg [WIDTH:0]   r_i[0:CYCLE-1];             // Temporal remainder
@@ -110,8 +107,8 @@ module pipeline_division #(
         for (i = 0; i < CYCLE; i++) begin
             division #(
                 .WIDTH(WIDTH),
-                .ITER_BEGIN(i * num_div),
-                .ITER_END((i + 1) * num_div)
+                .ITER_BEGIN(i * WIDTH / CYCLE),
+                .ITER_END((i + 1) * WIDTH / CYCLE)
             ) u0 (
                 .dividend(dividend_reg[i]),
                 .divisor(divisor_reg[i]),
