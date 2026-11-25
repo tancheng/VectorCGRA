@@ -92,7 +92,10 @@ class CrossbarRTL(Component):
     s.during_prologue_allowing_vector = Wire(num_outports)
     s.recv_valid_or_during_prologue_allowing_vector = Wire(num_outports)
     s.prologue_counter = [[Wire(PrologueCountType) for _ in range(num_inports)] for _ in range(ctrl_mem_size)]
-    s.prologue_counter_next = [[Wire(PrologueCountType) for _ in range(num_inports)] for _ in range(ctrl_mem_size)]
+    s.prologue_current = [Wire(PrologueCountType) for _ in range(num_inports)]
+    s.prologue_next = [Wire(PrologueCountType) for _ in range(num_inports)]
+    s.prologue_active = Wire(num_inports)
+    s.prologue_write = Wire(num_inports)
     s.prologue_count_inport = [[InPort(PrologueCountType) for _ in range(num_inports)] for _ in range(ctrl_mem_size)]
     # Wiki of "Workaround for sv2v Flattening Multi-dimensional Arrays into One-dimensional Vectors"
     # https://github.com/tancheng/VectorCGRA/wiki/Workaround-for-sv2v-Flattening-Multi%E2%80%90dimensional-Arrays-into-One%E2%80%90dimensional-Vectors
@@ -169,23 +172,27 @@ class CrossbarRTL(Component):
       else:
         for addr in range(ctrl_mem_size):
           for i in range(num_inports):
-            s.prologue_counter[addr][i] <<= s.prologue_counter_next[addr][i]
+            if (addr == s.ctrl_addr_inport) & s.prologue_write[i]:
+              s.prologue_counter[addr][i] <<= s.prologue_next[i]
         s.send_accepted <<= s.send_accepted_next
 
     @update
-    def update_prologue_counter_next():
-      # Nested-loop to update the prologue counter, to avoid dynamic indexing to
-      # work-around Yosys issue: https://github.com/tancheng/VectorCGRA/issues/148
-      for addr in range(ctrl_mem_size):
-        for i in range(num_inports):
-          s.prologue_counter_next[addr][i] @= s.prologue_counter[addr][i]
-          for j in range(num_outports):
-            if s.recv_opt.rdy & \
-              (s.in_dir[j] > 0) & \
-              (s.in_dir_local[j] == i) & \
-              (addr == s.ctrl_addr_inport) & \
-              (s.prologue_counter[addr][i] < s.prologue_count_wire[addr][i]):
-              s.prologue_counter_next[addr][i] @= s.prologue_counter[addr][i] + 1
+    def read_prologue():
+      # Share the current slot's comparison and increment across all outputs.
+      for i in range(num_inports):
+        s.prologue_current[i] @= s.prologue_counter[s.ctrl_addr_inport][i]
+        s.prologue_active[i] @= s.prologue_current[i] < s.prologue_count_wire[s.ctrl_addr_inport][i]
+        s.prologue_next[i] @= s.prologue_current[i] + PrologueCountType(1)
+
+    @update
+    def update_prologue_write():
+      # Multicast references increment an input only once per completed step.
+      # Keep write addresses static to avoid the dynamic-write issue in Yosys (#148).
+      for i in range(num_inports):
+        referenced = b1(0)
+        for j in range(num_outports):
+          referenced = referenced | ((s.in_dir[j] > 0) & (s.in_dir_local[j] == i))
+        s.prologue_write[i] @= s.recv_opt.rdy & referenced & s.prologue_active[i]
 
     @update
     def update_send_accepted_next():
@@ -216,9 +223,7 @@ class CrossbarRTL(Component):
       for i in range(num_outports):
         if s.in_dir[i] > 0:
           # Records whether the prologue steps have already been satisfied.
-          s.during_prologue_allowing_vector[i] @= \
-            (s.prologue_counter[s.ctrl_addr_inport][s.in_dir_local[i]] < \
-             s.prologue_count_wire[s.ctrl_addr_inport][s.in_dir_local[i]])
+          s.during_prologue_allowing_vector[i] @= s.prologue_active[s.in_dir_local[i]]
         else:
           s.during_prologue_allowing_vector[i] @= 0
 
