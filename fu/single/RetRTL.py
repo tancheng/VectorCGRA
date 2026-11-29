@@ -8,6 +8,7 @@ Functional unit Ret as a CGRA FU.
  - It returns the value back to the CPU via CMD_COMPLETE command.
    - By notifiying the ctrl mem controller to initiate the command.
    - The returned value is embedded in the CMD_COMPLETE package.
+   - Only the operation is echoed; execution controls stay local to the PE.
 
 Author : Cheng Tan
   Date : Aug 29, 2025
@@ -76,8 +77,8 @@ class RetRTL(Fu):
           elif s.recv_in[s.in0_idx].msg.predicate:
             # Only when the predicate is true, the value will be sent back to CPU.
             s.send_to_ctrl_mem.val @= s.recv_all_val & s.reached_vector_factor
-            # s.send_to_ctrl_mem.msg @= s.recv_in[s.in0_idx].msg
-            s.send_to_ctrl_mem.msg @= s.CgraPayloadType(CMD_COMPLETE, s.recv_in[s.in0_idx].msg, 0, s.recv_opt.msg, 0)
+            s.send_to_ctrl_mem.msg @= s.CgraPayloadType(CMD_COMPLETE, s.recv_in[s.in0_idx].msg, 0, 0, 0)
+            s.send_to_ctrl_mem.msg.ctrl.operation @= OPT_RET
             s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.reached_vector_factor & s.send_to_ctrl_mem.rdy
             s.recv_opt.rdy @= s.recv_all_val & s.reached_vector_factor & s.send_to_ctrl_mem.rdy
           else:
@@ -91,8 +92,9 @@ class RetRTL(Fu):
           elif s.recv_in[s.in0_idx].msg.predicate:
             # RET_VOID: only notifies the ctrl mem to send CMD_COMPLETE without data.
             s.send_to_ctrl_mem.val @= s.recv_all_val & s.reached_vector_factor
-            # Sends 0 as data (controller is supposed to know it's RET_VOID based on the operation and data type).
-            s.send_to_ctrl_mem.msg @= s.CgraPayloadType(CMD_COMPLETE, 0, 0, s.recv_opt.msg, 0)
+            # Preserve the operation so receivers can identify RET_VOID.
+            s.send_to_ctrl_mem.msg @= s.CgraPayloadType(CMD_COMPLETE, 0, 0, 0, 0)
+            s.send_to_ctrl_mem.msg.ctrl.operation @= OPT_RET_VOID
             s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.reached_vector_factor & s.send_to_ctrl_mem.rdy
             s.recv_opt.rdy @= s.recv_all_val & s.reached_vector_factor & s.send_to_ctrl_mem.rdy
           else:

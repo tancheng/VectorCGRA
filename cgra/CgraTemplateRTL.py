@@ -14,7 +14,8 @@ from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
 from ..noc.PyOCN.pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from ..noc.PyOCN.pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from ..noc.CtrlRingRTL import CtrlRingRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 from ..tile.TileRTL import TileRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
@@ -213,7 +214,8 @@ class CgraTemplateRTL(Component):
     s.controller.recv_from_im2col_pkt.msg      //= CtrlPktType()
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
     # The last argument of 1 is for the latency per hop.
-    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, 1)
+    s.ctrl_ring = CtrlRingRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, 1,
+                              has_reduce=any(VectorAllReduceRTL in map_fu2rtl(tile.getAllValidFuTypes()) for tile in TileList))
 
     # Address lower and upper bound.
     s.address_lower = InPort(DataAddrType)

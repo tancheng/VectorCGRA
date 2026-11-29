@@ -19,6 +19,7 @@ from ...lib.cmd_type import *
 from ...lib.opt_type import *
 from ...lib.util.common import *
 from ...lib.util.data_struct_attr import *
+from ...noc.CtrlPayloadRTL import CtrlPayloadRTL, mk_ctrl_payload
 
 class CtrlMemDynamicRTL(Component):
 
@@ -66,7 +67,10 @@ class CtrlMemDynamicRTL(Component):
 
     # Components.
     s.reg_file = RegisterFile(CtrlType, ctrl_mem_size, 1, 1)
-    s.recv_pkt_from_controller_queue = NormalQueueRTL(IntraCgraPktType)
+    # Routing is complete here; keep the shared payload packed until dequeue.
+    s.recv_pkt_from_controller_queue = NormalQueueRTL(mk_ctrl_payload(IntraCgraPktType))
+    s.ctrl_codec = CtrlPayloadRTL(IntraCgraPktType)
+    s.ctrl_payload = Wire(CgraPayloadType)
     s.recv_from_element_queue = NormalQueueRTL(CgraPayloadType)
     s.times = Wire(TimeType)
     s.start_iterate_ctrl = Wire(b1)
@@ -89,7 +93,12 @@ class CtrlMemDynamicRTL(Component):
         [[Wire(PrologueCountType) for _ in range(num_routing_xbar_inports)] for _ in range(ctrl_mem_size)]
 
     # Connections.
-    s.recv_pkt_from_controller //= s.recv_pkt_from_controller_queue.recv
+    s.recv_pkt_from_controller.val //= s.recv_pkt_from_controller_queue.recv.val
+    s.recv_pkt_from_controller.rdy //= s.recv_pkt_from_controller_queue.recv.rdy
+    s.recv_pkt_from_controller.msg.payload //= s.ctrl_codec.recv_payload
+    s.ctrl_codec.send_packed //= s.recv_pkt_from_controller_queue.recv.msg
+    s.recv_pkt_from_controller_queue.send.msg //= s.ctrl_codec.recv_packed
+    s.ctrl_codec.send_payload //= s.ctrl_payload
     s.recv_from_element //= s.recv_from_element_queue.recv
 
     @update
@@ -98,73 +107,73 @@ class CtrlMemDynamicRTL(Component):
       s.send_to_element.msg @= CgraPayloadType(0, 0, 0, 0, 0)
       s.send_to_element.val @= 0
       s.reg_file.wen[0] @= 0
-      s.reg_file.waddr[0] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl_addr
+      s.reg_file.waddr[0] @= s.ctrl_payload.ctrl_addr
       # Initializes the fields of the control signal.
       s.reg_file.wdata[0].operation @= 0
       for i in range(num_fu_inports):
         s.reg_file.wdata[0].fu_in[i] @= 0
-        s.reg_file.wdata[0].write_reg_from[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.write_reg_from[i]
-        s.reg_file.wdata[0].write_reg_idx[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.write_reg_idx[i]
-        s.reg_file.wdata[0].read_reg_towards[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.read_reg_towards[i]
-        s.reg_file.wdata[0].read_reg_idx[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.read_reg_idx[i]
+        s.reg_file.wdata[0].write_reg_from[i] @= s.ctrl_payload.ctrl.write_reg_from[i]
+        s.reg_file.wdata[0].write_reg_idx[i] @= s.ctrl_payload.ctrl.write_reg_idx[i]
+        s.reg_file.wdata[0].read_reg_towards[i] @= s.ctrl_payload.ctrl.read_reg_towards[i]
+        s.reg_file.wdata[0].read_reg_idx[i] @= s.ctrl_payload.ctrl.read_reg_idx[i]
       for i in range(num_routing_outports):
         s.reg_file.wdata[0].routing_xbar_outport[i] @= 0
         s.reg_file.wdata[0].fu_xbar_outport[i] @= 0
-      s.reg_file.wdata[0].vector_factor_power @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.vector_factor_power
+      s.reg_file.wdata[0].vector_factor_power @= s.ctrl_payload.ctrl.vector_factor_power
       s.reg_file.wdata[0].is_last_ctrl @= 0
 
-      if s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG):
+      if s.recv_pkt_from_controller_queue.send.val & (s.ctrl_payload.cmd == CMD_CONFIG):
         s.reg_file.wen[0] @= 1
-        s.reg_file.waddr[0] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl_addr
+        s.reg_file.waddr[0] @= s.ctrl_payload.ctrl_addr
         # Fills the fields of the control signal.
-        s.reg_file.wdata[0].operation @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.operation
+        s.reg_file.wdata[0].operation @= s.ctrl_payload.ctrl.operation
         for i in range(num_fu_inports):
-          s.reg_file.wdata[0].fu_in[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.fu_in[i]
-          s.reg_file.wdata[0].write_reg_from[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.write_reg_from[i]
-          s.reg_file.wdata[0].write_reg_idx[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.write_reg_idx[i]
-          s.reg_file.wdata[0].read_reg_towards[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.read_reg_towards[i]
-          s.reg_file.wdata[0].read_reg_idx[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.read_reg_idx[i]
+          s.reg_file.wdata[0].fu_in[i] @= s.ctrl_payload.ctrl.fu_in[i]
+          s.reg_file.wdata[0].write_reg_from[i] @= s.ctrl_payload.ctrl.write_reg_from[i]
+          s.reg_file.wdata[0].write_reg_idx[i] @= s.ctrl_payload.ctrl.write_reg_idx[i]
+          s.reg_file.wdata[0].read_reg_towards[i] @= s.ctrl_payload.ctrl.read_reg_towards[i]
+          s.reg_file.wdata[0].read_reg_idx[i] @= s.ctrl_payload.ctrl.read_reg_idx[i]
         for i in range(num_routing_outports):
-          s.reg_file.wdata[0].routing_xbar_outport[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.routing_xbar_outport[i]
-          s.reg_file.wdata[0].fu_xbar_outport[i] @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.fu_xbar_outport[i]
-        s.reg_file.wdata[0].vector_factor_power @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.vector_factor_power
-        s.reg_file.wdata[0].is_last_ctrl @= s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.is_last_ctrl
+          s.reg_file.wdata[0].routing_xbar_outport[i] @= s.ctrl_payload.ctrl.routing_xbar_outport[i]
+          s.reg_file.wdata[0].fu_xbar_outport[i] @= s.ctrl_payload.ctrl.fu_xbar_outport[i]
+        s.reg_file.wdata[0].vector_factor_power @= s.ctrl_payload.ctrl.vector_factor_power
+        s.reg_file.wdata[0].is_last_ctrl @= s.ctrl_payload.ctrl.is_last_ctrl
       elif s.recv_pkt_from_controller_queue.send.val & \
-           ((s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
-            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE) | \
-            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_LOOP_LOWER) | \
-            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_LOOP_UPPER) | \
-            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_LOOP_STEP) | \
-            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_GEP_STRIDE) | \
-            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_UPDATE_COUNTER_SHADOW_VALUE) | \
-            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_RESET_LEAF_COUNTER)):
-        s.send_to_element.msg @= s.recv_pkt_from_controller_queue.send.msg.payload
+           ((s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
+            (s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE) | \
+            (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_LOWER) | \
+            (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_UPPER) | \
+            (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_STEP) | \
+            (s.ctrl_payload.cmd == CMD_CONFIG_GEP_STRIDE) | \
+            (s.ctrl_payload.cmd == CMD_UPDATE_COUNTER_SHADOW_VALUE) | \
+            (s.ctrl_payload.cmd == CMD_RESET_LEAF_COUNTER)):
+        s.send_to_element.msg @= s.ctrl_payload
         s.send_to_element.val @= 1
 
-      if (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_FU) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_LAUNCH) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_TERMINATE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_PAUSE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_PRESERVE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_RESUME) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_COUNT_PER_ITER) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_CTRL_LOWER_BOUND) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_RECORD_PHI_ADDR) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_STREAMING_LD_START_ADDR) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_STREAMING_LD_STRIDE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_STREAMING_LD_END_ADDR) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_LOOP_LOWER) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_LOOP_UPPER) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_LOOP_STEP) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_GEP_STRIDE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_UPDATE_COUNTER_SHADOW_VALUE) | \
-         (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_RESET_LEAF_COUNTER):
+      if (s.ctrl_payload.cmd == CMD_CONFIG) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_FU) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR) | \
+         (s.ctrl_payload.cmd == CMD_LAUNCH) | \
+         (s.ctrl_payload.cmd == CMD_TERMINATE) | \
+         (s.ctrl_payload.cmd == CMD_PAUSE) | \
+         (s.ctrl_payload.cmd == CMD_PRESERVE) | \
+         (s.ctrl_payload.cmd == CMD_RESUME) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_COUNT_PER_ITER) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_CTRL_LOWER_BOUND) | \
+         (s.ctrl_payload.cmd == CMD_RECORD_PHI_ADDR) | \
+         (s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_STREAMING_LD_START_ADDR) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_STREAMING_LD_STRIDE) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_STREAMING_LD_END_ADDR) | \
+         (s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_LOWER) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_UPPER) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_STEP) | \
+         (s.ctrl_payload.cmd == CMD_CONFIG_GEP_STRIDE) | \
+         (s.ctrl_payload.cmd == CMD_UPDATE_COUNTER_SHADOW_VALUE) | \
+         (s.ctrl_payload.cmd == CMD_RESET_LEAF_COUNTER):
         s.recv_pkt_from_controller_queue.send.rdy @= 1
       # TODO: Extend for the other commands. Maybe another queue to
       # handle complicated actions.
@@ -206,7 +215,7 @@ class CtrlMemDynamicRTL(Component):
         else:
           s.send_ctrl.val @= 1
       if s.recv_pkt_from_controller_queue.send.val & \
-          (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_TERMINATE):
+          (s.ctrl_payload.cmd == CMD_TERMINATE):
         s.send_ctrl.val @= b1(0)
 
     @update
@@ -235,12 +244,12 @@ class CtrlMemDynamicRTL(Component):
         s.start_iterate_ctrl <<= 0
       else:
         if s.recv_pkt_from_controller_queue.send.val:
-          if (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_LAUNCH) | \
-                  (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_RESUME):
+          if (s.ctrl_payload.cmd == CMD_LAUNCH) | \
+                  (s.ctrl_payload.cmd == CMD_RESUME):
             s.start_iterate_ctrl <<= 1
     # TODO: issue #191, stop iterate ctrl after 10 cycels during pausing status, 
     # so as to clear channels safely.
-          elif s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_TERMINATE:
+          elif s.ctrl_payload.cmd == CMD_TERMINATE:
             s.start_iterate_ctrl <<= 0
 
     @update_ff
@@ -252,8 +261,8 @@ class CtrlMemDynamicRTL(Component):
            s.send_pkt_to_controller.rdy & \
            (s.send_pkt_to_controller.msg.payload.cmd == CMD_COMPLETE):
           s.sent_complete <<= 1
-        elif s.recv_pkt_from_controller_queue.send.val & ( (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_LAUNCH) | \
-                (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_RESUME) ):
+        elif s.recv_pkt_from_controller_queue.send.val & ( (s.ctrl_payload.cmd == CMD_LAUNCH) | \
+                (s.ctrl_payload.cmd == CMD_RESUME) ):
           s.sent_complete <<= 0
 
     @update_ff
@@ -263,15 +272,15 @@ class CtrlMemDynamicRTL(Component):
         s.reg_file.raddr[0] <<= 0
         for i in range(ctrl_mem_size):
           s.prologue_count_reg_fu[i] <<= 0
-      elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_CTRL_LOWER_BOUND):
-        s.reg_file.raddr[0] <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, CtrlAddrType)
-      elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_TERMINATE):
+      elif s.recv_pkt_from_controller_queue.send.val & (s.ctrl_payload.cmd == CMD_CONFIG_CTRL_LOWER_BOUND):
+        s.reg_file.raddr[0] <<= trunc(s.ctrl_payload.data.payload, CtrlAddrType)
+      elif s.recv_pkt_from_controller_queue.send.val & (s.ctrl_payload.cmd == CMD_TERMINATE):
         s.times <<= TimeType(0)
       else:
         if s.recv_pkt_from_controller_queue.send.val & \
-           (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_FU):
-          s.prologue_count_reg_fu[s.recv_pkt_from_controller_queue.send.msg.payload.ctrl_addr] <<= \
-              trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, PrologueCountType)
+           (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_FU):
+          s.prologue_count_reg_fu[s.ctrl_payload.ctrl_addr] <<= \
+              trunc(s.ctrl_payload.data.payload, PrologueCountType)
 
         if s.start_iterate_ctrl == b1(1):
           if ((s.total_ctrl_steps_val == 0) | \
@@ -309,29 +318,29 @@ class CtrlMemDynamicRTL(Component):
             s.prologue_count_reg_fu_crossbar[addr][i] <<= 0
       else:
         if s.recv_pkt_from_controller_queue.send.val & \
-           (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR):
-          temp_routing_crossbar_in = s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.routing_xbar_outport[0]
+           (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR):
+          temp_routing_crossbar_in = s.ctrl_payload.ctrl.routing_xbar_outport[0]
           # Subtract 1 to convert from TileInType(1-8) to array index (0-7), consistent with normal crossbar routing
           if temp_routing_crossbar_in > 0:
-            s.prologue_count_reg_routing_crossbar[s.recv_pkt_from_controller_queue.send.msg.payload.ctrl_addr][trunc(temp_routing_crossbar_in - 1, TileInPortType)] <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, PrologueCountType)
+            s.prologue_count_reg_routing_crossbar[s.ctrl_payload.ctrl_addr][trunc(temp_routing_crossbar_in - 1, TileInPortType)] <<= trunc(s.ctrl_payload.data.payload, PrologueCountType)
         elif s.recv_pkt_from_controller_queue.send.val & \
-           (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR):
-          temp_fu_crossbar_in = s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.fu_xbar_outport[0]
-          s.prologue_count_reg_fu_crossbar[s.recv_pkt_from_controller_queue.send.msg.payload.ctrl_addr][trunc(temp_fu_crossbar_in, FuOutPortType)] <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, PrologueCountType)
+           (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR):
+          temp_fu_crossbar_in = s.ctrl_payload.ctrl.fu_xbar_outport[0]
+          s.prologue_count_reg_fu_crossbar[s.ctrl_payload.ctrl_addr][trunc(temp_fu_crossbar_in, FuOutPortType)] <<= trunc(s.ctrl_payload.data.payload, PrologueCountType)
 
     @update_ff
     def update_ctrl_count_per_iter():
       if s.reset:
         s.ctrl_count_per_iter_val <<= PCType(ctrl_count_per_iter)
-      elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_COUNT_PER_ITER):
-        s.ctrl_count_per_iter_val <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, PCType)
+      elif s.recv_pkt_from_controller_queue.send.val & (s.ctrl_payload.cmd == CMD_CONFIG_COUNT_PER_ITER):
+        s.ctrl_count_per_iter_val <<= trunc(s.ctrl_payload.data.payload, PCType)
 
     @update_ff
     def update_lower_bound():
       if s.reset:
         s.ctrl_count_lower_bound <<= CtrlAddrType(0)
-      elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_CTRL_LOWER_BOUND):
-        s.ctrl_count_lower_bound <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, CtrlAddrType)
+      elif s.recv_pkt_from_controller_queue.send.val & (s.ctrl_payload.cmd == CMD_CONFIG_CTRL_LOWER_BOUND):
+        s.ctrl_count_lower_bound <<= trunc(s.ctrl_payload.data.payload, CtrlAddrType)
 
     @update
     def update_upper_bound():
@@ -341,8 +350,8 @@ class CtrlMemDynamicRTL(Component):
     def update_total_ctrl_steps():
       if s.reset:
         s.total_ctrl_steps_val <<= TimeType(total_ctrl_steps)
-      elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT):
-        s.total_ctrl_steps_val <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, TimeType)
+      elif s.recv_pkt_from_controller_queue.send.val & (s.ctrl_payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT):
+        s.total_ctrl_steps_val <<= trunc(s.ctrl_payload.data.payload, TimeType)
 
   def line_trace(s):
     config_mem_str  = "|".join([str(data) for data in s.reg_file.regs])

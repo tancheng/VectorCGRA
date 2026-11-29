@@ -7,6 +7,9 @@ Test cases for control memory with command-based action handling.
 Author : Cheng Tan
   Date : Dec 21, 2024
 """
+import pytest
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
+
 from ..CtrlMemDynamicRTL import CtrlMemDynamicRTL
 from ....fu.single.AdderRTL import AdderRTL
 from ....fu.single.RetRTL import RetRTL
@@ -312,7 +315,7 @@ def test_return():
   # only the second one has the predicate as true, leadint to single
   # expected output.
   complete_signal_sink_out = [
-      IntraCgraPktType(0,  num_tiles,  0, 0, 0, 0, 0, 0, 0,  0, CgraPayloadType(CMD_COMPLETE, DataType(6, 1, 0, 0), ctrl = CtrlType(OPT_RET, pick_register)))]
+      IntraCgraPktType(0,  num_tiles,  0, 0, 0, 0, 0, 0, 0,  0, CgraPayloadType(CMD_COMPLETE, DataType(6, 1, 0, 0), ctrl = CtrlType(OPT_RET)))]
 
   th = TestHarness(MemUnit,
                    IntraCgraPktType,
@@ -332,3 +335,80 @@ def test_return():
                    total_ctrl_steps_val,
                    RetRTL)
   run_sim(th)
+
+
+@pytest.mark.parametrize("data_bits,addr_bits", [(32, 7), (64, 40)])
+def test_config_fifo(data_bits, addr_bits, cmdline_opts):
+  Data = mk_data(data_bits, 1)
+  Ctrl = mk_ctrl(4, 2, 4, 4, 8)
+  Payload = mk_cgra_payload(Data, mk_bits(addr_bits), Ctrl, mk_bits(5))
+  Packet = mk_intra_cgra_pkt(1, 1, 16, Payload)
+  dut = config_model_with_cmdline_opts(
+      CtrlMemDynamicRTL(Packet, 17, 4, 2, 4, 4, 1, 16, 1, 0), cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.recv_pkt_from_controller.val @= 0
+  dut.recv_pkt_from_controller.msg @= Packet()
+  dut.recv_from_element.val @= 0
+  dut.recv_from_element.msg @= Payload()
+  dut.send_ctrl.rdy @= 0
+  dut.send_to_element.rdy @= 1
+  dut.send_pkt_to_controller.rdy @= 1
+  dut.cgra_id @= 0
+  dut.tile_id @= 3
+  dut.sim_reset()
+
+  def enqueue(payload):
+    dut.recv_pkt_from_controller.msg @= Packet(src=16, dst=3, opaque=0xa5, payload=payload)
+    dut.recv_pkt_from_controller.val @= 1
+    dut.sim_eval_combinational()
+    if not dut.recv_pkt_from_controller.rdy:
+      pytest.fail("Configuration FIFO unexpectedly stalled")
+    dut.sim_tick()
+    dut.recv_pkt_from_controller.val @= 0
+    dut.sim_eval_combinational()
+
+  ctrl = Ctrl(operation=OPT_ADD, vector_factor_power=3, is_last_ctrl=1)
+  fields = {
+    "fu_in": [4, 3, 2, 1],
+    "routing_xbar_outport": [8, 7, 6, 5, 4, 3, 2, 1],
+    "fu_xbar_outport": [2, 1, 0, 2, 1, 0, 2, 1],
+    "write_reg_from": [1, 2, 3, 0],
+    "write_reg_idx": [7, 6, 5, 4],
+    "read_reg_towards": [3, 2, 1, 0],
+    "read_reg_idx": [0, 1, 2, 3],
+  }
+  for name, values in fields.items():
+    setattr(ctrl, name, [Type(value) for Type, value in zip(Ctrl.get_field_type(name), values)])
+  enqueue(Payload(CMD_CONFIG, ctrl=ctrl, ctrl_addr=16))
+
+  selectors = Ctrl()
+  selectors.routing_xbar_outport[0] = mk_bits(4)(8)
+  selectors.fu_xbar_outport[0] = mk_bits(2)(1)
+  for cmd, count in ((CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR, 3),
+                     (CMD_CONFIG_PROLOGUE_FU_CROSSBAR, 2),
+                     (CMD_CONFIG_PROLOGUE_FU, 1)):
+    enqueue(Payload(cmd, Data(count, 1), 0, selectors, 15))
+
+  # Parameter commands follow CONFIG back-to-back; their data must not be
+  # confused with the shared control-word storage, even for wider payloads.
+  for cmd in (CMD_CONFIG_LOOP_LOWER, CMD_CONFIG_GEP_STRIDE,
+              CMD_GLOBAL_REDUCE_ADD_RESPONSE, CMD_GLOBAL_REDUCE_MUL_RESPONSE):
+    payload = Payload(cmd, Data((1 << (data_bits - 1)) + cmd, 1, 1, 1),
+                      (1 << addr_bits) - 1, Ctrl(), 16)
+    enqueue(payload)
+    if not dut.send_to_element.val or dut.send_to_element.msg != payload:
+      pytest.fail(f"Parameter command lost fields or gained a cycle: {dut.send_to_element}")
+
+  enqueue(Payload(CMD_CONFIG_CTRL_LOWER_BOUND, Data(16, 1)))
+  enqueue(Payload(CMD_LAUNCH))
+  dut.sim_tick()
+  if int(dut.prologue_count_outport_routing_crossbar[15][7]) != 3:
+    pytest.fail("Routing prologue selector/count changed")
+  if int(dut.prologue_count_outport_fu_crossbar[15][1]) != 2:
+    pytest.fail("FU prologue selector/count changed")
+
+  # Stalling execution must keep the complete configured word intact.
+  for _ in range(3):
+    if not dut.send_ctrl.val or dut.send_ctrl.msg != ctrl:
+      pytest.fail(f"Configured control word changed: {dut.send_ctrl}")
+    dut.sim_tick()
