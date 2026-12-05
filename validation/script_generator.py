@@ -863,18 +863,13 @@ class TileSignals:
                                                                               data = self.DataType(self.loop_times, 1)))
         all_signals.append(loop_times_pkt)
 
-        # The GEP FU holds a single stride register, so all GEP_2D ops placed on
-        # one tile must share a stride.
-        gep_strides = {operation['stride']
-                       for instruction in self.instructions
-                       for operation in instruction['operations']
-                       if operation['opcode'] == 'GEP_2D'}
-        if len(gep_strides) > 1:
-            raise ValueError(f"tile {self.id_} has GEP_2D ops with different strides: {sorted(gep_strides)}")
-        for stride in gep_strides:
-            all_signals.append(self.IntraCgraPktType(0, self.id_,
-                                                     payload = self.CgraPayloadType(CMD_CONFIG_GEP_STRIDE,
-                                                                                    data = self.DataType(stride, 1))))
+        for instruction in self.instructions:
+            for operation in instruction['operations']:
+                if operation['opcode'] == 'GEP_2D':
+                    all_signals.append(self.IntraCgraPktType(0, self.id_,
+                                                             payload = self.CgraPayloadType(CMD_CONFIG_GEP_STRIDE,
+                                                                                            data = self.DataType(operation['stride'], 1),
+                                                                                            ctrl_addr = self.CtrlAddrType(instruction['index_per_ii']))))
         
         
         main_signals = []
