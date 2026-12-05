@@ -1,13 +1,16 @@
 """
 ==========================================================================
-CgraRTL_fir_test.py
+CgraRTL_fir4x4_test_from_yaml.py
 ==========================================================================
 Test cases for CGRA with crossbar-based data memory and ring-based control
-memory of each tile.
+memory of each tile, using fir4x4.yaml compiled kernel.
 
 Author : Cheng Tan
   Date : Aug 30, 2025
 """
+
+import os
+from pathlib import Path
 
 from pymtl3.passes.backends.verilog import (VerilogVerilatorImportPass)
 from pymtl3.passes.sim.PrepareSimPass import b1
@@ -37,6 +40,7 @@ from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.messages import *
 from ...lib.opt_type import *
 from ...lib.util.common import *
+from ...lib.trace_logger import init_trace_logger, close_trace_logger
 
 #-------------------------------------------------------------------------
 # Test harness
@@ -163,9 +167,6 @@ num_fu_inports = 4
 num_fu_outports = 2
 num_routing_outports = num_tile_outports + num_fu_inports
 ctrl_mem_size = 6
-# data_mem_size_global = 4096
-# data_mem_size_per_bank = 32
-# num_banks_per_cgra = 24
 data_mem_size_global = 128
 data_mem_size_per_bank = 16
 num_banks_per_cgra = 2
@@ -174,7 +175,7 @@ num_cgra_rows = 1
 num_cgras = num_cgra_columns * num_cgra_rows
 num_ctrl_operations = 64
 num_registers_per_reg_bank = 8
-TileInType = mk_bits(clog2(num_tile_inports + 1))
+TileInType = mk_bits(clog2(num_tile_inports + num_fu_inports + 1))
 FuInType = mk_bits(clog2(num_fu_inports + 1))
 FuOutType = mk_bits(clog2(num_fu_outports + 1))
 addr_nbits = clog2(data_mem_size_global)
@@ -192,10 +193,6 @@ PredicateType = mk_predicate(1, 1)
 ControllerIdType = mk_bits(max(1, clog2(num_cgras)))
 cgra_id = 0
 controller2addr_map = {}
-# 0: [0,    1023]
-# 1: [1024, 2047]
-# 2: [2048, 3071]
-# 3: [3072, 4095]
 for i in range(num_cgras):
   controller2addr_map[i] = [i * per_cgra_data_size,
                             (i + 1) * per_cgra_data_size - 1]
@@ -245,6 +242,9 @@ read_reg_idx_code = [RegIdxType(0) for _ in range(num_fu_inports)]
 
 fu_in_code = [FuInType(x + 1) for x in range(num_fu_inports)]
 
+# Preload 32 data values at addresses 0~31 with values 10~41.
+# Both GEP base addresses in fir4x4.yaml are #0, so both LOADs access
+# data[i]. The kernel computes sum = Σ data[i]^2 for i in [0, 32).
 preload_data = [
     [
         IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(10, 1), data_addr = 0)),
@@ -263,164 +263,64 @@ preload_data = [
         IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(23, 1), data_addr = 13)),
         IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(24, 1), data_addr = 14)),
         IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(25, 1), data_addr = 15)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(26, 1), data_addr = 16)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(27, 1), data_addr = 17)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(28, 1), data_addr = 18)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(29, 1), data_addr = 19)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(30, 1), data_addr = 20)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(31, 1), data_addr = 21)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(32, 1), data_addr = 22)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(33, 1), data_addr = 23)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(34, 1), data_addr = 24)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(35, 1), data_addr = 25)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(36, 1), data_addr = 26)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(37, 1), data_addr = 27)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(38, 1), data_addr = 28)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(39, 1), data_addr = 29)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(40, 1), data_addr = 30)),
+        IntraCgraPktType(0, 0, payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(41, 1), data_addr = 31)),
     ]
 ]
 
-# FIR kernel demo.
-'''
-// data = [10, 11, 12, 13, 14, 15, 16, ...] (two banks, each has 16 32-bit elements)
-// &input = 0 (addr)
-// &coeff = 2 (addr)
-// &sum = 11(st_const)'s const = 16 (addr)
-// 0(phi_const)'const = int i = 2
-// 1(phi_const)'const = sum init value = 3
+# FIR4x4 kernel (from compiled fir4x4.yaml):
+#
+# Kernel semantics (constants baked into fir4x4.yaml):
+#   i = 0          (GRANT_ONCE #0)
+#   sum = 0        (GRANT_ONCE #0)
+#   while (i != 32):   (ICMP_EQ #32)
+#     addr = 0 + i     (GEP #0, i)  -- same base for both LOADs
+#     sum += data[addr] * data[addr]
+#     i += 1           (ADD #1)
+#
+# With data[k] = 10 + k for k in [0, 32):
+#   expected sum = Σ (10+k)^2 for k=0..31
+#                = Σ k^2 for k=10..41
+#                = 23536 (0x5BF0)
 
-int i = 2;
-int sum = 3;
-for (int i = 2; i < ?; ++i) {
-  sum += input[i] * coeff[i];
-}
 
-// case 1: when i is in range[2, 3):
-// input[0 + i] * coeff[2 + i]
-//     = input[0 + 2] * coeff[2 + 2]
-//     = 12 * 14
-//     = 168
-// expected sum = 168 + 3 = 171 (0xab)
-
-// case 2: when i is in range[2, 4):
-// input[0 + i] * coeff[2 + i]
-//     = input[0 + 2] * coeff[2 + 2] +
-//       input[0 + 3] * coeff[2 + 3]
-//     = 12 * 14 + 13 * 15
-//     = 363
-// expected sum = 363 + 3 = 366 (0x16e)
-
-// case 3: when i is in range[2, 10):
-// input[0 + i] * coeff[2 + i]
-//     = input[0 + 2] * coeff[2 + 2] +
-//       input[0 + 3] * coeff[2 + 3] +
-//       input[0 + 4] * coeff[2 + 4] +
-//       input[0 + 5] * coeff[2 + 5] +
-//       input[0 + 6] * coeff[2 + 6] +
-//       input[0 + 7] * coeff[2 + 7] +
-//       input[0 + 8] * coeff[2 + 8] +
-//       input[0 + 9] * coeff[2 + 9]
-//     = 12 * 14 +
-//       13 * 15 +
-//       14 * 16 +
-//       15 * 17 +
-//       16 * 18 +
-//       17 * 19 +
-//       18 * 20 +
-//       19 * 21
-//     = 168 +
-//       195 +
-//       224 +
-//       255 +
-//       288 +
-//       323 +
-//       360 +
-//       399
-//     = 842 +
-//       1370
-//     = 2212
-// expected sum = 2212 + 3 = 2215 (0x8a7)
-'''
-
-def sim_fir_return(cmdline_opts, mem_access_is_combinational):
+def sim_fir4x4_return(cmdline_opts, mem_access_is_combinational):
   src_ctrl_pkt = []
   complete_signal_sink_out = []
   src_query_pkt = []
 
-  # kernel specific parameters.
-  kStoreAddress = 16 # We no longer need this for storing the result, as we can directly return it to CPU.
-  kInputBaseAddress = 0
-  kCoefficientBaseAddress = 2
-  kSumInitValue = 3
-  kLoopLowerBound = 2
-  kLoopIncrement = 1
-  kLoopUpperBound = 10
-  kCtrlCountPerIter = 4
-  # Though kTotalCtrlSteps is way more than required loop iteration count,
-  # the stored result should still be correct thanks to the grant predicate.
+  # kernel specific parameters (matching fir4x4.yaml constants).
+  kStoreAddress = 16 # Unused; result is returned to CPU via RETURN_VALUE.
+  kInputBaseAddress = 0       # GEP #0
+  kCoefficientBaseAddress = 0 # GEP #0 (same base as input)
+  kSumInitValue = 0           # GRANT_ONCE #0
+  kLoopLowerBound = 0         # GRANT_ONCE #0
+  kLoopIncrement = 1          # ADD #1
+  kLoopUpperBound = 32        # ICMP_EQ #32
+  kCtrlCountPerIter = 5       # compiled_ii: 5
   kTotalCtrlSteps = kCtrlCountPerIter * \
                     (kLoopUpperBound - kLoopLowerBound) + \
                     10
-  kExpectedOutput = 2215
+  # sum = Σ (10+k)^2 for k=0..31 = 23536
+  kExpectedOutput = 23536
 
-  # Corresponding DFG:
-  #
-  #              0(phi_const) <---------┐
-  #             /      |      \         |
-  #           2(+)    4(+)    8(+)      |
-  #          /       /       /  |       |
-  #        3(ld) 5(ld)   9(cmp) |       |
-  #          \    /        | \  |       |
-  #           6(x)    12(not) 10(grant_predicate)
-  #             |          |
-  #      ┌--> 7(+)         |
-  #      |    /   \        |
-  #  1(phi_const)  11(grant_predicate)
-  #                        |
-  #                     13(ret)
-  #
-  # Corresponding mapping:
-  '''
-       ↑ Y
-  (0,5)|         🔳
-  (0,4)|        .
-  (0,3)|      .
-  (0,2)|    .
-  (0,1)| 🔳
-  (0,0)+-------------→ X
-       (1,0)(2,0)(3,0)
-
-  ===================================================
-  cycle 0:
-  [    🔳            🔳            🔳            🔳 ]
-
-  [ 0(phi_const) →   🔳            🔳            🔳 ]
-       ↓ ↺
-  [    🔳            🔳            🔳            🔳 ]
-
-  [   7(+)    ───→   🔳            🔳            🔳 ]
-        ↺
-  ---------------------------------------------------
-  cycle 1:
-  [    🔳            🔳            🔳            🔳 ]
-
-  [ 2(+ const)     8(+ const)      🔳            🔳 ]
-        ↺            ↓ ↺
-  [ 4(+ const)       🔳            🔳            🔳 ]
-        ↺
-  [ 1(phi_const)  11(grant_pred)   🔳            🔳 ]
-        ↺             ↺
-  ---------------------------------------------------
-  cycle 2:
-  [    🔳            🔳            🔳            🔳 ]
-
-  [   3(ld)          🔳            🔳            🔳 ]
-        ↓             ↑
-  [   5(ld)        9(cmp)          🔳            🔳 ]
-        ↺             ↺
-  [    🔳         13(ret)          🔳            🔳 ]
-
-  ---------------------------------------------------
-  cycle 3:
-  [    🔳            🔳            🔳            🔳 ]
-
-  [    🔳   ← 10(grant_predicate)  🔳            🔳 ]
-
-  [   6(x)        12(not)          🔳            🔳 ]
-        ↓             ↓
-  [    🔳            🔳            🔳            🔳 ]
-
-  ---------------------------------------------------
-  '''
-  
   from ...validation.script_generator import ScriptFactory
-  script_factory = ScriptFactory(path = "validation/test/fir_acceptance_test.yaml",
+  yaml_path = Path(__file__).resolve().parents[2] / "validation" / "test" / "fir4x4.yaml"
+  script_factory = ScriptFactory(path = yaml_path,
                                     CtrlType = CtrlType,
                                     IntraCgraPktType = IntraCgraPktType,
                                     CgraPayloadType = CgraPayloadType,
@@ -444,9 +344,9 @@ def sim_fir_return(cmdline_opts, mem_access_is_combinational):
                                     CtrlAddrType = CtrlAddrType,
                                     DataAddrType = DataAddrType,
                                     num_registers_per_reg_bank = num_registers_per_reg_bank)
-  
+
   src_opt_pkt0_ = script_factory.makeVectorCGRAPkts()
-                                                                   
+
   # order the packets according to the x (first) and y (second) coordinates
   src_opt_pkt0 = []
   for x, y in src_opt_pkt0_:
@@ -454,22 +354,24 @@ def sim_fir_return(cmdline_opts, mem_access_is_combinational):
 
   src_query_pkt = \
       [
-          # IntraCgraPktType(payload = CgraPayloadType(CMD_LOAD_REQUEST, data_addr = kStoreAddress)),
       ]
 
+  # RETURN_VALUE is at core 5 (col 1, row 1), so src = 5.
   expected_complete_sink_out_pkg = \
       [
-          IntraCgraPktType(src = 1, dst = 16, payload = CgraPayloadType(CMD_COMPLETE, DataType(kExpectedOutput, 1, 0, 0))) for _ in range(1)
+          IntraCgraPktType(src = 5, dst = 16, payload = CgraPayloadType(CMD_COMPLETE, DataType(kExpectedOutput, 1, 0, 0))) for _ in range(1)
       ]
   expected_mem_sink_out_pkt = \
       [
-          # IntraCgraPktType(dst = 16, payload = CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(kExpectedOutput, 1), data_addr = 16)),
       ]
 
   print("src_opt_pkt0: ", src_opt_pkt0)
 
   for activation in preload_data:
       src_ctrl_pkt.extend(activation)
+
+  for tile_pkts in src_opt_pkt0:
+      src_ctrl_pkt.extend(tile_pkts)
 
   complete_signal_sink_out.extend(expected_complete_sink_out_pkg)
   complete_signal_sink_out.extend(expected_mem_sink_out_pkt)
@@ -491,12 +393,18 @@ def sim_fir_return(cmdline_opts, mem_access_is_combinational):
                        ['UNSIGNED', 'UNOPTFLAT', 'WIDTH', 'WIDTHCONCAT',
                         'ALWCOMBORDER'])
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
-  run_sim(th)
-  
+
+  trace_dir = os.path.join(os.path.dirname(__file__), '..', '..', 'trace_output')
+  trace_file = os.path.join(trace_dir, 'trace_fir4x4_4x4_Mesh.jsonl')
+  init_trace_logger(trace_file, x_tiles, y_tiles, "Mesh", cgra_id)
+
+  run_sim(th, print_line_trace = True)
+
+  close_trace_logger()
+
   cycles = th.sim_cycle_count()
   print("\n\n\ncycles: ", cycles)
 
 
-def test_homogeneous_4x4_fir_combinational_mem_access_return(cmdline_opts):
-  sim_fir_return(cmdline_opts, mem_access_is_combinational = True)
-
+def test_homogeneous_4x4_fir4x4_combinational_mem_access_return(cmdline_opts):
+  sim_fir4x4_return(cmdline_opts, mem_access_is_combinational = True)

@@ -399,9 +399,16 @@ class ControllerRTL(Component):
             s.dma_tag)
         s.recv_from_cpu_pkt_queue.send.rdy @= s.dma_cmd.rdy
 
-      elif has_im2col_engine & (cpu_cmd == CMD_IM2COL_LAUNCH):
-        # Fork the launch packet to the Im2col engine outport (DMA-style)
-        # instead of feeding it into the crossbar.
+      elif has_im2col_engine & (
+          (cpu_cmd == CMD_IM2COL_LAUNCH) |
+          (cpu_cmd == CMD_IM2COL_H) |
+          (cpu_cmd == CMD_IM2COL_W) |
+          (cpu_cmd == CMD_IM2COL_KH) |
+          (cpu_cmd == CMD_IM2COL_KW) |
+          (cpu_cmd == CMD_IM2COL_LOG2_STRIDE) |
+          (cpu_cmd == CMD_IM2COL_DST_SRAM_BASE)):
+        # Fork any im2col config/launch packet to the engine outport
+        # (DMA-style) instead of feeding it into the crossbar.
         s.send_to_im2col_engine_pkt.val @= s.recv_from_cpu_pkt_queue.send.val
         s.send_to_im2col_engine_pkt.msg @= s.recv_from_cpu_pkt_queue.send.msg
         s.recv_from_cpu_pkt_queue.send.rdy @= s.send_to_im2col_engine_pkt.rdy
@@ -513,7 +520,8 @@ class ControllerRTL(Component):
         elif s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_LEAF_COUNTER_COMPLETE:
           s.recv_from_inter_cgra_noc.rdy @= 1
 
-        elif s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD:
+        elif (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD) | \
+             (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL):
           s.recv_from_inter_cgra_noc.rdy @= s.global_reduce_unit.recv_data.rdy
           s.global_reduce_unit.recv_data.val @= 1
           s.global_reduce_unit.recv_data.msg @= s.recv_from_inter_cgra_noc.msg
@@ -586,7 +594,7 @@ class ControllerRTL(Component):
                              CgraPayloadType(
                                CMD_DMA_DONE,
                               DataType(zext(s.dma_done.msg.dma_tag, DataPayloadType), 1, 0, 0),
-                               0, 0, 0))
+                               0, 0, 0, 0))
 
     @update
     def update_sending_to_noc_msg():

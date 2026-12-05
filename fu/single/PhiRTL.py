@@ -53,7 +53,7 @@ class PhiRTL(Fu):
       s.recv_opt.rdy @= 0
 
       s.send_to_ctrl_mem.val @= 0
-      s.send_to_ctrl_mem.msg @= s.CgraPayloadType(0, 0, 0, 0, 0)
+      s.send_to_ctrl_mem.msg @= s.CgraPayloadType(0, 0, 0, 0, 0, 0)
       s.recv_from_ctrl_mem.rdy @= 0
 
       if s.recv_opt.val:
@@ -120,7 +120,7 @@ class PhiRTL(Fu):
           else:
             s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
                                            s.reached_vector_factor
- 
+
         else:
           for j in range(num_outports):
             s.send_out[j].val @= b1(0)

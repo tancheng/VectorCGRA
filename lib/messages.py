@@ -13,6 +13,7 @@ Author : Cheng Tan
 from pymtl3 import *
 from .cmd_type import *
 from .opt_type import *
+from .util.common import GLOBAL_REDUCE_NUM_ENTRIES
 from .util.data_struct_attr import *
 
 #=========================================================================
@@ -89,12 +90,14 @@ def mk_ctrl(num_fu_inports = 4,
   # 3 inports of register file bank.
   RegFromType = mk_bits(2)
   RegIdxType = mk_bits(clog2(num_registers_per_reg_bank))
+  reduce_id_nbits = max(clog2(GLOBAL_REDUCE_NUM_ENTRIES), 1)
 
   # Includes tile_in_type_nbits in the name so the wider type gets a unique
   # cache key and doesn't collide with the old Bits3 version.
   new_name = f"{prefix}_{operation_nbits}_{num_fu_inports}_" \
              f"{num_fu_outports}_{num_tile_inports}_" \
-             f"{num_tile_outports}_{vector_factor_power_nbits}_{tile_in_type_nbits}"
+             f"{num_tile_outports}_{vector_factor_power_nbits}_{tile_in_type_nbits}_retain_" \
+             f"reduce{reduce_id_nbits}"
 
   def str_func(s):
     out_str = '(fu_in)'
@@ -145,6 +148,11 @@ def mk_ctrl(num_fu_inports = 4,
         out_str += '-'
       out_str += str(int(s.read_reg_idx[i]))
 
+    out_str += '|(read_reg_retain)' + '-'.join(
+        str(int(s.read_reg_retain[i])) for i in range(num_fu_inports))
+
+    out_str += '|(reduce_id)' + str(int(s.reduce_id))
+
     return f"(opt){s.operation}|{out_str}"
 
   field_dict = {}
@@ -174,6 +182,10 @@ def mk_ctrl(num_fu_inports = 4,
   # 3: towards both FU and routing_xbar
   field_dict[kAttrReadRegTowards] = [RegFromType for _ in range(num_fu_inports)]
   field_dict[kAttrReadRegIdx] = [RegIdxType for _ in range(num_fu_inports)]
+  # Keep a read value live for later ctrl steps; zero consumes it as before.
+  field_dict[kAttrReadRegRetain] = [mk_bits(1) for _ in range(num_fu_inports)]
+  # Selects the global reduce unit entry of a *_GLOBAL reduce op.
+  field_dict[kAttrReduceId] = mk_bits(reduce_id_nbits)
 
   return mk_bitstruct( new_name, field_dict,
     namespace = { '__str__': str_func }
@@ -243,18 +255,12 @@ def mk_dma_cmd(dram_addr_nbits = 64,
 # Actual mask *values* are generated independently by the DMA engine
 # FSM (see DmaEngineRTL), NOT carried in this struct:
 #
-# - dram_mask (16-bit, one bit per byte of 128-bit (16 bytes) DRAM beat):
+# - dram_mask (one bit per byte of the configured DRAM beat):
 #   Dynamically computed during MVOUT (SPM -> DRAM) based on the
-#   number of valid words in the last beat. Values range from 0x000f
-#   (1 word) to 0xffff (full beat). 
+#   number of valid words in the last beat.
 #   The SPM has a data width of 32 bits, so it can only read 32 bits per cycle.
-#   In contrast, the DRAM has a data width of 128 bits.
-#   Therefore, the amount of data transferred by the DMA from the SPM to the DRAM determines the write mask applied to the DRAM.
-#   For example:
-#   if DMA move 1 word from SPM to DRAM, the mask is 0x000f.
-#   If DMA move 2 words from SPM to DRAM, the mask is 0x00ff.
-#   If DMA move 3 words from SPM to DRAM, the mask is 0x0fff.
-#   If DMA move 4 words from SPM to DRAM, the mask is 0xffff.
+#   Therefore, the number of transferred SPM words determines the write mask
+#   applied to the DRAM beat. For example, one 32-bit word produces 0x000f.
 #
 # - spm_mask (4-bit, one bit per byte of 32-bit SPM word):
 #   SPM writes always write one full word, so the mask is
@@ -276,7 +282,7 @@ def mk_dma_data(dram_data_nbits = 128,
   
   return mk_bitstruct(new_name, {
     'dram_data': DramDataType,
-    # 16-bit byte mask for 16-bytes DRAM beat.
+    # Byte mask for the configured DRAM beat.
     'dram_mask': DramMaskType,
     'spm_data': SpmDataType,
     # 4-bit byte mask for 4-bytes SPM word.
@@ -393,7 +399,7 @@ def mk_cgra_payload(DataType,
                     CtrlAddrType,
                     prefix="MultiCgraPayload"):
 
-  new_name = f"{prefix}_Cmd_Data_DataAddr_Ctrl_CtrlAddr"
+  new_name = f"{prefix}_Cmd_Data_DataAddr_Ctrl_CtrlAddr_ReduceId"
 
   field_dict = {}
   field_dict[kAttrCmd] = mk_bits(clog2(NUM_CMDS))
@@ -401,10 +407,11 @@ def mk_cgra_payload(DataType,
   field_dict[kAttrDataAddr] = DataAddrType
   field_dict[kAttrCtrl] = CtrlType
   field_dict[kAttrCtrlAddr] = CtrlAddrType
+  field_dict[kAttrReduceId] = CtrlType.get_field_type(kAttrReduceId)
 
   def str_func(s):
       return f"MultiCgraNocPayload: cmd:{s.cmd}|data:{s.data}|data_addr:{s.data_addr}|" \
-             f"ctrl:{s.ctrl}|ctrl_addr:{s.ctrl_addr}\n"
+             f"ctrl:{s.ctrl}|ctrl_addr:{s.ctrl_addr}|reduce_id:{s.reduce_id}\n"
 
   return mk_bitstruct(new_name, field_dict,
     namespace = {'__str__': str_func}
