@@ -11,7 +11,9 @@ Supports 1D and 2D address generation:
   - OPT_GEP_2D_CONST: result = base(const) + index0(in0) * stride + index1(in1)
 
 For 2D operations, the stride is pre-configured via CMD_CONFIG_GEP_STRIDE
-through the recv_from_ctrl_mem interface before execution begins.
+through the recv_from_ctrl_mem interface before execution begins. Each
+ctrl_addr has its own stride, so GEP_2D ops in different ctrl slots of a
+tile can use different strides.
 
 Author : Shangkun Li
   Date : March 31, 2026
@@ -47,12 +49,16 @@ class GepRTL(Fu):
 
     s.recv_all_val = Wire(1)
 
-    # Stride register for 2D GEP, configured via CMD_CONFIG_GEP_STRIDE.
+    # Stride registers for 2D GEP, one per ctrl_addr, configured via
+    # CMD_CONFIG_GEP_STRIDE.
+    ctrl_mem_size = 2 ** s.CtrlAddrType.nbits
+    s.strides = [Wire(s.DataType) for _ in range(ctrl_mem_size)]
     s.stride = Wire(s.DataType)
 
     @update
     def comb_logic():
 
+      s.stride @= s.strides[s.ctrl_addr_inport]
       s.recv_all_val @= 0
       # For pick input register
       s.in0 @= 0
@@ -159,8 +165,9 @@ class GepRTL(Fu):
     @update_ff
     def update_stride():
       if s.reset:
-        s.stride <<= s.DataType(0, 0)
+        for i in range(ctrl_mem_size):
+          s.strides[i] <<= s.DataType()
       else:
         if s.recv_from_ctrl_mem.val & \
            (s.recv_from_ctrl_mem.msg.cmd == CMD_CONFIG_GEP_STRIDE):
-          s.stride <<= s.recv_from_ctrl_mem.msg.data
+          s.strides[s.recv_from_ctrl_mem.msg.ctrl_addr] <<= s.recv_from_ctrl_mem.msg.data
