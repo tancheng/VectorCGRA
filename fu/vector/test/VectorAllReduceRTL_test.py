@@ -131,11 +131,12 @@ class GlobalTestHarness(Component):
   def construct(s, FunctionUnit, IntraCgraPktType, DataType, CtrlType,
                 CgraPayloadType, num_inports, num_outports,
                 src0_msg, src1_msg, ctrl_msg, sink_msg0,
-                response_msg, response_delay, hold_inputs):
+                response_msg, response_delay, hold_inputs, sink_delay):
 
     s.hold_inputs = hold_inputs
     s.src_opt = TestSrcRTL(CtrlType, [ctrl_msg])
-    s.sink_out0 = TestSinkRTL(DataType, [sink_msg0])
+    s.sink_out0 = TestSinkRTL(DataType, [sink_msg0],
+                              initial_delay = sink_delay)
     s.src_response = TestSrcRTL(CgraPayloadType, [response_msg],
                                 initial_delay = response_delay)
 
@@ -179,7 +180,7 @@ class GlobalTestHarness(Component):
 
 def run_global_test(operation, reduce_id, hold_inputs, expected_cmd,
                     expected_partial, response_cmd, response_value,
-                    expected_out, response_predicate = 1):
+                    expected_out, response_predicate = 1, sink_delay = 0):
   FU            = VectorAllReduceRTL
   data_width    = 16
   DataType      = mk_data(data_width, 1)
@@ -208,7 +209,7 @@ def run_global_test(operation, reduce_id, hold_inputs, expected_cmd,
   th = GlobalTestHarness(FU, IntraCgraPktType, DataType, CtrlType,
                          CgraPayloadType, num_inports, num_outports,
                          src_in0, src_in1, ctrl, DataType(expected_out, response_predicate),
-                         response, response_delay, hold_inputs)
+                         response, response_delay, hold_inputs, sink_delay)
   th.elaborate()
   th.apply(DefaultPassGroup())
   th.sim_reset()
@@ -251,3 +252,9 @@ def test_vector_all_reduce_mul_base_global():
 def test_vector_all_reduce_base_global_sends_once():
   #               operation,                      reduce id, hold inputs, partial cmd,           partial, response cmd,                   response, output
   run_global_test(OPT_VEC_REDUCE_ADD_BASE_GLOBAL, 0,         True,        CMD_GLOBAL_REDUCE_ADD, 10,      CMD_GLOBAL_REDUCE_ADD_RESPONSE, 100,      100 + 3)
+
+# The response arrives while the consumer of the output is not ready yet, and
+# is only offered once.
+def test_vector_all_reduce_global_holds_response_until_output_is_taken():
+  #               operation,                 reduce id, hold inputs, partial cmd,           partial, response cmd,                   response, output, response predicate, sink delay
+  run_global_test(OPT_VEC_REDUCE_ADD_GLOBAL, 2,         True,        CMD_GLOBAL_REDUCE_ADD, 10,      CMD_GLOBAL_REDUCE_ADD_RESPONSE, 100,      100,    1,                  8)
