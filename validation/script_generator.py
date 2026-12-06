@@ -87,6 +87,7 @@ yaml_to_VectorCGRA_map = {
     "FCMP": None, # ?
     "SEL": OPT_SEL,
     "CAST": None, # ?
+    "CAST_TRUNC": OPT_PAS,
     "SEXT": OPT_PAS, # no sext, just a fake one.
     "ZEXT": OPT_PAS, # zero extension treated as pass-through
     "SHL": OPT_LLS,
@@ -132,6 +133,7 @@ yaml_to_VectorCGRA_map_const = {
     "MUL": OPT_MUL_CONST,
     "SUB": OPT_SUB_CONST,
     "DIV": OPT_DIV_CONST,
+    "REM": OPT_REM_CONST,
     "GEP": OPT_ADD_CONST, # By now, we just support 2 op GEP and it is equivalent to ADD (base + index)
     "GEP_2D": OPT_GEP_2D_CONST,
     "ICMP_EQ": OPT_EQ_CONST,
