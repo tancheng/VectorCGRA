@@ -221,8 +221,10 @@ class VectorAllReduceRTL(Component):
                                 0,
                                 s.recv_opt.msg.reduce_id)
 
+      # The total stays in the ctrl memory until the output that carries it is
+      # taken, otherwise it is lost when the consumer is not ready.
       if s.recv_opt.val & s.already_sent_to_controller:
-        s.recv_from_ctrl_mem.rdy @= 1
+        s.recv_from_ctrl_mem.rdy @= s.send_out[0].val & s.send_out[0].rdy
 
     @update
     def update_predicate():
