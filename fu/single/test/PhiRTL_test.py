@@ -23,9 +23,10 @@ class TestHarness(Component):
 
   def construct(s, FunctionUnit, IntraCgraPktType, DataType, CtrlType,
                 num_inports, num_outports, data_mem_size, src0_msgs,
-                src1_msgs, src_const, src_opt, sink_msgs, src_ctrl_addr = []):
+                src1_msgs, src_const, src_opt, sink_msgs, src_ctrl_addr = [],
+                src0_initial_delay = 0):
 
-    s.src_in0 = TestSrcRTL(DataType, src0_msgs)
+    s.src_in0 = TestSrcRTL(DataType, src0_msgs, src0_initial_delay)
     s.src_in1 = TestSrcRTL(DataType, src1_msgs)
     s.src_const = TestSrcRTL(DataType, src_const)
     s.src_opt = TestSrcRTL(CtrlType, src_opt)
@@ -131,6 +132,34 @@ def test_Phi_start():
   th = TestHarness(FU, IntraCgraPktType, DataType, CtrlType, num_inports,
                    num_outports, data_mem_size, src_in0, src_in1,
                    src_const, src_opt, sink_out, src_ctrl_addr)
+  run_sim(th)
+
+def test_Phi_start_with_late_start_operand():
+  FU = PhiRTL
+  DataType = mk_data(16, 1, 1)
+  num_inports = 2
+  num_outports = 1
+  CtrlType = mk_ctrl(num_inports, num_outports)
+  data_mem_size = 8
+  ctrl_mem_size = 8
+  DataAddrType  = mk_bits(clog2(data_mem_size))
+  CtrlAddrType  = mk_bits(clog2(ctrl_mem_size))
+  CgraPayloadType = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
+  IntraCgraPktType = mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType)
+  FuInType = mk_bits(clog2(num_inports + 1))
+  pickRegister = [FuInType(x + 1) for x in range(num_inports)]
+  # The start operand arrives after the ctrl, and the other operand never
+  # does, as in the first iteration of a loop.
+  src0_initial_delay = 3
+  src_in0 =   [DataType(2, 1)]
+  src_in1 =   []
+  src_const = []
+  src_opt =   [CtrlType(OPT_PHI_START, pickRegister)]
+  sink_out =  [DataType(2, 1)]
+  th = TestHarness(FU, IntraCgraPktType, DataType, CtrlType, num_inports,
+                   num_outports, data_mem_size, src_in0, src_in1,
+                   src_const, src_opt, sink_out,
+                   src0_initial_delay = src0_initial_delay)
   run_sim(th)
 
 def test_Phi_const():

@@ -60,7 +60,7 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from lib.opt_type import *
-from lib.cmd_type import CMD_GLOBAL_REDUCE_COUNT
+from lib.cmd_type import CMD_CONFIG_GEP_STRIDE, CMD_GLOBAL_REDUCE_COUNT
 
 # Global configuration for register cluster size (number of registers per cluster).
 # This can be overridden by ScriptFactory initialization.
@@ -862,6 +862,14 @@ class TileSignals:
                                                payload = self.CgraPayloadType(self.CMD_CONFIG_TOTAL_CTRL_COUNT_,
                                                                               data = self.DataType(self.loop_times, 1)))
         all_signals.append(loop_times_pkt)
+
+        for instruction in self.instructions:
+            for operation in instruction['operations']:
+                if operation['opcode'] == 'GEP_2D':
+                    all_signals.append(self.IntraCgraPktType(0, self.id_,
+                                                             payload = self.CgraPayloadType(CMD_CONFIG_GEP_STRIDE,
+                                                                                            data = self.DataType(operation['stride'], 1),
+                                                                                            ctrl_addr = self.CtrlAddrType(instruction['index_per_ii']))))
         
         
         main_signals = []

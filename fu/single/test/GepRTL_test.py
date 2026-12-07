@@ -30,12 +30,17 @@ class TestHarness(Component):
                 num_inports, num_outports, data_mem_size,
                 src0_msgs, src1_msgs, src2_msgs,
                 src_const, ctrl_msgs, src_from_ctrl,
-                sink_msgs):
+                sink_msgs, ctrl_addr_msgs = None, opt_initial_delay = 0):
+
+    CtrlAddrType = CgraPayloadType.get_field_type(kAttrCtrlAddr)
+    if ctrl_addr_msgs is None:
+      ctrl_addr_msgs = [CtrlAddrType(0)] * len(ctrl_msgs)
 
     s.src_in0 = TestSrcRTL(DataType, src0_msgs)
     s.src_in1 = TestSrcRTL(DataType, src1_msgs)
     s.src_in2 = TestSrcRTL(DataType, src2_msgs)
-    s.src_opt = TestSrcRTL(ConfigType, ctrl_msgs)
+    s.src_opt = TestSrcRTL(ConfigType, ctrl_msgs, opt_initial_delay)
+    s.src_ctrl_addr = TestSrcRTL(CtrlAddrType, ctrl_addr_msgs, opt_initial_delay)
     s.src_from_ctrl = TestSrcRTL(CgraPayloadType, src_from_ctrl)
     s.sink_out = TestSinkRTL(DataType, sink_msgs)
 
@@ -49,6 +54,13 @@ class TestHarness(Component):
     connect(s.src_opt.send, s.dut.recv_opt)
     connect(s.src_from_ctrl.send, s.dut.recv_from_ctrl_mem)
     connect(s.dut.send_out[0], s.sink_out.recv)
+
+    # Each op carries its ctrl_addr, so the ctrl_addr source advances
+    # together with src_opt.
+    @update
+    def ctrl_addr_inport():
+      s.dut.ctrl_addr_inport @= s.src_ctrl_addr.send.msg
+      s.src_ctrl_addr.send.rdy @= s.dut.recv_opt.val & s.dut.recv_opt.rdy
 
   def done(s):
     return s.src_in0.done() and s.src_in1.done() and \
@@ -240,6 +252,49 @@ def test_gep_2d_const():
                    num_inports, num_outports, data_mem_size,
                    src_in0, src_in1, src_in2, src_const, src_opt,
                    src_from_ctrl, sink_out)
+  run_sim(th)
+
+
+def test_gep_2d_stride_per_ctrl_addr():
+  """Two GEP_2D ops in different ctrl slots of one tile, e.g. A[i][k] and
+  B[k][j] in gemm with rows of 8 and 4 elements. Each ctrl_addr keeps its
+  own stride, and the ops alternate between the two slots.
+  """
+  num_inports = 4
+  num_outports = 1
+  data_mem_size = 8
+  DataType, ConfigType, FuInType, CgraPayloadType, IntraCgraPktType = \
+      make_types(num_inports=num_inports, num_outports=num_outports)
+  CtrlAddrType = CgraPayloadType.get_field_type(kAttrCtrlAddr)
+
+  #          ctrl_addr, base, stride
+  slots = [(2,         1000, 8),
+           (5,         3000, 4)]
+  #               slot, i, j
+  test_cases = [(0,    1, 3),
+                (1,    1, 3),
+                (0,    2, 5),
+                (1,    3, 0)]
+
+  src_in0 =   [DataType(slots[slot][1], 1) for slot, i, j in test_cases]
+  src_in1 =   [DataType(i, 1) for slot, i, j in test_cases]
+  src_in2 =   [DataType(j, 1) for slot, i, j in test_cases]
+  src_const = [DataType(0, 1)]
+  sink_out =  [DataType(slots[slot][1] + i * slots[slot][2] + j, 1)
+               for slot, i, j in test_cases]
+  src_opt =   [ConfigType(OPT_GEP_2D,
+               [FuInType(1), FuInType(2), FuInType(3), FuInType(0)])] * len(test_cases)
+  ctrl_addrs = [CtrlAddrType(slots[slot][0]) for slot, i, j in test_cases]
+  #                                cmd,                   data,                data_addr, ctrl,          ctrl_addr
+  src_from_ctrl = [CgraPayloadType(CMD_CONFIG_GEP_STRIDE, DataType(stride, 1), 0,         ConfigType(0), ctrl_addr)
+                   for ctrl_addr, base, stride in slots]
+
+  th = TestHarness(GepRTL, IntraCgraPktType, DataType, ConfigType,
+                   CgraPayloadType,
+                   num_inports, num_outports, data_mem_size,
+                   src_in0, src_in1, src_in2, src_const, src_opt,
+                   src_from_ctrl, sink_out,
+                   ctrl_addrs, opt_initial_delay = len(src_from_ctrl))
   run_sim(th)
 
 
