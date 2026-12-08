@@ -9,7 +9,7 @@ Author : Cheng Tan
   Date : Dec 20, 2024
 """
 
-from pymtl3.stdlib.primitive import RegisterFile
+from pymtl3.stdlib.basic_rtl import RegisterFile
 
 from ...lib.basic.en_rdy.ifcs import SendIfcRTL
 from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL

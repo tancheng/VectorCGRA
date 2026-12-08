@@ -13,13 +13,14 @@ translates to synthesizable Verilog via Verilator.
 
 ## Environment setup
 
-The project requires a **custom PyMTL3 fork**, not upstream pymtl3:
+The project uses upstream `pymtl3` and `pymtl3-net`:
 
 ```bash
 python3 -m venv ${HOME}/venv && source ${HOME}/venv/bin/activate
 pip install py==1.11.0 wheel hypothesis pytest py-markdown-table
-pip install -U git+https://github.com/tancheng/pymtl3.1@yo-struct-list-fix
-git submodule update --init   # fu/dp_fpfma, fu/pymtl3_hardfloat, noc/PyOCN
+pip install -U git+https://github.com/pymtl/pymtl3
+pip install -U git+https://github.com/cornell-brg/pymtl3-net
+git submodule update --init   # fu/dp_fpfma, fu/pymtl3_hardfloat
 ```
 
 Verilog translation/import additionally needs `verilator` and `pkg-config` on

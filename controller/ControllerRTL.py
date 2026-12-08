@@ -15,8 +15,8 @@ from ..lib.basic.val_rdy.queues import NormalQueueRTL
 from ..lib.messages import *
 from ..lib.opt_type import *
 from ..lib.util.common import *
-from ..noc.PyOCN.pymtl3_net.channel.ChannelRTL import ChannelRTL
-from ..noc.PyOCN.pymtl3_net.xbar.XbarRTL import XbarRTL
+from pymtl3_net.channel.ChannelRTL import ChannelRTL
+from pymtl3_net.xbar.XbarRTL import XbarRTL
 
 from .GlobalReduceUnitRTL import GlobalReduceUnitRTL
 from ..lib.util.data_struct_attr import *

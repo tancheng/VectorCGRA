@@ -88,7 +88,7 @@ jobs:
         # CGRA simulation/translation (including heterogeneous, kingmesh, vector).
         pytest ../cgra/test/CgraRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Ring network simulation.
-        pytest ../noc/PyOCN/pymtl3_net/ringnet/test/RingNetworkRTL_test.py
+        pytest ../multi_cgra/test/RingNetworkRTL_test.py
         # CGRAs are interconnected with ring topology. The CGRA contains
         # separate crossbars (for tiles and FUs), crossbar-based data memory (for multi-bank), and controller.
         pytest ../multi_cgra/test/RingMultiCgraRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd

@@ -9,7 +9,7 @@ Author : Yuqi Sun
   Date : Jan 11, 2025
 """
 from py_markdown_table.markdown_table import markdown_table
-from pymtl3.stdlib.primitive import RegisterFile
+from pymtl3.stdlib.basic_rtl import RegisterFile
 
 from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL

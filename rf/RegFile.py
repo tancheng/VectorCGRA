@@ -10,7 +10,7 @@ Author : Cheng Tan
 
 
 from pymtl3 import *
-from pymtl3.stdlib.primitive import RegisterFile
+from pymtl3.stdlib.basic_rtl import RegisterFile
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.opt_type import *

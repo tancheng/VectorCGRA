@@ -11,7 +11,7 @@ Author : Yufei Yang
 
 from pymtl3 import *
 from ..ChannelWithClearRTL import ChannelWithClearRTL
-from ...noc.PyOCN.pymtl3_net.ocnlib.utils import run_sim
+from pymtl3_net.ocnlib.utils import run_sim
 from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.basic.val_rdy.queues import NormalQueueRTL

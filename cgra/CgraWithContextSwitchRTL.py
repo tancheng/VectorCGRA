@@ -13,8 +13,8 @@ from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
-from ..noc.PyOCN.pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from ..noc.PyOCN.pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
+from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 from ..tile.TileWithContextSwitchRTL import TileWithContextSwitchRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
