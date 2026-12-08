@@ -12,8 +12,8 @@ from ..cgra.CgraRTL import CgraRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.opt_type import *
-from ..noc.PyOCN.pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from ..noc.PyOCN.pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
+from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 
 
 from ..lib.util.data_struct_attr import *

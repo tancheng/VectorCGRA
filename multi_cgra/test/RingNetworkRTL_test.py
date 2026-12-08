@@ -13,11 +13,11 @@ from pymtl3 import *
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.messages import *
 from ...lib.opt_type import *
-from ...noc.PyOCN.pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from ...noc.PyOCN.pymtl3_net.ocnlib.utils import run_sim
-from ...noc.PyOCN.pymtl3_net.ocnlib.test.stream_sinks import NetSinkRTL as TestNetSinkRTL
-from ...noc.PyOCN.pymtl3_net.ringnet.RingNetworkFL import ringnet_fl
-from ...noc.PyOCN.pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
+from pymtl3_net.ocnlib.utils import run_sim
+from pymtl3_net.ocnlib.test.stream_sinks import NetSinkRTL as TestNetSinkRTL
+from pymtl3_net.ringnet.RingNetworkFL import ringnet_fl
+from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 
 
 #-------------------------------------------------------------------------

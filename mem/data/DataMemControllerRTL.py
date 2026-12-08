@@ -30,9 +30,16 @@ from .DataMemWrapperRTL import DataMemWrapperRTL
 from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ...lib.messages import *
-from ...noc.PyOCN.pymtl3_net.xbar.XbarBypassQueueRTL import XbarBypassQueueRTL
+from pymtl3.stdlib.stream.queues import BypassQueueRTL
+from pymtl3_net.router.InputUnitRTL import InputUnitRTL
+from pymtl3_net.xbar.XbarRTL import XbarRTL
 from ...lib.util.data_struct_attr import *
 from ...lib.util.common import CHAR_BIT
+
+
+class BypassInputUnitRTL(InputUnitRTL):
+  def construct(s, PacketType):
+    super().construct(PacketType, BypassQueueRTL)
 
 class DataMemControllerRTL(Component):
   """
@@ -168,12 +175,15 @@ class DataMemControllerRTL(Component):
     # The additional 1 on inports indicates the read/write from NoC.
     # The additional 1 on outports indicates the request out of bound of
     # local memory space that would be forwarded to NoC.
-    s.read_crossbar = XbarBypassQueueRTL(MemReadPktType, num_xbar_in_rd_ports,
-                                         num_xbar_out_rd_ports)
-    s.write_crossbar = XbarBypassQueueRTL(MemWritePktType, num_xbar_in_wr_ports,
-                                          num_xbar_out_wr_ports)
-    s.response_crossbar = XbarBypassQueueRTL(MemResponsePktType, num_xbar_out_rd_ports,
-                                             num_xbar_in_rd_ports)
+    s.read_crossbar = XbarRTL(MemReadPktType, num_xbar_in_rd_ports,
+                              num_xbar_out_rd_ports,
+                              InputUnitType = BypassInputUnitRTL)
+    s.write_crossbar = XbarRTL(MemWritePktType, num_xbar_in_wr_ports,
+                               num_xbar_out_wr_ports,
+                               InputUnitType = BypassInputUnitRTL)
+    s.response_crossbar = XbarRTL(MemResponsePktType, num_xbar_out_rd_ports,
+                                  num_xbar_in_rd_ports,
+                                  InputUnitType = BypassInputUnitRTL)
 
     s.rd_pkt = [Wire(MemReadPktType) for _ in range(num_xbar_in_rd_ports)]
     s.wr_pkt = [Wire(MemWritePktType) for _ in range(num_xbar_in_wr_ports)]

@@ -14,7 +14,7 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
-from pymtl3.stdlib.primitive import Reg
+from pymtl3.stdlib.basic_rtl import Reg
 from ..basic.Fu import Fu
 from ...lib.cmd_type import *
 from ...lib.messages import *

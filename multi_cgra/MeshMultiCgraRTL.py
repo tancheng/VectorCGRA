@@ -13,8 +13,8 @@ from ..cgra.CgraWithContextSwitchRTL import CgraWithContextSwitchRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.opt_type import *
-from ..noc.PyOCN.pymtl3_net.meshnet.MeshNetworkRTL import MeshNetworkRTL
-from ..noc.PyOCN.pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos
+from pymtl3_net.meshnet.MeshNetworkRTL import MeshNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos
 from ..lib.messages import *
 from ..lib.util.data_struct_attr import *
 
