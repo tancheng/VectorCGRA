@@ -5,33 +5,37 @@ ConstQueueDynamicRTL.py
 Constant Queue with regs used for simulation.
 If queue is full, will stop receiving new data.
 
-Author : Yuqi Sun
-  Date : Jan 11, 2025
+Author : Yuqi Sun, Yanghui Ou
+  Date : Jan 11, 2025; Dec 8, 2026
 """
-from py_markdown_table.markdown_table import markdown_table
-from pymtl3.stdlib.basic_rtl import RegisterFile
 
-from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
-from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
-from ...lib.opt_type import *
+from pymtl3 import *
+from pymtl3.stdlib.basic_rtl import RegisterFile
+from pymtl3.stdlib.stream.ifcs import RecvIfcRTL, SendIfcRTL
 
 
 class ConstQueueDynamicRTL(Component):
-  def construct(s, DataType, const_mem_size):
-    # Constant
-    # addr type: number of bits to represent the address
-    # 2^addr_size = const_mem_size
-    # i.e. const_mem_size = 8
-    # ConstMemAddrType is 3 bits
-    # ConstMemAddrTyp(1) = 001
-    # ConstMemAddrType(2) = 010
-    AddrType = mk_bits(max(1, clog2(const_mem_size)))
 
-    # Makes write cursor type 1 bit more than mem addr type as need compare with const_mem_size,
-    # otherwise, number will be back to 000 when 111 + 1 (given const_mem_size = 8)
+  def construct(s, DataType, const_mem_size):
+
+    # Constants.
+    # AddrType indexes [0, const_mem_size - 1]; WrCurType counts [0, const_mem_size]
+    # so wr_cur == const_mem_size is distinguishable from wr_cur == 0.
+    addr_nbits = max(1, clog2(const_mem_size))
+    AddrType = mk_bits(addr_nbits)
     WrCurType = mk_bits(clog2(const_mem_size + 1))
 
-    # write cursor and read cursor
+    # Interfaces.
+    s.send_const = SendIfcRTL(DataType)
+    s.recv_const = RecvIfcRTL(DataType)
+    s.ctrl_proceed = InPort(b1)
+    s.clear = InPort(b1)
+
+    # Components.
+    s.reg_file = RegisterFile(DataType, const_mem_size, rd_ports = 1,
+                              wr_ports = 1)
+
+    # State registers.
     s.wr_cur = Wire(WrCurType)
     s.rd_cur = Wire(AddrType)
     # Latch for a consumption whose val/rdy handshake already completed but
@@ -39,97 +43,73 @@ class ConstQueueDynamicRTL(Component):
     # is lost when the reader asserts rdy one cycle but ctrl_proceed only
     # fires later (e.g., at an iteration boundary where some sub-module of
     # the tile delays ctrl_mem.send_ctrl.rdy).
-    s.consume_pending = Wire(1)
+    s.consume_pending = Wire(b1)
 
-    # Interface
-    s.send_const = SendIfcRTL(DataType)
-    s.recv_const = RecvIfcRTL(DataType)
+    # Combinational control wires (kept outside @update_ff to avoid BLKSEQ
+    # and split across directional blocks to avoid false block-level cycles).
+    s.not_full = Wire(b1)
+    s.wr_en = Wire(b1)
+    s.handshake_now = Wire(b1)
+    s.consume_retire = Wire(b1)
 
-    s.ctrl_proceed = InPort(b1)
-    s.clear = InPort(b1)
-
-    # Component
-    # 1 rd_port: number of read port is 0.
-    # 1 wr_port: number of write port is 0.
-    #                         Type,     nregs,          rd_ports, wr_ports
-    s.reg_file = RegisterFile(DataType, const_mem_size, 1,        1)
-
-    # Connections
+    # Structural datapath connections.
     s.send_const.msg //= s.reg_file.rdata[0]
     s.reg_file.raddr[0] //= s.rd_cur
-
-
-    @update
-    def load_const():
-      # Initializes signals.
-      s.reg_file.waddr[0] @= AddrType()
-      s.reg_file.wdata[0] @= DataType()
-      s.reg_file.wen[0] @= 0
-
-      not_full = s.wr_cur < const_mem_size
-      s.recv_const.rdy @= not_full
-
-      if s.recv_const.val & not_full:
-        s.reg_file.waddr[0] @= trunc(s.wr_cur, AddrType)
-        s.reg_file.wdata[0] @= s.recv_const.msg
-        s.reg_file.wen[0] @= 1
-
-
-    @update_ff
-    def update_wr_cur():
-      not_full = (s.wr_cur < const_mem_size)
-      if s.reset | s.clear:
-        s.wr_cur <<= 0
-      # Checks if there's a valid const (from producer) to be written.
-      else:
-        if s.recv_const.val & not_full:
-          s.wr_cur <<= s.wr_cur + 1
-
+    s.reg_file.waddr[0] //= s.wr_cur[0:addr_nbits]
+    s.reg_file.wdata[0] //= s.recv_const.msg
+    s.reg_file.wen[0] //= s.wr_en
+    s.recv_const.rdy //= s.not_full
 
     @update
-    def update_send_val():
-      # Checks if read cursor is in front of write cursor.
-      if (zext(s.rd_cur, WrCurType) < s.wr_cur):
-        s.send_const.val @= 1
-      else:
-        s.send_const.val @= 0
+    def up_wr_rdy():
+      s.not_full @= s.wr_cur < WrCurType(const_mem_size)
 
+    @update
+    def up_wr_en():
+      s.wr_en @= s.recv_const.val & s.not_full
+
+    @update
+    def up_send_val():
+      s.send_const.val @= zext(s.rd_cur, WrCurType) < s.wr_cur
+
+    @update
+    def up_rd_ctrl():
+      # Gate handshake on send_const.val so an empty queue (wr_cur == 0)
+      # never latches consume_pending or advances rd_cur when a consumer
+      # holds rdy high.
+      s.handshake_now @= s.send_const.val & s.send_const.rdy
+      s.consume_retire @= (s.consume_pending | s.handshake_now) & s.ctrl_proceed
 
     @update_ff
-    def update_rd_cur():
+    def up_wr_cur():
       if s.reset | s.clear:
-        s.rd_cur <<= 0
-        s.consume_pending <<= 0
-      else:
-        # A consumption is "owed" whenever the reader raises rdy, or one
-        # was already pending from an earlier cycle. It retires on the next
-        # ctrl_proceed pulse. (Matches the original advance condition when
-        # rdy and ctrl_proceed happen in the same cycle, but also covers the
-        # case where rdy was asserted one cycle and ctrl_proceed only pulses
-        # later - previously that handshake was silently lost.)
-        handshake_now = s.send_const.rdy
-        consume_retire = (s.consume_pending | handshake_now) & s.ctrl_proceed
-        if consume_retire:
-          if zext(s.rd_cur, WrCurType) < (s.wr_cur - 1):
-            s.rd_cur <<= s.rd_cur + 1
-          else:
-            s.rd_cur <<= 0
-          s.consume_pending <<= 0
+        s.wr_cur <<= WrCurType(0)
+      elif s.wr_en:
+        s.wr_cur <<= s.wr_cur + WrCurType(1)
+
+    @update_ff
+    def up_rd_cur():
+      if s.reset | s.clear:
+        s.rd_cur <<= AddrType(0)
+        s.consume_pending <<= b1(0)
+      elif s.consume_retire:
+        if (zext(s.rd_cur, WrCurType) + WrCurType(1)) < s.wr_cur:
+          s.rd_cur <<= s.rd_cur + AddrType(1)
         else:
-          # Remember an in-flight handshake whose ctrl_proceed has not yet
-          # pulsed, so a later ctrl_proceed still advances the queue.
-          s.consume_pending <<= s.consume_pending | handshake_now
-
+          s.rd_cur <<= AddrType(0)
+        s.consume_pending <<= b1(0)
+      else:
+        s.consume_pending <<= s.consume_pending | s.handshake_now
 
   def line_trace(s, verbosity = 0):
     if verbosity == 0:
-      const_mem_str  = "|".join([str(data) for data in s.reg_file.regs])
+      const_mem_str = "|".join([str(data) for data in s.reg_file.regs])
       return f'const_mem_str: {const_mem_str}'
     else:
       return s.verbose_trace(verbosity = verbosity)
 
-
   def verbose_trace(s, verbosity = 1):
+    from py_markdown_table.markdown_table import markdown_table
     reg_list = []
     for addr, data in enumerate(s.reg_file.regs):
       reg_dict = {
