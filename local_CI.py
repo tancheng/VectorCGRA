@@ -26,7 +26,7 @@ def run_tests():
         ["pytest", "../multi_cgra/test/RingNetworkRTL_test.py"],
         ["pytest", "../multi_cgra/test/RingMultiCgraRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraRTL_test.py::test_verilog_homo_2x2_4x4", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
-        ["pytest", "../mem/const/test/ConstQueueDynamicRTL_test.py", "-xvs"],
+        ["pytest", "../mem/const/test/ConstQueueDynamicRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../mem/data/test/DataMemControllerRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraTemplateRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_fir_scalar_translation", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
