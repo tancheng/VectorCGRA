@@ -113,13 +113,6 @@ class TestHarness(Component):
 
 def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param = None,
                         data_nbits = 32):
-  # The control memory receives the total control count through the data
-  # payload (see CtrlMemDynamicRTL), so the payload must be wide enough to
-  # hold MAX_CTRL_COUNT.
-  min_data_nbits = clog2(MAX_CTRL_COUNT + 1)
-  assert data_nbits >= min_data_nbits, \
-      f"data_nbits={data_nbits} is too narrow; CMD_CONFIG_TOTAL_CTRL_COUNT " \
-      f"needs at least {min_data_nbits} bits (MAX_CTRL_COUNT={MAX_CTRL_COUNT})."
   if cgra_param is None:
     arch_file = os.path.join(os.path.dirname(__file__), arch_yaml_path)
     arch_parser = ArchParser(arch_file)
@@ -331,4 +324,10 @@ def test_cgra_universal_data16(cmdline_opts):
   # assume a 32-bit payload, so use integer-only tiles.
   test_cgra_universal(cmdline_opts, arch_yaml_path = "arch_int.yaml",
                       data_nbits = 16)
+
+def test_cgra_universal_data8(cmdline_opts):
+  # 8-bit integer-only datapath (tests zero-extension of narrower data payload
+  # into CtrlMemDynamicRTL's TimeType).
+  test_cgra_universal(cmdline_opts, arch_yaml_path = "arch_int.yaml",
+                      data_nbits = 8)
 
