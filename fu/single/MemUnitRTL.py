@@ -82,12 +82,12 @@ class MemUnitRTL(Component):
     s.const_addr = Wire(AddrType)
     if PayloadType.nbits < AddrType.nbits:
       @update
-      def cast_addr_inputs():
+      def cast_addr_inputs_zext():
         s.in0_addr @= zext(s.recv_in[s.in0_idx].msg.payload, AddrType)
         s.const_addr @= zext(s.recv_const.msg.payload, AddrType)
     else:
       @update
-      def cast_addr_inputs():
+      def cast_addr_inputs_trunc():
         s.in0_addr @= trunc(s.recv_in[s.in0_idx].msg.payload, AddrType)
         s.const_addr @= trunc(s.recv_const.msg.payload, AddrType)
 

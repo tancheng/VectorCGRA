@@ -347,14 +347,14 @@ class CtrlMemDynamicRTL(Component):
 
     if PayloadType.nbits < TimeType.nbits:
       @update_ff
-      def update_total_ctrl_steps():
+      def update_total_ctrl_steps_zext():
         if s.reset:
           s.total_ctrl_steps_val <<= TimeType(total_ctrl_steps)
         elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT):
           s.total_ctrl_steps_val <<= zext(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, TimeType)
     else:
       @update_ff
-      def update_total_ctrl_steps():
+      def update_total_ctrl_steps_trunc():
         if s.reset:
           s.total_ctrl_steps_val <<= TimeType(total_ctrl_steps)
         elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT):

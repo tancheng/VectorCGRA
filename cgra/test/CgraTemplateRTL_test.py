@@ -306,8 +306,9 @@ def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param =
 
   th.elaborate()
 
+  module_name = 'CgraTemplateRTL' if (cgra_param is not None or data_nbits == 32) else f'CgraTemplateRTL_d{data_nbits}'
   th.dut.set_metadata(VerilogTranslationPass.explicit_module_name,
-                      f'CgraTemplateRTL')
+                      module_name)
   if cgra_param is not None:
     th.dut.set_metadata(VerilogTranslationPass.explicit_file_name, 'CgraTemplateRTL__provided__pickled.v')
   
