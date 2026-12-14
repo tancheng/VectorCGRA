@@ -6,7 +6,8 @@ from ..lib.messages import *
 from ..lib.opt_type import *
 from ..lib.util.data_struct_attr import *
 from pymtl3_net.meshnet.MeshNetworkRTL import MeshNetworkRTL
-from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos
+from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos, mk_ring_pos
 from typing import List
 
 class MeshMultiCgraTemplateRTL(Component):
@@ -46,8 +47,6 @@ class MeshMultiCgraTemplateRTL(Component):
         s.num_cgras = cgra_rows * cgra_columns
         idTo2d_map = {}
 
-        # Mesh position takes column as argument first.
-        MeshPos = mk_mesh_pos(cgra_columns, cgra_rows)
         # s.num_tiles = per_cgra_rows * per_cgra_columns
         # CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
         DataAddrType = mk_bits(clog2(data_mem_size_global))
@@ -80,13 +79,26 @@ class MeshMultiCgraTemplateRTL(Component):
                                   controller2addr_map, idTo2d_map,
                                   is_multi_cgra, cgra_id, max_per_cgra_rows, max_per_cgra_cols, max_num_rd_tiles, max_num_wr_tiles)
                   for cgra_id in range(s.num_cgras)]
-        # Latency is 1.
-        s.mesh = MeshNetworkRTL(NocPktType, MeshPos, cgra_columns, cgra_rows, 1)
-
-        # Connections
-        for i in range(s.num_cgras):
-          s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
-          s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+        # Inter-CGRA NoC (latency is 1):
+        # pymtl3-net MeshNetworkRTL requires both dimensions >= 2 (clog2(1) == 0
+        # breaks MeshPos/MeshRouteUnitRTL). For 1D multi-CGRA arrays (1xN or Nx1,
+        # num_cgras >= 2), use RingNetworkRTL which routes natively on NocPktType.dst.
+        if cgra_rows >= 2 and cgra_columns >= 2:
+          MeshPos = mk_mesh_pos(cgra_columns, cgra_rows)
+          s.mesh = MeshNetworkRTL(NocPktType, MeshPos, cgra_columns, cgra_rows, 1)
+          for i in range(s.num_cgras):
+            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
+            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+        elif s.num_cgras >= 2:
+          RingPos = mk_ring_pos(s.num_cgras)
+          s.mesh = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, 1)
+          for i in range(s.num_cgras):
+            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
+            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+        else:
+          s.cgra[0].recv_from_inter_cgra_noc.val //= 0
+          s.cgra[0].recv_from_inter_cgra_noc.msg //= NocPktType()
+          s.cgra[0].send_to_inter_cgra_noc.rdy //= 0
 
         # Connects controller id.
         for cgra_id in range(s.num_cgras):

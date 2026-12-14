@@ -129,3 +129,19 @@ def test_mul():
                    src_in0, src_in1, src_const, src_opt,
                    sink_out)
   run_sim(th)
+
+import pytest
+
+@pytest.mark.parametrize("data_bitwidth", [8, 16, 32])
+def test_elaborate_auto_format(cmdline_opts, data_bitwidth):
+  DataType      = mk_data(data_bitwidth, 1)
+  num_inports   = 2
+  num_outports  = 1
+  ConfigType    = mk_ctrl(num_inports, num_outports)
+  DataAddrType  = mk_bits(clog2(8))
+  CtrlAddrType  = mk_bits(clog2(8))
+  CgraPayloadType = mk_cgra_payload(DataType, DataAddrType, ConfigType, CtrlAddrType)
+  IntraCgraPktType = mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType)
+  dut = FpMulRTL(IntraCgraPktType, num_inports, num_outports)
+  dut.elaborate()
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])

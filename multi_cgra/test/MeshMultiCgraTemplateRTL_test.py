@@ -592,3 +592,80 @@ def test_mesh_multi_hetero_cgra(cmdline_opts, arch_yaml_path = "arch_multi_heter
                        'ALWCOMBORDER'])
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
+
+
+def test_1d_heterogeneous_multi_cgra_1x2(cmdline_opts, tmp_path):
+  """Verify 1D (1x2) heterogeneous multi-CGRA (CGRA 0: 2x2, CGRA 1: 1x2) with 16-bit FP FUs."""
+  arch_yaml = tmp_path / "arch_1x2_hetero.yaml"
+  arch_yaml.write_text(
+      "architecture:\n"
+      "  name: Hetero1x2\n"
+      "  version: '1.0'\n"
+      "multi_cgra_defaults:\n"
+      "  base_topology: mesh\n"
+      "  rows: 1\n"
+      "  columns: 2\n"
+      "  memory:\n"
+      "    capacity: 256\n"
+      "    data bitwidth: 16\n"
+      "    vector lanes: 1\n"
+      "cgra_defaults:\n"
+      "  rows: 2\n"
+      "  columns: 2\n"
+      "  configMemSize: 8\n"
+      "cgra_overrides:\n"
+      "  - cgra_x: 1\n"
+      "    cgra_y: 0\n"
+      "    rows: 1\n"
+      "    columns: 2\n"
+      "tile_defaults:\n"
+      "  num_registers: 8\n"
+      "  fu_types: [add, mem, fadd, fmul]\n",
+      encoding="utf-8",
+  )
+  arch_parser = ArchParser(str(arch_yaml))
+  mc = arch_parser.parse_multi_cgra_param()
+  cgras_flat = [c for row in mc.cgras for c in row]
+  num_cgras = mc.rows * mc.cols
+  assert (mc.rows, mc.cols, num_cgras) == (1, 2, 2)
+
+  ctrl_mem_size = 8
+  data_mem_size_per_bank = 32
+  num_banks_per_cgra = 2
+  data_mem_size_global = data_mem_size_per_bank * num_banks_per_cgra * num_cgras
+  per_cgra_data_size = data_mem_size_global // num_cgras
+  controller2addr_map = {
+      i: [i * per_cgra_data_size, (i + 1) * per_cgra_data_size - 1]
+      for i in range(num_cgras)
+  }
+
+  DataType = mk_data(16, 1)
+  DataAddrType = mk_bits(clog2(data_mem_size_global))
+  CtrlType = mk_ctrl(4, 2, 8, 8, 8)
+  CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
+  CgraPayloadType = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
+  IntraCgraPktType = mk_intra_cgra_pkt(mc.cols, mc.rows, 4, CgraPayloadType)
+  FuList = [AdderRTL, MemUnitRTL, FpAddRTL, FpMulRTL]
+
+  id2validTiles = {i: c.getValidTiles() for i, c in enumerate(cgras_flat)}
+  id2validLinks = {i: c.getValidLinks() for i, c in enumerate(cgras_flat)}
+  id2dataSPM = {i: c.dataSPM for i, c in enumerate(cgras_flat)}
+  id2ctrlMemSize_map = {i: c.configMemSize for i, c in enumerate(cgras_flat)}
+  id2cgraSize_map = {i: [c.rows, c.columns] for i, c in enumerate(cgras_flat)}
+
+  dut = MeshMultiCgraTemplateRTL(
+      CgraPayloadType,
+      mc.rows, mc.cols,
+      ctrl_mem_size, data_mem_size_global,
+      data_mem_size_per_bank, num_banks_per_cgra, 8,
+      2, 2, FlexibleFuRTL, FuList,
+      controller2addr_map, id2ctrlMemSize_map, id2cgraSize_map,
+      id2validTiles, id2validLinks, id2dataSPM,
+      True,
+  )
+  dut.elaborate()
+  dut.set_metadata(
+      VerilogVerilatorImportPass.vl_Wno_list,
+      ['UNSIGNED', 'UNOPTFLAT', 'WIDTH', 'WIDTHCONCAT', 'ALWCOMBORDER'],
+  )
+  config_model_with_cmdline_opts(dut, cmdline_opts, duts=[])
