@@ -45,14 +45,19 @@ class FpMulRTL(Fu):
 
     # Local parameters
     payload_nbits = s.DataType.get_field_type(kAttrPayload).nbits
-    if exp_nbits is None or sig_nbits is None:
+    if exp_nbits is None and sig_nbits is None:
       if payload_nbits not in FpMulRTL._FP_FORMATS:
         raise ValueError(
             f"Unsupported floating-point payload width {payload_nbits}; "
             f"expected one of {sorted(FpMulRTL._FP_FORMATS)} or explicit (exp_nbits, sig_nbits)."
         )
       exp_nbits, sig_nbits = FpMulRTL._FP_FORMATS[payload_nbits]
+    elif exp_nbits is None:
+      exp_nbits = payload_nbits - 1 - sig_nbits
+    elif sig_nbits is None:
+      sig_nbits = payload_nbits - 1 - exp_nbits
 
+    assert exp_nbits > 0 and sig_nbits > 0
     assert payload_nbits == exp_nbits + sig_nbits + 1
 
     num_entries = 2

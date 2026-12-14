@@ -381,7 +381,10 @@ def test_simplified_multi_cgra(cmdline_opts, arch_yaml_path = "arch_override.yam
   print(f"Use the architecture file: {arch_file}")
   arch_parser = ArchParser(arch_file)
   cgra_param = arch_parser.get_simplest_cgra_param()
-  CgraTemplateRTL_test.test_cgra_universal(cmdline_opts, arch_file, cgra_param)
+  mc_def = arch_parser.yaml_data.get("multi_cgra_defaults") or {}
+  data_nbits = int((mc_def.get("memory") or {}).get("data bitwidth", 32))
+  CgraTemplateRTL_test.test_cgra_universal(cmdline_opts, arch_file, cgra_param,
+                                           data_nbits = data_nbits)
 
 def test_mesh_multi_hetero_cgra(cmdline_opts, arch_yaml_path = "arch_multi_hetero_cgra_override.yaml"):
   """
