@@ -26,6 +26,8 @@ class MeshMultiCgraTemplateRTL(Component):
 
         # Derives all types from CgraPayloadType.
         CgraDataType = CgraPayloadType.get_field_type(kAttrData)
+        data_nbits = CgraDataType.get_field_type(kAttrPayload).nbits
+        DmaDataType = mk_dma_data(128, 16, data_nbits)
         
         # Reconstructs packet types.
         # In heterogeneous multi-CGRA architectures, CtrlPktType and NocPktType
@@ -78,7 +80,8 @@ class MeshMultiCgraTemplateRTL(Component):
                                   FunctionUnit, FuList,
                                   id2validTiles[cgra_id], id2validLinks[cgra_id], id2dataSPM[cgra_id],
                                   controller2addr_map, idTo2d_map,
-                                  is_multi_cgra, cgra_id, max_per_cgra_rows, max_per_cgra_cols, max_num_rd_tiles, max_num_wr_tiles)
+                                  is_multi_cgra, cgra_id, max_per_cgra_rows, max_per_cgra_cols, max_num_rd_tiles, max_num_wr_tiles,
+                                  DmaDataType = DmaDataType)
                   for cgra_id in range(s.num_cgras)]
         # Inter-CGRA NoC (latency is 1):
         # pymtl3-net MeshNetworkRTL requires both dimensions >= 2 (clog2(1) == 0
