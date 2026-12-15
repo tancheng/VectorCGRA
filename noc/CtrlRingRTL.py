@@ -2,15 +2,15 @@
 =========================================================================
 CtrlRingRTL.py
 =========================================================================
-Control ring with shared configuration/data storage inside the routers.
-The endpoint interfaces retain the public intra-CGRA packet format.
+CGRA control-packet encoding around the command-independent HubRingRTL.
+Packing and unpacking are combinational; all buffering belongs to the ring.
 """
 
 from pymtl3 import *
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from .CtrlPayloadRTL import CtrlPayloadRTL, mk_ctrl_payload
-from .PyOCN.pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from .HubRingRTL import HubRingRTL
 
 
 def mk_ring_pkt(PacketType, has_reduce=False):
@@ -24,30 +24,43 @@ def mk_ring_pkt(PacketType, has_reduce=False):
 class CtrlRingRTL(Component):
 
   def construct(s, PacketType, PositionType, num_routers=4, chl_lat=0,
-                has_reduce=False):
+                has_reduce=False, controller_id=None):
+    # Heterogeneous arrays retain the shared ring shape, but their controller
+    # follows the last active PE. Higher-numbered nodes are transit-only.
+    controller = num_routers - 1 if controller_id is None else controller_id
     Packed = mk_ring_pkt(PacketType, has_reduce)
     s.recv = [RecvIfcRTL(PacketType) for _ in range(num_routers)]
     s.send = [SendIfcRTL(PacketType) for _ in range(num_routers)]
-    s.codec = [CtrlPayloadRTL(PacketType, has_reduce) for _ in range(num_routers)]
-    s.network = RingNetworkRTL(Packed, PositionType, num_routers, chl_lat)
-    for i in range(num_routers):
-      # Payload conversion is combinational; handshake signals pass through.
-      s.recv[i].rdy //= s.network.recv[i].rdy
-      s.network.recv[i].val //= s.recv[i].val
-      s.network.send[i].rdy //= s.send[i].rdy
-      s.send[i].val //= s.network.send[i].val
+    # PositionType and chl_lat remain in the existing CGRA-facing signature.
+    # As before, router input queues determine latency; chl_lat adds no stage.
+    s.ring = HubRingRTL(Packed, num_routers, controller)
+    s.codec = [CtrlPayloadRTL(PacketType, has_reduce) for _ in range(controller + 1)]
+
+    for i in range(controller + 1):
+      s.recv[i].rdy //= s.ring.recv[i].rdy
+      s.ring.recv[i].val //= s.recv[i].val
+      s.ring.send[i].rdy //= s.send[i].rdy
+      s.send[i].val //= s.ring.send[i].val
 
       # Keeps routing headers intact while the network stores packed payloads.
       for name in PacketType.__bitstruct_fields__:
         if name != "payload":
-          connect(getattr(s.recv[i].msg, name), getattr(s.network.recv[i].msg, name))
-          connect(getattr(s.network.send[i].msg, name), getattr(s.send[i].msg, name))
+          connect(getattr(s.recv[i].msg, name), getattr(s.ring.recv[i].msg, name))
+          connect(getattr(s.ring.send[i].msg, name), getattr(s.send[i].msg, name))
 
       # Packs at network ingress and restores payload fields at network egress.
       s.recv[i].msg.payload //= s.codec[i].recv_payload
-      s.codec[i].send_packed //= s.network.recv[i].msg.payload
-      s.network.send[i].msg.payload //= s.codec[i].recv_packed
+      s.codec[i].send_packed //= s.ring.recv[i].msg.payload
+      s.ring.send[i].msg.payload //= s.codec[i].recv_packed
       s.codec[i].send_payload //= s.send[i].msg.payload
 
+    for i in range(controller + 1, num_routers):
+      s.recv[i].rdy //= s.ring.recv[i].rdy
+      s.ring.recv[i].val //= 0
+      s.ring.recv[i].msg //= Packed()
+      s.ring.send[i].rdy //= s.send[i].rdy
+      s.send[i].val //= s.ring.send[i].val
+      s.send[i].msg //= PacketType()
+
   def line_trace(s):
-    return s.network.line_trace()
+    return " | ".join(str(port) for port in s.send)

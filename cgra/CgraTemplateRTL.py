@@ -215,7 +215,8 @@ class CgraTemplateRTL(Component):
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
     # The last argument of 1 is for the latency per hop.
     s.ctrl_ring = CtrlRingRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, 1,
-                              has_reduce=any(VectorAllReduceRTL in map_fu2rtl(tile.getAllValidFuTypes()) for tile in TileList))
+                              has_reduce=any(VectorAllReduceRTL in map_fu2rtl(tile.getAllValidFuTypes()) for tile in TileList),
+                              controller_id=s.num_tiles)
 
     # Address lower and upper bound.
     s.address_lower = InPort(DataAddrType)
