@@ -1047,7 +1047,7 @@ class ScriptFactory:
             
         return pkts
 
-    def makeShardPkts(self, shard_id, arrays, base_addr, num_lanes,
+    def makeShardPkts(self, shard_id, arrays, base_addr,
                       cgra_id = 0, cgra_x = 0, cgra_y = 0):
         """Places one shard of a kernel whose arrays Neura divided into shards.
 
@@ -1062,6 +1062,7 @@ class ScriptFactory:
         """
         info = self.yaml_struct['shard_info']
         num_elements = info['elements_per_shard']
+        num_lanes = info['vector_lanes']
         lane_nbits = self.DataType.get_field_type('payload').nbits // num_lanes
         # One data word holds one vector while the kernel indexes by element,
         # so vector k of an array is at its base + num_lanes * k. Starting

@@ -359,4 +359,5 @@ array_config:
 shard_info:
   num_shards: 2
   elements_per_shard: 32
+  vector_lanes: 4
   sharded_args: ["arg0", "arg1"]

@@ -11,6 +11,8 @@ its own shard of the data, and a global reduce sums the partials.
 
 from pathlib import Path
 
+import yaml
+
 from pymtl3.passes.backends.verilog import VerilogVerilatorImportPass
 from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 
@@ -122,7 +124,6 @@ data_mem_size_global = per_cgra_data_size * num_cgras
 
 # One data word holds one vector: 4 lanes of 16 bits.
 data_nbits = 64
-kVectorFactor = 4
 
 TileInType = mk_bits(clog2(num_tile_inports + num_fu_inports + 1))
 FuInType = mk_bits(clog2(num_fu_inports + 1))
@@ -169,14 +170,20 @@ IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
 # elements, and the same 4-lane kernel runs on each shard; the shard_info of
 # the YAML records this, and the script generator uses it to place each shard.
 
-kNumElements = 64
-kElementsPerShard = 32     # ICMP_EQ #32
-kCtrlCountPerIter = 5      # compiled_ii: 5
+kYamlPath = Path(__file__).resolve().parents[2] / "validation" / "test" / "allreduce.yaml"
+with open(kYamlPath) as yaml_file:
+  kYaml = yaml.safe_load(yaml_file)
+kShardInfo = kYaml['shard_info']
+
+kNumElements = kShardInfo['num_shards'] * kShardInfo['elements_per_shard']
+kCtrlCountPerIter = kYaml['array_config']['compiled_ii']
+# One loop iteration works on one vector of the shard.
+kIterationsPerShard = kShardInfo['elements_per_shard'] // kShardInfo['vector_lanes']
 # A tile reports a plain COMPLETE once it has run this many ctrl steps, which
 # must not happen before the kernel returns. Tiles that are launched first
 # run ahead of the others until backpressure stops them, so the budget needs
 # slack on top of the ii * iterations that the return tile itself takes.
-kTotalCtrlSteps = kCtrlCountPerIter * (kElementsPerShard // kVectorFactor) + 40
+kTotalCtrlSteps = kCtrlCountPerIter * kIterationsPerShard + 40
 kReturnTile = 9            # RETURN_VALUE is at core 9 (col 1, row 2).
 
 kInput = [i + 1 for i in range(kNumElements)]
@@ -184,7 +191,7 @@ kCoefficient = [i % 5 + 1 for i in range(kNumElements)]
 
 # The test assigns shards to CGRAs statically: this table says which CGRA
 # gets which shard. Every CGRA runs the same kernel, with the loop index
-# going from 0 to kElementsPerShard. A CGRA works on shard k, which is block k
+# going from 0 to elements_per_shard. A CGRA works on shard k, which is block k
 # of the arrays, because makeShardPkts stores that block in its data memory
 # and points arg0 and arg1 at it.
 #                  shard, CGRA id, x, y
@@ -192,8 +199,7 @@ kShardPlacements = [(0,     0,       0, 0),
                     (1,     1,       1, 0)]
 
 def test_multi_CGRA_allreduce(cmdline_opts):
-  yaml_path = Path(__file__).resolve().parents[2] / "validation" / "test" / "allreduce.yaml"
-  script_factory = ScriptFactory(path = yaml_path,
+  script_factory = ScriptFactory(path = kYamlPath,
                                  CtrlType = CtrlType,
                                  IntraCgraPktType = IntraCgraPktType,
                                  CgraPayloadType = CgraPayloadType,
@@ -225,7 +231,7 @@ def test_multi_CGRA_allreduce(cmdline_opts):
         script_factory.makeShardPkts(shard_id,
                                      {"arg0": kInput, "arg1": kCoefficient},
                                      controller2addr_map[cgra_id][0],
-                                     kVectorFactor, cgra_id, cgra_x, cgra_y)
+                                     cgra_id, cgra_x, cgra_y)
     src_ctrl_pkt.extend(preload_pkts)
 
   src_ctrl_pkt.extend(script_factory.makeGlobalReduceCountPkts())
