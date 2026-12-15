@@ -2,9 +2,9 @@
 ==========================================================================
 MeshMultiCgraRTL_allreduce_test.py
 ==========================================================================
-Test case for one kernel divided into chunks, using the allreduce.yaml
-compiled kernel: every chunk computes a partial dot product on its own
-block of the data on its own CGRA, and a global reduce sums the partials.
+Test case for one kernel whose arrays are divided into shards, using the
+allreduce.yaml compiled kernel: every CGRA computes a partial dot product on
+its own shard of the data, and a global reduce sums the partials.
 
   Date : Nov 10, 2026
 """
@@ -165,30 +165,30 @@ IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
 #   }
 #
 # clang vectorizes the loop by 8 and a function unit has 4 lanes, so Neura
-# divides the kernel into 2 chunks. Each chunk runs the same 4-lane kernel
-# on a contiguous block of 32 elements; the chunk_info of the YAML records
-# this, and the script generator uses it to place the data of each chunk.
+# divides the arrays into 2 shards. A shard is a contiguous block of 32
+# elements, and the same 4-lane kernel runs on each shard; the shard_info of
+# the YAML records this, and the script generator uses it to place each shard.
 
 kNumElements = 64
-kElementsPerChunk = 32     # ICMP_EQ #32
+kElementsPerShard = 32     # ICMP_EQ #32
 kCtrlCountPerIter = 5      # compiled_ii: 5
 # A tile reports a plain COMPLETE once it has run this many ctrl steps, which
 # must not happen before the kernel returns. Tiles that are launched first
 # run ahead of the others until backpressure stops them, so the budget needs
 # slack on top of the ii * iterations that the return tile itself takes.
-kTotalCtrlSteps = kCtrlCountPerIter * (kElementsPerChunk // kVectorFactor) + 40
+kTotalCtrlSteps = kCtrlCountPerIter * (kElementsPerShard // kVectorFactor) + 40
 kReturnTile = 9            # RETURN_VALUE is at core 9 (col 1, row 2).
 
 kInput = [i + 1 for i in range(kNumElements)]
 kCoefficient = [i % 5 + 1 for i in range(kNumElements)]
 
-# The test assigns chunks to CGRAs statically: this table says which CGRA
-# runs which chunk. Every chunk runs the same kernel, with the loop index
-# going from 0 to kElementsPerChunk. Chunk k works on block k of the arrays
-# because makeChunkPkts stores that block in the data memory of its CGRA and
-# points arg0 and arg1 at it.
-#                  chunk, CGRA id, x, y
-kChunkPlacements = [(0,     0,       0, 0),
+# The test assigns shards to CGRAs statically: this table says which CGRA
+# gets which shard. Every CGRA runs the same kernel, with the loop index
+# going from 0 to kElementsPerShard. A CGRA works on shard k, which is block k
+# of the arrays, because makeShardPkts stores that block in its data memory
+# and points arg0 and arg1 at it.
+#                  shard, CGRA id, x, y
+kShardPlacements = [(0,     0,       0, 0),
                     (1,     1,       1, 0)]
 
 def test_multi_CGRA_allreduce(cmdline_opts):
@@ -220,9 +220,9 @@ def test_multi_CGRA_allreduce(cmdline_opts):
 
   src_ctrl_pkt = []
   arg_values_of = {}
-  for chunk_id, cgra_id, cgra_x, cgra_y in kChunkPlacements:
+  for shard_id, cgra_id, cgra_x, cgra_y in kShardPlacements:
     preload_pkts, arg_values_of[cgra_id] = \
-        script_factory.makeChunkPkts(chunk_id,
+        script_factory.makeShardPkts(shard_id,
                                      {"arg0": kInput, "arg1": kCoefficient},
                                      controller2addr_map[cgra_id][0],
                                      kVectorFactor, cgra_id, cgra_x, cgra_y)
@@ -230,19 +230,19 @@ def test_multi_CGRA_allreduce(cmdline_opts):
 
   src_ctrl_pkt.extend(script_factory.makeGlobalReduceCountPkts())
 
-  for _, cgra_id, cgra_x, cgra_y in kChunkPlacements:
+  for _, cgra_id, cgra_x, cgra_y in kShardPlacements:
     tile_pkts = script_factory.makeVectorCGRAPkts(arg_values_of[cgra_id], cgra_id, cgra_x, cgra_y)
     for pkts in tile_pkts.values():
       src_ctrl_pkt.extend(pkts)
 
   expected_total = sum(a * b for a, b in zip(kInput, kCoefficient))
 
-  # Every CGRA that runs a chunk returns the same total.
+  # Every CGRA that holds a shard returns the same total.
   expected_sink_out_pkt = [
       #                src,         dst,       src_cgra, dst_cgra, src_x,  src_y,  dst_x, dst_y
       IntraCgraPktType(kReturnTile, num_tiles, cgra_id,  0,        cgra_x, cgra_y, 0,     0,
                        payload = CgraPayloadType(CMD_COMPLETE, DataType(expected_total, 1, 0, 0)))
-      for _, cgra_id, cgra_x, cgra_y in kChunkPlacements]
+      for _, cgra_id, cgra_x, cgra_y in kShardPlacements]
 
   cmp_func = lambda a, b : a.payload.cmd == b.payload.cmd and \
                            a.payload.data == b.payload.data and \

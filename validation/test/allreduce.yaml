@@ -1,5 +1,6 @@
 # Neura output for the dot product kernel over 64 elements, vectorized by 8 and
-# divided into 2 chunks of 4 lanes by --chunk-vector-loops (4x4 CGRA).
+# rewritten by --shard-vector-loops to run 4 lanes wide on each of 2 shards
+# (4x4 CGRA).
 array_config:
   columns: 4
   rows: 4
@@ -355,7 +356,7 @@ array_config:
                   src_operands:
                     - operand: "$0"
                       color: "RED"
-chunk_info:
-  num_chunks: 2
-  elements_per_chunk: 32
-  chunked_args: ["arg0", "arg1"]
+shard_info:
+  num_shards: 2
+  elements_per_shard: 32
+  sharded_args: ["arg0", "arg1"]

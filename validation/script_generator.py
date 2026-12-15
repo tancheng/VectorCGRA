@@ -1047,31 +1047,31 @@ class ScriptFactory:
             
         return pkts
 
-    def makeChunkPkts(self, chunk_id, arrays, base_addr, num_lanes,
+    def makeShardPkts(self, shard_id, arrays, base_addr, num_lanes,
                       cgra_id = 0, cgra_x = 0, cgra_y = 0):
-        """Places one chunk of a kernel that Neura divided into chunks.
+        """Places one shard of a kernel whose arrays Neura divided into shards.
 
-        The chunk_info of the YAML lists the kernel arguments that are arrays
-        divided among the chunks. arrays maps each of them to its whole
-        contents, e.g. {"arg0": [...], "arg1": [...]}; chunk chunk_id gets
-        block chunk_id of every array. base_addr is where the data of this
-        chunk starts in the data memory of the CGRA that runs it.
+        The shard_info of the YAML lists the kernel arguments that are arrays
+        divided into shards. arrays maps each of them to its whole contents,
+        e.g. {"arg0": [...], "arg1": [...]}; shard shard_id is block shard_id
+        of every array. base_addr is where this shard starts in the data
+        memory of the CGRA that holds it.
 
-        Returns (preload_pkts, arg_values): the packets that store the data
-        of the chunk, and the argument addresses for makeVectorCGRAPkts.
+        Returns (preload_pkts, arg_values): the packets that store the shard,
+        and the argument addresses for makeVectorCGRAPkts.
         """
-        info = self.yaml_struct['chunk_info']
-        num_elements = info['elements_per_chunk']
+        info = self.yaml_struct['shard_info']
+        num_elements = info['elements_per_shard']
         lane_nbits = self.DataType.get_field_type('payload').nbits // num_lanes
         # One data word holds one vector while the kernel indexes by element,
         # so vector k of an array is at its base + num_lanes * k. Starting
         # the arguments one address apart interleaves the arrays.
         arg_values = {name: base_addr + i
-                      for i, name in enumerate(info['chunked_args'])}
+                      for i, name in enumerate(info['sharded_args'])}
         pkts = []
-        for name in info['chunked_args']:
-            block = arrays[name][chunk_id * num_elements :
-                                 (chunk_id + 1) * num_elements]
+        for name in info['sharded_args']:
+            block = arrays[name][shard_id * num_elements :
+                                 (shard_id + 1) * num_elements]
             for k in range(0, num_elements, num_lanes):
                 word = sum(value << (lane * lane_nbits)
                            for lane, value in enumerate(block[k : k + num_lanes]))
@@ -1086,14 +1086,14 @@ class ScriptFactory:
     def makeGlobalReduceCountPkts(self, num_partials = None):
         """Makes one packet per global reduction in the kernel, telling the
         global reduce unit how many partials to collect for it. By default
-        that is one per chunk of the YAML's chunk_info. The partials are
+        that is one per shard of the YAML's shard_info. The partials are
         collected on CGRA 0, so that is where the packets go.
 
         Send these before launching any tile: the reduce unit has to know the
         count before the first partial reaches it.
         """
         if num_partials is None:
-            num_partials = self.yaml_struct['chunk_info']['num_chunks']
+            num_partials = self.yaml_struct['shard_info']['num_shards']
         reduce_ids = sorted({operation['reduce_id']
                              for core in self.yaml_struct['array_config']['cores']
                              for entry in core['entries']
