@@ -1064,6 +1064,8 @@ class ScriptFactory:
         num_elements = info['elements_per_shard']
         num_lanes = info['vector_lanes']
         lane_nbits = self.DataType.get_field_type('payload').nbits // num_lanes
+        # Keeps a negative value inside its own lane.
+        lane_mask = (1 << lane_nbits) - 1
         # One data word holds one vector while the kernel indexes by element,
         # so vector k of an array is at its base + num_lanes * k. Starting
         # the arguments one address apart interleaves the arrays.
@@ -1074,7 +1076,7 @@ class ScriptFactory:
             block = arrays[name][shard_id * num_elements :
                                  (shard_id + 1) * num_elements]
             for k in range(0, num_elements, num_lanes):
-                word = sum(value << (lane * lane_nbits)
+                word = sum((value & lane_mask) << (lane * lane_nbits)
                            for lane, value in enumerate(block[k : k + num_lanes]))
                 pkts.append(
                     #                     src, dst, src_cgra, dst_cgra, src_x, src_y, dst_x,  dst_y
