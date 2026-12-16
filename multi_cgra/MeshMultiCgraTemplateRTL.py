@@ -29,7 +29,12 @@ class MeshMultiCgraTemplateRTL(Component):
                 use_vc_mesh     = True,
                 num_noc_vcs     = NOC_NUM_VCS,
                 noc_credit_line = 2,
-                noc_chl_lat     = 0 ):
+                noc_chl_lat     = 0,
+                id2node_factory = None):
+
+        id2node_factory = id2node_factory or {}
+        assert 0 not in id2node_factory, \
+            "Node 0 must be a CGRA because it connects to the CPU."
 
         # Derives all types from CgraPayloadType.
         CgraDataType = CgraPayloadType.get_field_type(kAttrData)
@@ -40,12 +45,14 @@ class MeshMultiCgraTemplateRTL(Component):
         # In heterogeneous multi-CGRA architectures, CtrlPktType and NocPktType
         # must accommodate the largest CGRA shape to ensure uniform packet width
         # and correct inter-CGRA communication.
-        cgra_size:List[List[int, int]] = [id2cgraSize_map[id] for id in range(cgra_rows * cgra_columns)]
+        cgra_ids = [i for i in range(cgra_rows * cgra_columns)
+                    if i not in id2node_factory]
+        cgra_size:List[List[int, int]] = [id2cgraSize_map[id] for id in cgra_ids]
         max_per_cgra_rows, max_per_cgra_cols = max(cgra_size, key=lambda x: x[0] * x[1])
         # The tile number of the largest cgra.
         max_num_tiles = max_per_cgra_rows * max_per_cgra_cols
-        max_num_rd_tiles = max(id2dataSPM[id].getNumOfValidReadPorts() for id in range(cgra_rows * cgra_columns))
-        max_num_wr_tiles = max(id2dataSPM[id].getNumOfValidWritePorts() for id in range(cgra_rows * cgra_columns))
+        max_num_rd_tiles = max(id2dataSPM[id].getNumOfValidReadPorts() for id in cgra_ids)
+        max_num_wr_tiles = max(id2dataSPM[id].getNumOfValidWritePorts() for id in cgra_ids)
         
         CtrlPktType = mk_intra_cgra_pkt(cgra_columns, cgra_rows,
                                         max_num_tiles, CgraPayloadType)
@@ -74,6 +81,9 @@ class MeshMultiCgraTemplateRTL(Component):
 
         cgra_noc_vcs = num_noc_vcs if use_vc_mesh else 1
 
+        # Instantiate CGRA nodes in s.cgra (homogeneous list for RTLIR) and
+        # each non-CGRA accelerator node as its own named attribute so
+        # heterogeneous accelerator types translate cleanly to Verilog.
         s.cgra = [CgraTemplateRTL(CgraPayloadType,
                                   cgra_rows, cgra_columns, 
                                   # per_cgra_rows, per_cgra_columns,
@@ -92,7 +102,19 @@ class MeshMultiCgraTemplateRTL(Component):
                                   is_multi_cgra, cgra_id, max_per_cgra_rows, max_per_cgra_cols, max_num_rd_tiles, max_num_wr_tiles,
                                   DmaDataType = DmaDataType,
                                   num_noc_vcs = cgra_noc_vcs)
-                  for cgra_id in range(s.num_cgras)]
+                  for cgra_id in cgra_ids]
+        node_map = {}
+        for list_idx, cgra_id in enumerate(cgra_ids):
+          node_map[cgra_id] = s.cgra[list_idx]
+        # Every node, CGRA or accelerator, speaks the same per-VC NoC
+        # interface: scalar when cgra_noc_vcs == 1, a per-VC list otherwise.
+        for accel_id, factory in id2node_factory.items():
+          accel_inst = factory(NocPktType,
+                               cgra_rows, cgra_columns,
+                               controller2addr_map, idTo2d_map,
+                               num_noc_vcs = cgra_noc_vcs)
+          setattr(s, f"accel_{accel_id}", accel_inst)
+          node_map[accel_id] = accel_inst
 
         # Inter-CGRA NoC (#397): pymtl3-net@c7b3d11 natively supports
         # 1x1, 1xN, Nx1, and MxN in both MeshNetworkCreditRTL and
@@ -109,37 +131,38 @@ class MeshMultiCgraTemplateRTL(Component):
 
           for i in range( s.num_cgras ):
             if num_noc_vcs == 1:
-              s.mesh.send[i][0] //= s.cgra[i].recv_from_inter_cgra_noc
-              s.mesh.recv[i][0] //= s.cgra[i].send_to_inter_cgra_noc
+              s.mesh.send[i][0] //= node_map[i].recv_from_inter_cgra_noc
+              s.mesh.recv[i][0] //= node_map[i].send_to_inter_cgra_noc
             else:
               for v in range( num_noc_vcs ):
-                s.mesh.send[i][v] //= s.cgra[i].recv_from_inter_cgra_noc[v]
-                s.mesh.recv[i][v] //= s.cgra[i].send_to_inter_cgra_noc[v]
+                s.mesh.send[i][v] //= node_map[i].recv_from_inter_cgra_noc[v]
+                s.mesh.recv[i][v] //= node_map[i].send_to_inter_cgra_noc[v]
         else:
           s.mesh = MeshNetworkRTL(
             NocPktType, MeshPos, cgra_columns, cgra_rows, 1
           )
           for i in range( s.num_cgras ):
-            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
-            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+            s.mesh.send[i] //= node_map[i].recv_from_inter_cgra_noc
+            s.mesh.recv[i] //= node_map[i].send_to_inter_cgra_noc
 
-        # Connects controller id.
+        # Connects controller/node id and memory address bounds.
         for cgra_id in range(s.num_cgras):
-          s.cgra[cgra_id].cgra_id //= cgra_id
-
-        # Connects memory address upper and lower bound for each CGRA.
-        for cgra_id in range(s.num_cgras):
-          s.cgra[cgra_id].address_lower //= DataAddrType(controller2addr_map[cgra_id][0])
-          s.cgra[cgra_id].address_upper //= DataAddrType(controller2addr_map[cgra_id][1])
+          if cgra_id in id2node_factory:
+            node_map[cgra_id].node_id //= cgra_id
+          else:
+            node_map[cgra_id].cgra_id //= cgra_id
+            node_map[cgra_id].address_lower //= DataAddrType(controller2addr_map[cgra_id][0])
+            node_map[cgra_id].address_upper //= DataAddrType(controller2addr_map[cgra_id][1])
 
         # Only the CGRA0 connects to the CPU.
-        s.recv_from_cpu_pkt //= s.cgra[0].recv_from_cpu_pkt
-        s.send_to_cpu_pkt //= s.cgra[0].send_to_cpu_pkt
+        s.recv_from_cpu_pkt //= node_map[0].recv_from_cpu_pkt
+        s.send_to_cpu_pkt //= node_map[0].send_to_cpu_pkt
 
         for i in range(1, s.num_cgras):
-          s.cgra[i].recv_from_cpu_pkt.val //= 0
-          s.cgra[i].recv_from_cpu_pkt.msg //= CtrlPktType()
-          s.cgra[i].send_to_cpu_pkt.rdy //= 0
+          if i not in id2node_factory:
+            node_map[i].recv_from_cpu_pkt.val //= 0
+            node_map[i].recv_from_cpu_pkt.msg //= CtrlPktType()
+            node_map[i].send_to_cpu_pkt.rdy //= 0
 
         # Connects the tiles on the boundary of each two adjacent CGRAs.
         # Example for 4 CGRAs (2x2):
@@ -150,12 +173,14 @@ class MeshMultiCgraTemplateRTL(Component):
         for cgra_row in range(cgra_rows):
           for cgra_col in range(cgra_columns):
             idx = cgra_row * cgra_columns + cgra_col
+            if idx in id2node_factory:
+              continue
             # The number of tile rows and columns of the current CGRA.
             per_cgra_rows = id2cgraSize_map[idx][0]
             per_cgra_columns = id2cgraSize_map[idx][1]
             
             # Connects North-South boundaries
-            if cgra_row > 0:
+            if cgra_row > 0 and (idx - cgra_columns) not in id2node_factory:
               # The south neighbor CGRA.
               neighbor_idx = idx - cgra_columns
               # The number of columns of the south neighbor CGRA.
@@ -165,52 +190,52 @@ class MeshMultiCgraTemplateRTL(Component):
               if per_cgra_columns == per_neighbor_cgra_columns:
               # Connects the south boundary of the current CGRA to the north boundary of the south neighbor CGRA.
                 for tile_col in range(per_cgra_columns):
-                  s.cgra[idx].send_data_on_boundary_south[tile_col] //= \
-                      s.cgra[neighbor_idx].recv_data_on_boundary_north[tile_col]
-                  s.cgra[idx].recv_data_on_boundary_south[tile_col] //= \
-                      s.cgra[neighbor_idx].send_data_on_boundary_north[tile_col]
+                  node_map[idx].send_data_on_boundary_south[tile_col] //= \
+                      node_map[neighbor_idx].recv_data_on_boundary_north[tile_col]
+                  node_map[idx].recv_data_on_boundary_south[tile_col] //= \
+                      node_map[neighbor_idx].send_data_on_boundary_north[tile_col]
               # In heterogeneous multi-cgra, if the current CGRA has more columns than the south neighbor CGRA,
               elif per_cgra_columns > per_neighbor_cgra_columns:
                 # Connects the south boundary of the current CGRA to the north boundary of the south neighbor CGRA with the same number of columns.
                 for tile_col in range(per_neighbor_cgra_columns):
-                  s.cgra[idx].send_data_on_boundary_south[tile_col] //= \
-                      s.cgra[neighbor_idx].recv_data_on_boundary_north[tile_col]
-                  s.cgra[idx].recv_data_on_boundary_south[tile_col] //= \
-                      s.cgra[neighbor_idx].send_data_on_boundary_north[tile_col]              
+                  node_map[idx].send_data_on_boundary_south[tile_col] //= \
+                      node_map[neighbor_idx].recv_data_on_boundary_north[tile_col]
+                  node_map[idx].recv_data_on_boundary_south[tile_col] //= \
+                      node_map[neighbor_idx].send_data_on_boundary_north[tile_col]              
                 # Grounds the remaining south boundary of the current CGRA.
                 for tile_col in range(per_neighbor_cgra_columns, per_cgra_columns):
-                  s.cgra[idx].send_data_on_boundary_south[tile_col].rdy //= 0
-                  s.cgra[idx].recv_data_on_boundary_south[tile_col].val //= 0
-                  s.cgra[idx].recv_data_on_boundary_south[tile_col].msg //= CgraDataType()
+                  node_map[idx].send_data_on_boundary_south[tile_col].rdy //= 0
+                  node_map[idx].recv_data_on_boundary_south[tile_col].val //= 0
+                  node_map[idx].recv_data_on_boundary_south[tile_col].msg //= CgraDataType()
               # In heterogeneous multi-cgra, if the current CGRA has fewer columns than the south neighbor CGRA,
               else:
                 # Connects the south boundary of the current CGRA to the north boundary of the south neighbor CGRA with the same number of columns.
                 for tile_col in range(per_cgra_columns):
-                  s.cgra[idx].send_data_on_boundary_south[tile_col] //= \
-                      s.cgra[neighbor_idx].recv_data_on_boundary_north[tile_col]
-                  s.cgra[idx].recv_data_on_boundary_south[tile_col] //= \
-                      s.cgra[neighbor_idx].send_data_on_boundary_north[tile_col]
+                  node_map[idx].send_data_on_boundary_south[tile_col] //= \
+                      node_map[neighbor_idx].recv_data_on_boundary_north[tile_col]
+                  node_map[idx].recv_data_on_boundary_south[tile_col] //= \
+                      node_map[neighbor_idx].send_data_on_boundary_north[tile_col]
                 # Grounds the remaining north boundary of the south neighbor CGRA.
                 for tile_col in range(per_cgra_columns, per_neighbor_cgra_columns):
-                  s.cgra[neighbor_idx].send_data_on_boundary_north[tile_col].rdy //= 0
-                  s.cgra[neighbor_idx].recv_data_on_boundary_north[tile_col].val //= 0
-                  s.cgra[neighbor_idx].recv_data_on_boundary_north[tile_col].msg //= CgraDataType()
+                  node_map[neighbor_idx].send_data_on_boundary_north[tile_col].rdy //= 0
+                  node_map[neighbor_idx].recv_data_on_boundary_north[tile_col].val //= 0
+                  node_map[neighbor_idx].recv_data_on_boundary_north[tile_col].msg //= CgraDataType()
             else:
               # Bottom edge: connects south boundary to 0
               for tile_col in range(per_cgra_columns):
-                s.cgra[idx].recv_data_on_boundary_south[tile_col].val //= 0
-                s.cgra[idx].recv_data_on_boundary_south[tile_col].msg //= CgraDataType()
-                s.cgra[idx].send_data_on_boundary_south[tile_col].rdy //= 0
+                node_map[idx].recv_data_on_boundary_south[tile_col].val //= 0
+                node_map[idx].recv_data_on_boundary_south[tile_col].msg //= CgraDataType()
+                node_map[idx].send_data_on_boundary_south[tile_col].rdy //= 0
 
-            # Top edge: connects north boundary to 0
-            if cgra_row == cgra_rows - 1:
+            # Top edge or north neighbor is a non-CGRA node: connects north boundary to 0
+            if cgra_row == cgra_rows - 1 or (idx + cgra_columns) in id2node_factory:
               for tile_col in range(per_cgra_columns):
-                s.cgra[idx].recv_data_on_boundary_north[tile_col].val //= 0
-                s.cgra[idx].recv_data_on_boundary_north[tile_col].msg //= CgraDataType()
-                s.cgra[idx].send_data_on_boundary_north[tile_col].rdy //= 0
+                node_map[idx].recv_data_on_boundary_north[tile_col].val //= 0
+                node_map[idx].recv_data_on_boundary_north[tile_col].msg //= CgraDataType()
+                node_map[idx].send_data_on_boundary_north[tile_col].rdy //= 0
 
             # Connect East-West boundaries
-            if cgra_col > 0:
+            if cgra_col > 0 and (idx - 1) not in id2node_factory:
               # The west neighbor CGRA.
               neighbor_idx = idx - 1
               # The number of rows of the west neighbor CGRA.
@@ -220,61 +245,61 @@ class MeshMultiCgraTemplateRTL(Component):
               if per_cgra_rows == per_neighbor_cgra_rows:
                 # Connects the west boundary of the current CGRA to the east boundary of the west neighbor CGRA.
                 for tile_row in range(per_cgra_rows):
-                  s.cgra[idx].send_data_on_boundary_west[tile_row] //= \
-                      s.cgra[neighbor_idx].recv_data_on_boundary_east[tile_row]
-                  s.cgra[idx].recv_data_on_boundary_west[tile_row] //= \
-                      s.cgra[neighbor_idx].send_data_on_boundary_east[tile_row]
+                  node_map[idx].send_data_on_boundary_west[tile_row] //= \
+                      node_map[neighbor_idx].recv_data_on_boundary_east[tile_row]
+                  node_map[idx].recv_data_on_boundary_west[tile_row] //= \
+                      node_map[neighbor_idx].send_data_on_boundary_east[tile_row]
               # In heterogeneous multi-cgra, if the current CGRA has more rows than the west neighbor CGRA,
               elif per_cgra_rows > per_neighbor_cgra_rows:
                 # Connects the west boundary of the current CGRA to the east boundary of the west neighbor CGRA with the same number of rows.
                 for tile_row in range(per_neighbor_cgra_rows):
-                  s.cgra[idx].send_data_on_boundary_west[tile_row] //= \
-                      s.cgra[neighbor_idx].recv_data_on_boundary_east[tile_row]
-                  s.cgra[idx].recv_data_on_boundary_west[tile_row] //= \
-                      s.cgra[neighbor_idx].send_data_on_boundary_east[tile_row]
+                  node_map[idx].send_data_on_boundary_west[tile_row] //= \
+                      node_map[neighbor_idx].recv_data_on_boundary_east[tile_row]
+                  node_map[idx].recv_data_on_boundary_west[tile_row] //= \
+                      node_map[neighbor_idx].send_data_on_boundary_east[tile_row]
                 # Grounds the remaining west boundary of the current CGRA.
                 for tile_row in range(per_neighbor_cgra_rows, per_cgra_rows):
-                  s.cgra[idx].send_data_on_boundary_west[tile_row].rdy //= 0
-                  s.cgra[idx].recv_data_on_boundary_west[tile_row].val //= 0
-                  s.cgra[idx].recv_data_on_boundary_west[tile_row].msg //= CgraDataType()
+                  node_map[idx].send_data_on_boundary_west[tile_row].rdy //= 0
+                  node_map[idx].recv_data_on_boundary_west[tile_row].val //= 0
+                  node_map[idx].recv_data_on_boundary_west[tile_row].msg //= CgraDataType()
               # In heterogeneous multi-cgra, if the current CGRA has fewer rows than the west neighbor CGRA,
               else:
                 # Connects the west boundary of the current CGRA to the east boundary of the west neighbor CGRA with the same number of rows.
                 for tile_row in range(per_cgra_rows):
-                  s.cgra[idx].send_data_on_boundary_west[tile_row] //= \
-                      s.cgra[neighbor_idx].recv_data_on_boundary_east[tile_row]
-                  s.cgra[idx].recv_data_on_boundary_west[tile_row] //= \
-                      s.cgra[neighbor_idx].send_data_on_boundary_east[tile_row]
+                  node_map[idx].send_data_on_boundary_west[tile_row] //= \
+                      node_map[neighbor_idx].recv_data_on_boundary_east[tile_row]
+                  node_map[idx].recv_data_on_boundary_west[tile_row] //= \
+                      node_map[neighbor_idx].send_data_on_boundary_east[tile_row]
                 # Grounds the remaining east boundary of the west neighbor CGRA.
                 for tile_row in range(per_cgra_rows, per_neighbor_cgra_rows):
-                  s.cgra[neighbor_idx].send_data_on_boundary_east[tile_row].rdy //= 0
-                  s.cgra[neighbor_idx].recv_data_on_boundary_east[tile_row].val //= 0
-                  s.cgra[neighbor_idx].recv_data_on_boundary_east[tile_row].msg //= CgraDataType()
+                  node_map[neighbor_idx].send_data_on_boundary_east[tile_row].rdy //= 0
+                  node_map[neighbor_idx].recv_data_on_boundary_east[tile_row].val //= 0
+                  node_map[neighbor_idx].recv_data_on_boundary_east[tile_row].msg //= CgraDataType()
             else:
               # Left edge: connects west boundary to 0
               for tile_row in range(per_cgra_rows):
-                s.cgra[idx].recv_data_on_boundary_west[tile_row].val //= 0
-                s.cgra[idx].recv_data_on_boundary_west[tile_row].msg //= CgraDataType()
-                s.cgra[idx].send_data_on_boundary_west[tile_row].rdy //= 0
+                node_map[idx].recv_data_on_boundary_west[tile_row].val //= 0
+                node_map[idx].recv_data_on_boundary_west[tile_row].msg //= CgraDataType()
+                node_map[idx].send_data_on_boundary_west[tile_row].rdy //= 0
                 
-            # Right edge: connects east boundary to 0
-            if cgra_col == cgra_columns - 1:
+            # Right edge or east neighbor is a non-CGRA node: connects east boundary to 0
+            if cgra_col == cgra_columns - 1 or (idx + 1) in id2node_factory:
               for tile_row in range(per_cgra_rows):
-                s.cgra[idx].recv_data_on_boundary_east[tile_row].val //= 0
-                s.cgra[idx].recv_data_on_boundary_east[tile_row].msg //= CgraDataType()
-                s.cgra[idx].send_data_on_boundary_east[tile_row].rdy //= 0
+                node_map[idx].recv_data_on_boundary_east[tile_row].val //= 0
+                node_map[idx].recv_data_on_boundary_east[tile_row].msg //= CgraDataType()
+                node_map[idx].send_data_on_boundary_east[tile_row].rdy //= 0
 
             # Grounds the remaining boundary ports of the current CGRA.
             if per_cgra_rows < max_per_cgra_rows:
               for tile_row in range(per_cgra_rows, max_per_cgra_rows):
-                s.cgra[idx].send_data_on_boundary_west[tile_row].rdy //= 0
-                s.cgra[idx].recv_data_on_boundary_west[tile_row].val //= 0
-                s.cgra[idx].recv_data_on_boundary_west[tile_row].msg //= CgraDataType()
+                node_map[idx].send_data_on_boundary_west[tile_row].rdy //= 0
+                node_map[idx].recv_data_on_boundary_west[tile_row].val //= 0
+                node_map[idx].recv_data_on_boundary_west[tile_row].msg //= CgraDataType()
             if per_cgra_columns < max_per_cgra_cols:
               for tile_col in range(per_cgra_columns, max_per_cgra_cols):
-                s.cgra[idx].send_data_on_boundary_south[tile_col].rdy //= 0
-                s.cgra[idx].recv_data_on_boundary_south[tile_col].val //= 0
-                s.cgra[idx].recv_data_on_boundary_south[tile_col].msg //= CgraDataType()
+                node_map[idx].send_data_on_boundary_south[tile_col].rdy //= 0
+                node_map[idx].recv_data_on_boundary_south[tile_col].val //= 0
+                node_map[idx].recv_data_on_boundary_south[tile_col].msg //= CgraDataType()
 
     def line_trace(s):
       res = "||\n".join([(("\n\n[cgra_"+str(i)+": ") + x.line_trace())
