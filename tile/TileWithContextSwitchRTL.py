@@ -151,6 +151,8 @@ class TileWithContextSwitchRTL(Component):
 
     # Constant queue.
     s.element.recv_const //= s.const_mem.send_const
+    s.const_mem.recv_const_addr //= 0
+    s.const_mem.ctrl_addr_inport //= 0
 
     # Fu data <-> ctrl memory (eventually towards/from CPU via controller).
     s.element.send_to_ctrl_mem //= s.ctrl_mem.recv_from_element
