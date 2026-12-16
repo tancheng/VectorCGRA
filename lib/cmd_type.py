@@ -14,7 +14,7 @@ from pymtl3 import *
 
 # Total number of commands that are supported/recognized by controller.
 # Needs to be updated once more commands are added/supported.
-NUM_CMDS = 59
+NUM_CMDS = 61
 
 CMD_LAUNCH                           = 0
 CMD_PAUSE                            = 1
@@ -91,6 +91,10 @@ CMD_IM2COL_KW                        = 56  # config: kernel width kW           (
 CMD_IM2COL_LOG2_STRIDE               = 57  # config: log2(stride)              (data)
 CMD_IM2COL_DST_SRAM_BASE             = 58  # config: output base in CGRA SRAM  (data_addr)
 
+# Generic NoC-attached Accelerator Commands (shared across all accelerators).
+CMD_ACCEL_CFG_WRITE                  = 59  # CPU -> Accel: write CSR[data_addr] = data
+CMD_ACCEL_LAUNCH                     = 60  # CPU -> Accel: start execution with latched CSRs
+
 CMD_SYMBOL_DICT = {
   CMD_LAUNCH:                           "(LAUNCH_KERNEL)",
   CMD_PAUSE:                            "(PAUSE_EXECUTION)",
@@ -151,5 +155,7 @@ CMD_SYMBOL_DICT = {
   CMD_IM2COL_KW:                        "(IM2COL_KW)",
   CMD_IM2COL_LOG2_STRIDE:               "(IM2COL_LOG2_STRIDE)",
   CMD_IM2COL_DST_SRAM_BASE:             "(IM2COL_DST_SRAM_BASE)",
+  CMD_ACCEL_CFG_WRITE:                  "(ACCEL_CFG_WRITE)",
+  CMD_ACCEL_LAUNCH:                     "(ACCEL_LAUNCH)",
 }
 

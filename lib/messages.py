@@ -634,3 +634,35 @@ def mk_cgra_id_type(num_cgra_columns,
 
   num_cgras = num_cgra_columns * num_cgra_rows
   return mk_bits(max(1, clog2(num_cgras)))
+
+#=========================================================================
+# Generic NoC-attached Accelerator messages
+#=========================================================================
+
+def mk_accel_cfg_write(DataAddrType, DataType, prefix="AccelCfgWrite"):
+
+  new_name = f"{prefix}_{DataAddrType.nbits}_{DataType.__name__}"
+
+  def str_func(s):
+    return f"cfg_wr(addr={s.reg_addr},data={s.data})"
+
+  return mk_bitstruct(new_name, {
+      'reg_addr': DataAddrType,
+      'data'    : DataType,
+    },
+    namespace = {'__str__': str_func}
+  )
+
+def mk_accel_mem_wr_req(DataAddrType, DataType, prefix="AccelMemWrReq"):
+
+  new_name = f"{prefix}_{DataAddrType.nbits}_{DataType.__name__}"
+
+  def str_func(s):
+    return f"mem_wr(addr={s.addr},data={s.data})"
+
+  return mk_bitstruct(new_name, {
+      'addr': DataAddrType,
+      'data': DataType,
+    },
+    namespace = {'__str__': str_func}
+  )
