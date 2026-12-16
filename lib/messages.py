@@ -666,3 +666,17 @@ def mk_accel_mem_wr_req(DataAddrType, DataType, prefix="AccelMemWrReq"):
     },
     namespace = {'__str__': str_func}
   )
+
+def mk_accel_mem_rd_resp(DataAddrType, DataType, prefix="AccelMemRdResp"):
+
+  new_name = f"{prefix}_{DataAddrType.nbits}_{DataType.__name__}"
+
+  def str_func(s):
+    return f"mem_rd_resp(addr={s.addr},data={s.data})"
+
+  return mk_bitstruct(new_name, {
+      'addr': DataAddrType,
+      'data': DataType,
+    },
+    namespace = {'__str__': str_func}
+  )
