@@ -24,9 +24,9 @@ from ...lib.cmd_type import (CMD_ACCEL_CFG_WRITE, CMD_ACCEL_LAUNCH,
                              CMD_COMPLETE, CMD_LOAD_REQUEST,
                              CMD_LOAD_RESPONSE, CMD_PAUSE,
                              CMD_STORE_REQUEST)
-from ...lib.messages import (mk_accel_cfg_write, mk_accel_mem_wr_req,
-                             mk_cgra_payload, mk_ctrl, mk_data,
-                             mk_inter_cgra_pkt)
+from ...lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
+                             mk_accel_mem_wr_req, mk_cgra_payload, mk_ctrl,
+                             mk_data, mk_inter_cgra_pkt)
 
 
 #-------------------------------------------------------------------------
@@ -56,6 +56,7 @@ class TestHarness(Component):
     DataAddrType    = CgraPayloadType.get_field_type('data_addr')
     AccelCfgType    = mk_accel_cfg_write(DataAddrType, DataType)
     AccelMemWrType  = mk_accel_mem_wr_req(DataAddrType, DataType)
+    AccelMemRdType  = mk_accel_mem_rd_resp(DataAddrType, DataType)
 
     s.src_from_noc = TestSrcRTL(InterCgraPktType, from_noc_pkts)
     s.src_rd_req   = TestSrcRTL(DataAddrType, rd_req_msgs)
@@ -64,7 +65,7 @@ class TestHarness(Component):
 
     s.sink_cfg_write = TestSinkRTL(AccelCfgType, expected_cfg_writes)
     s.sink_launch    = TestSinkRTL(b1, expected_launches)
-    s.sink_rd_resp   = TestSinkRTL(DataType, expected_rd_resps)
+    s.sink_rd_resp   = TestSinkRTL(AccelMemRdType, expected_rd_resps)
     s.sink_to_noc    = TestSinkRTL(InterCgraPktType, expected_to_noc_pkts)
 
     s.dut = NoCAccelWrapperRTL(InterCgraPktType,
@@ -138,7 +139,8 @@ def test_noc_accel_wrapper_inbound(cmdline_opts):
   """Tests inbound NoC decoding: CFG_WRITE, LAUNCH, LOAD_RESPONSE, and drop."""
   DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
       mk_common_types()
-  AccelCfgType = mk_accel_cfg_write(DataAddrType, DataType)
+  AccelCfgType   = mk_accel_cfg_write(DataAddrType, DataType)
+  AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
 
   controller2addr_map = {
       0: [0, 31],
@@ -172,7 +174,7 @@ def test_noc_accel_wrapper_inbound(cmdline_opts):
       expected_cfg_writes = [AccelCfgType(0, DataType(16, 1)),
                              AccelCfgType(3, DataType(256, 1))],
       expected_launches   = [b1(1)],
-      expected_rd_resps   = [DataType(42, 1)],
+      expected_rd_resps   = [AccelMemRdType(70, DataType(42, 1))],
       rd_req_msgs         = [],
       wr_req_msgs         = [],
       done_msgs           = [],
@@ -320,3 +322,74 @@ def test_noc_accel_wrapper_yosys_synth(tmp_path, cmdline_opts):
   res = subprocess.run([yosys_bin, "-p", yosys_script],
                        capture_output = True, text = True, check = True)
   assert "cells" in res.stdout
+
+
+def test_noc_accel_wrapper_invalid_addr_map():
+  """Rejects misaligned or mixed-size controller2addr_map regions."""
+  _, _, _, _, _, PktType = mk_common_types()
+  idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
+
+  # Misaligned start address (16 is not a multiple of 32).
+  with pytest.raises(AssertionError, match = "not aligned"):
+    dut = NoCAccelWrapperRTL(PktType, 2, 2, {0: [16, 47], 1: [48, 79]}, idTo2d_map)
+    dut.elaborate()
+
+  # Mixed region lengths (32 vs 64).
+  with pytest.raises(AssertionError, match = "mixed region sizes"):
+    dut = NoCAccelWrapperRTL(PktType, 2, 2, {0: [0, 31], 1: [64, 127]}, idTo2d_map)
+    dut.elaborate()
+
+
+def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
+  """A blocked LAUNCH must not stall a subsequent CMD_LOAD_RESPONSE."""
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+  AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
+  AccelMemWrType = mk_accel_mem_wr_req(DataAddrType, DataType)
+
+  controller2addr_map = {0: [0, 31], 1: [32, 63], 2: [64, 95], 3: [96, 127]}
+  idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
+
+  dut = NoCAccelWrapperRTL(PktType, 2, 2, controller2addr_map, idTo2d_map)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+
+  launch_pkt = PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+                       PayloadType(CMD_ACCEL_LAUNCH, DataType(), 0, CtrlType(), 0, 0))
+  resp_pkt   = PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 2,
+                       PayloadType(CMD_LOAD_RESPONSE, DataType(99, 1), 70, CtrlType(), 0, 0))
+
+  # Tie off outbound ports and keep send_launch.rdy = 0 (simulating busy accel).
+  dut.node_id              @= 3
+  dut.send_cfg_write.rdy   @= 0
+  dut.send_launch.rdy      @= 0
+  dut.send_mem_rd_resp.rdy @= 1
+  dut.send_to_inter_cgra_noc.rdy @= 1
+  dut.recv_mem_rd_req.val  @= 0
+  dut.recv_mem_wr_req.val  @= 0
+  dut.recv_mem_wr_req.msg  @= AccelMemWrType(DataAddrType(0), DataType())
+  dut.recv_done.val        @= 0
+
+  # Inject LAUNCH first (will sit blocked in ctrl_in_q), then LOAD_RESPONSE.
+  for pkt in [launch_pkt, resp_pkt]:
+    dut.recv_from_inter_cgra_noc.val @= 1
+    dut.recv_from_inter_cgra_noc.msg @= pkt
+    dut.sim_eval_combinational()
+    assert dut.recv_from_inter_cgra_noc.rdy == 1
+    dut.sim_tick()
+
+  dut.recv_from_inter_cgra_noc.val @= 0
+  # LOAD_RESPONSE must emerge even though LAUNCH is still blocked!
+  got_resp = None
+  for _ in range(5):
+    dut.sim_eval_combinational()
+    if dut.send_mem_rd_resp.val:
+      got_resp = (int(dut.send_mem_rd_resp.msg.addr),
+                  int(dut.send_mem_rd_resp.msg.data.payload))
+      break
+    dut.sim_tick()
+
+  assert got_resp == (70, 99), f"Expected (70, 99), got {got_resp}"
+  assert dut.send_launch.val == 1, "Blocked LAUNCH should still be pending in ctrl_in_q."
