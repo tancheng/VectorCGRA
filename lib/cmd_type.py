@@ -14,7 +14,7 @@ from pymtl3 import *
 
 # Total number of commands that are supported/recognized by controller.
 # Needs to be updated once more commands are added/supported.
-NUM_CMDS = 59
+NUM_CMDS = 60
 
 # Commands are interpreted by the DESTINATION node, so the same opcode may
 # carry node-specific payload semantics. In particular CMD_CONFIG and
@@ -103,6 +103,9 @@ CMD_IM2COL_KW                        = 56  # config: kernel width kW           (
 CMD_IM2COL_LOG2_STRIDE               = 57  # config: log2(stride)              (data)
 CMD_IM2COL_DST_SRAM_BASE             = 58  # config: output base in CGRA SRAM  (data_addr)
 
+# Direct node-to-node streaming between NoC-attached accelerators.
+CMD_STREAM_DATA                      = 59  # Node -> Node (stream VC): zero-copy stream data token
+
 CMD_SYMBOL_DICT = {
   CMD_LAUNCH:                           "(LAUNCH_KERNEL)",
   CMD_PAUSE:                            "(PAUSE_EXECUTION)",
@@ -163,5 +166,6 @@ CMD_SYMBOL_DICT = {
   CMD_IM2COL_KW:                        "(IM2COL_KW)",
   CMD_IM2COL_LOG2_STRIDE:               "(IM2COL_LOG2_STRIDE)",
   CMD_IM2COL_DST_SRAM_BASE:             "(IM2COL_DST_SRAM_BASE)",
+  CMD_STREAM_DATA:                      "(STREAM_DATA)",
 }
 

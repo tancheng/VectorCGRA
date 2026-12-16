@@ -5,20 +5,28 @@ NoCAccelWrapperRTL.py
 Reusable NoC shell (Network Interface) that adapts any NoC-agnostic
 accelerator RTL to the Multi-CGRA inter-CGRA NoC (`InterCgraPktType`).
 
-Inbound (NoC -> Accelerator, separated control & response queues to
-prevent head-of-line blocking when an accelerator is busy):
-  - CMD_CONFIG          -> send_cfg_write (reg_addr=data_addr, data=data)
-  - CMD_LAUNCH          -> send_launch (b1(1))
+Inbound (NoC -> Accelerator, separated control, response, and optional
+stream queues to prevent head-of-line blocking when an accelerator is busy):
+  - CMD_CONFIG           -> send_cfg_write (reg_addr=data_addr, data=data)
+  - CMD_LAUNCH           -> send_launch (b1(1))
+  - CMD_LOAD_RESPONSE    -> send_mem_rd_resp (addr=data_addr, data=data)
+  - CMD_STREAM_DATA      -> send_stream_data (when enable_stream_ports=True)
   CMD_CONFIG / CMD_LAUNCH are the same opcodes CGRA nodes use; the payload
   meaning is defined by the destination node (see lib/cmd_type.py). On an
   accelerator node, CMD_CONFIG carries a CSR write rather than a ctrl word.
-  - CMD_LOAD_RESPONSE   -> send_mem_rd_resp (addr=data_addr, data=data)
+
+NI-reserved CSR (never forwarded to the accelerator):
+  - data_addr == all ones (see ni_stream_route_reg()): CMD_CONFIG sets the
+    outbound stream destination node to data (when enable_stream_ports);
+    silently consumed otherwise. Accelerator CSRs therefore use
+    data_addr in [0, 2**DataAddrType.nbits - 2].
 
 Outbound (Accelerator -> NoC, arbitrated via XbarRTL):
   - recv_mem_rd_req (addr)        -> CMD_LOAD_REQUEST  (VC 1, addr-routed)
   - recv_mem_wr_req (addr, data)  -> CMD_STORE_REQUEST (VC 1, addr-routed)
   - recv_done (b1)                -> CMD_COMPLETE      (VC 0, to CPU node;
                                      held while wr_req_q has pending stores)
+  - recv_stream_data (data)       -> CMD_STREAM_DATA   (when enabled)
 
 Accelerator-side contract:
   Every recv_mem_wr_req handshake belonging to a job must occur no later
@@ -55,9 +63,9 @@ from pymtl3_net.xbar.XbarRTL import XbarRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.basic.val_rdy.queues import NormalQueueRTL
-from ..lib.cmd_type import (CMD_CONFIG, CMD_LAUNCH,
-                            CMD_COMPLETE, CMD_LOAD_REQUEST,
-                            CMD_LOAD_RESPONSE, CMD_STORE_REQUEST)
+from ..lib.cmd_type import (CMD_COMPLETE, CMD_CONFIG, CMD_LAUNCH,
+                            CMD_LOAD_REQUEST, CMD_LOAD_RESPONSE,
+                            CMD_STORE_REQUEST, CMD_STREAM_DATA)
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type,
                             mk_controller_noc_xbar_pkt)
@@ -65,6 +73,12 @@ from ..lib.util.data_struct_attr import (kAttrCmd, kAttrCtrl, kAttrCtrlAddr,
                                          kAttrData, kAttrDataAddr,
                                          kAttrPayload, kAttrReduceId,
                                          kAttrVcId)
+
+
+def ni_stream_route_reg(DataAddrType):
+  """CSR index (data_addr) reserved by the NI for setting the outbound
+  stream destination node: the all-ones value of DataAddrType."""
+  return (1 << DataAddrType.nbits) - 1
 
 
 class NoCAccelWrapperRTL(Component):
@@ -75,7 +89,9 @@ class NoCAccelWrapperRTL(Component):
                 multi_cgra_columns,
                 controller2addr_map,
                 idTo2d_map,
-                cpu_node_id = 0):
+                cpu_node_id = 0,
+                enable_stream_ports = False,
+                stream_vc_id = 0):
 
     # Derived types from InterCgraPktType.
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
@@ -102,14 +118,19 @@ class NoCAccelWrapperRTL(Component):
     AddrLutIdxType = mk_bits(max(clog2(num_addr_entries), 1))
 
     # Outbound crossbar input port indices.
-    kLoadReqIdx  = 0
-    kStoreReqIdx = 1
-    kCompleteIdx = 2
-    kNumXbarIn   = 3
+    kLoadReqIdx   = 0
+    kStoreReqIdx  = 1
+    kCompleteIdx  = 2
+    kStreamOutIdx = 3
+    kNumXbarIn    = 4 if enable_stream_ports else 3
 
-    # VC assignments (deadlock-free separation of control, request, response).
-    kVcCtrl = VcIdType(0)
-    kVcReq  = VcIdType(1)
+    # VC assignments (deadlock-free separation of control, request, response, stream).
+    kVcCtrl   = VcIdType(0)
+    kVcReq    = VcIdType(1)
+    kVcStream = VcIdType(stream_vc_id)
+
+    # NI-reserved CSR index (all ones), never forwarded to the accelerator.
+    kNiRegStreamRoute = ni_stream_route_reg(DataAddrType)
 
     #---------------------------------------------------------------------
     # Interfaces
@@ -128,6 +149,11 @@ class NoCAccelWrapperRTL(Component):
     s.recv_mem_rd_req  = RecvIfcRTL(DataAddrType)
     s.send_mem_rd_resp = SendIfcRTL(AccelMemRdRespType)
     s.recv_mem_wr_req  = RecvIfcRTL(AccelMemWrReqType)
+
+    if enable_stream_ports:
+      s.send_stream_data = SendIfcRTL(DataType)
+      s.recv_stream_data = RecvIfcRTL(DataType)
+      s.stream_dst_node  = Wire(CgraIdType)
 
     #---------------------------------------------------------------------
     # Routing LUTs (constant-folded Wire arrays for PyMTL3 RTLIR)
@@ -179,16 +205,17 @@ class NoCAccelWrapperRTL(Component):
 
     #---------------------------------------------------------------------
     # Buffering & Arbitration
-    # Separate control and load-response ingress queues prevent a blocked
-    # CMD_CONFIG / CMD_LAUNCH from stalling in-flight CMD_LOAD_RESPONSE packets.
+    # Separate control, load-response, and stream ingress queues prevent
+    # head-of-line blocking when an accelerator backpressures one class.
     # Producer contract: pymtl3-net exposes a single val/rdy ejection port
     # per node without per-VC ready wires. A host job batch consists of
-    # zero or more CMD_CONFIG packets followed by one terminal
-    # CMD_LAUNCH. After sending CMD_LAUNCH and before receiving
+    # zero or more CMD_CONFIG packets (accelerator CSRs and NI-reserved
+    # CSRs) followed by one terminal CMD_LAUNCH. After sending CMD_LAUNCH
+    # and before receiving
     # CMD_COMPLETE, the host must keep total in-flight/unconsumed control
-    # packets (CMD_CONFIG + CMD_LAUNCH combined) strictly
-    # <= ctrl_in_q depth (2) (typically 0 by waiting for CMD_COMPLETE
-    # before starting the next batch), matching ControllerRTL's contract.
+    # packets combined strictly <= ctrl_in_q depth (2) (typically 0 by
+    # waiting for CMD_COMPLETE before starting the next batch), matching
+    # ControllerRTL's contract.
     #---------------------------------------------------------------------
     s.ctrl_in_q = NormalQueueRTL(InterCgraPktType, num_entries = 2)
     s.resp_in_q = NormalQueueRTL(AccelMemRdRespType, num_entries = 2)
@@ -201,59 +228,135 @@ class NoCAccelWrapperRTL(Component):
     s.wr_req_q.recv //= s.recv_mem_wr_req
     s.done_q.recv   //= s.recv_done
 
+    if enable_stream_ports:
+      s.stream_in_q  = NormalQueueRTL(DataType, num_entries = 2)
+      s.stream_out_q = ChannelRTL(DataType, latency = 1)
+      s.stream_in_q.send  //= s.send_stream_data
+      s.stream_out_q.recv //= s.recv_stream_data
+
     s.xbar = XbarRTL(XbarPktType, kNumXbarIn, 1)
-
-    #---------------------------------------------------------------------
-    # Inbound NoC Ingress Demux & Decode
-    #---------------------------------------------------------------------
-    @update
-    def demux_inbound_noc():
-      s.recv_from_inter_cgra_noc.rdy @= 0
-      s.ctrl_in_q.recv.val           @= 0
-      s.ctrl_in_q.recv.msg           @= s.recv_from_inter_cgra_noc.msg
-      s.resp_in_q.recv.val           @= 0
-      s.resp_in_q.recv.msg           @= AccelMemRdRespType(
-          s.recv_from_inter_cgra_noc.msg.payload.data_addr,
-          s.recv_from_inter_cgra_noc.msg.payload.data)
-
-      if s.recv_from_inter_cgra_noc.val:
-        cmd = s.recv_from_inter_cgra_noc.msg.payload.cmd
-        if (cmd == CmdType(CMD_CONFIG)) | \
-           (cmd == CmdType(CMD_LAUNCH)):
-          s.ctrl_in_q.recv.val           @= 1
-          s.recv_from_inter_cgra_noc.rdy @= s.ctrl_in_q.recv.rdy
-        elif cmd == CmdType(CMD_LOAD_RESPONSE):
-          s.resp_in_q.recv.val           @= 1
-          s.recv_from_inter_cgra_noc.rdy @= s.resp_in_q.recv.rdy
-        else:
-          # Drain unrecognized commands so the NoC cannot deadlock.
-          s.recv_from_inter_cgra_noc.rdy @= 1
 
     # Load-response path is completely independent of control backpressure.
     s.resp_in_q.send //= s.send_mem_rd_resp
 
-    @update
-    def decode_inbound_ctrl():
-      s.ctrl_in_q.send.rdy @= 0
-      s.send_cfg_write.val @= 0
-      s.send_cfg_write.msg @= AccelCfgWriteType(DataAddrType(0), s.zero_data)
-      s.send_launch.val    @= 0
-      s.send_launch.msg    @= b1(0)
+    #---------------------------------------------------------------------
+    # Inbound NoC Ingress Demux & Control Decode
+    #---------------------------------------------------------------------
+    if enable_stream_ports:
+      @update_ff
+      def update_stream_route():
+        if s.reset:
+          s.stream_dst_node <<= CgraIdType(cpu_node_id)
+        elif (s.ctrl_in_q.send.val & s.ctrl_in_q.send.rdy &
+              (s.ctrl_in_q.send.msg.payload.cmd == CmdType(CMD_CONFIG)) &
+              (s.ctrl_in_q.send.msg.payload.data_addr ==
+               DataAddrType(kNiRegStreamRoute))):
+          s.stream_dst_node <<= trunc(s.ctrl_in_q.send.msg.payload.data.payload,
+                                      CgraIdType)
 
-      if s.ctrl_in_q.send.val:
-        pkt = s.ctrl_in_q.send.msg
-        cmd = pkt.payload.cmd
-        if cmd == CmdType(CMD_CONFIG):
-          s.send_cfg_write.val @= 1
-          s.send_cfg_write.msg @= AccelCfgWriteType(pkt.payload.data_addr,
-                                                    pkt.payload.data)
-          s.ctrl_in_q.send.rdy @= s.send_cfg_write.rdy
-        elif cmd == CmdType(CMD_LAUNCH):
-          s.send_launch.val    @= 1
-          s.send_launch.msg    @= b1(1)
-          s.ctrl_in_q.send.rdy @= s.send_launch.rdy
-        else:
-          s.ctrl_in_q.send.rdy @= 1
+      @update
+      def demux_inbound_noc_stream():
+        s.recv_from_inter_cgra_noc.rdy @= 0
+        s.ctrl_in_q.recv.val           @= 0
+        s.ctrl_in_q.recv.msg           @= s.recv_from_inter_cgra_noc.msg
+        s.resp_in_q.recv.val           @= 0
+        s.resp_in_q.recv.msg           @= AccelMemRdRespType(
+            s.recv_from_inter_cgra_noc.msg.payload.data_addr,
+            s.recv_from_inter_cgra_noc.msg.payload.data)
+        s.stream_in_q.recv.val         @= 0
+        s.stream_in_q.recv.msg         @= s.recv_from_inter_cgra_noc.msg.payload.data
+
+        if s.recv_from_inter_cgra_noc.val:
+          cmd = s.recv_from_inter_cgra_noc.msg.payload.cmd
+          if (cmd == CmdType(CMD_CONFIG)) | \
+             (cmd == CmdType(CMD_LAUNCH)):
+            s.ctrl_in_q.recv.val           @= 1
+            s.recv_from_inter_cgra_noc.rdy @= s.ctrl_in_q.recv.rdy
+          elif cmd == CmdType(CMD_LOAD_RESPONSE):
+            s.resp_in_q.recv.val           @= 1
+            s.recv_from_inter_cgra_noc.rdy @= s.resp_in_q.recv.rdy
+          elif cmd == CmdType(CMD_STREAM_DATA):
+            s.stream_in_q.recv.val         @= 1
+            s.recv_from_inter_cgra_noc.rdy @= s.stream_in_q.recv.rdy
+          else:
+            s.recv_from_inter_cgra_noc.rdy @= 1
+
+      @update
+      def decode_inbound_ctrl_stream():
+        s.ctrl_in_q.send.rdy @= 0
+        s.send_cfg_write.val @= 0
+        s.send_cfg_write.msg @= AccelCfgWriteType(DataAddrType(0), s.zero_data)
+        s.send_launch.val    @= 0
+        s.send_launch.msg    @= b1(0)
+
+        if s.ctrl_in_q.send.val:
+          pkt = s.ctrl_in_q.send.msg
+          cmd = pkt.payload.cmd
+          if cmd == CmdType(CMD_CONFIG):
+            if pkt.payload.data_addr == DataAddrType(kNiRegStreamRoute):
+              # NI-reserved CSR: consumed here, never forwarded.
+              s.ctrl_in_q.send.rdy @= 1
+            else:
+              s.send_cfg_write.val @= 1
+              s.send_cfg_write.msg @= AccelCfgWriteType(pkt.payload.data_addr,
+                                                        pkt.payload.data)
+              s.ctrl_in_q.send.rdy @= s.send_cfg_write.rdy
+          elif cmd == CmdType(CMD_LAUNCH):
+            s.send_launch.val    @= 1
+            s.send_launch.msg    @= b1(1)
+            s.ctrl_in_q.send.rdy @= s.send_launch.rdy
+          else:
+            s.ctrl_in_q.send.rdy @= 1
+    else:
+      @update
+      def demux_inbound_noc():
+        s.recv_from_inter_cgra_noc.rdy @= 0
+        s.ctrl_in_q.recv.val           @= 0
+        s.ctrl_in_q.recv.msg           @= s.recv_from_inter_cgra_noc.msg
+        s.resp_in_q.recv.val           @= 0
+        s.resp_in_q.recv.msg           @= AccelMemRdRespType(
+            s.recv_from_inter_cgra_noc.msg.payload.data_addr,
+            s.recv_from_inter_cgra_noc.msg.payload.data)
+
+        if s.recv_from_inter_cgra_noc.val:
+          cmd = s.recv_from_inter_cgra_noc.msg.payload.cmd
+          if (cmd == CmdType(CMD_CONFIG)) | \
+             (cmd == CmdType(CMD_LAUNCH)):
+            s.ctrl_in_q.recv.val           @= 1
+            s.recv_from_inter_cgra_noc.rdy @= s.ctrl_in_q.recv.rdy
+          elif cmd == CmdType(CMD_LOAD_RESPONSE):
+            s.resp_in_q.recv.val           @= 1
+            s.recv_from_inter_cgra_noc.rdy @= s.resp_in_q.recv.rdy
+          else:
+            # Drain unrecognized commands so the NoC cannot deadlock.
+            s.recv_from_inter_cgra_noc.rdy @= 1
+
+      @update
+      def decode_inbound_ctrl():
+        s.ctrl_in_q.send.rdy @= 0
+        s.send_cfg_write.val @= 0
+        s.send_cfg_write.msg @= AccelCfgWriteType(DataAddrType(0), s.zero_data)
+        s.send_launch.val    @= 0
+        s.send_launch.msg    @= b1(0)
+
+        if s.ctrl_in_q.send.val:
+          pkt = s.ctrl_in_q.send.msg
+          cmd = pkt.payload.cmd
+          if cmd == CmdType(CMD_CONFIG):
+            if pkt.payload.data_addr == DataAddrType(kNiRegStreamRoute):
+              # NI-reserved CSR: consumed here, never forwarded.
+              s.ctrl_in_q.send.rdy @= 1
+            else:
+              s.send_cfg_write.val @= 1
+              s.send_cfg_write.msg @= AccelCfgWriteType(pkt.payload.data_addr,
+                                                        pkt.payload.data)
+              s.ctrl_in_q.send.rdy @= s.send_cfg_write.rdy
+          elif cmd == CmdType(CMD_LAUNCH):
+            s.send_launch.val    @= 1
+            s.send_launch.msg    @= b1(1)
+            s.ctrl_in_q.send.rdy @= s.send_launch.rdy
+          else:
+            s.ctrl_in_q.send.rdy @= 1
 
     #---------------------------------------------------------------------
     # Outbound Address Lookup & Packet Encoding
@@ -370,6 +473,35 @@ class NoCAccelWrapperRTL(Component):
           s.pending_stores <<= s.pending_stores + PendingStoreCntType(1)
         elif (~wr_enq) & wr_deq:
           s.pending_stores <<= s.pending_stores - PendingStoreCntType(1)
+
+    if enable_stream_ports:
+      @update
+      def encode_outbound_stream():
+        src_x = s.idTo2d_x_lut[s.node_id]
+        src_y = s.idTo2d_y_lut[s.node_id]
+        s.xbar.recv[kStreamOutIdx].val @= s.stream_out_q.send.val
+        s.stream_out_q.send.rdy        @= s.xbar.recv[kStreamOutIdx].rdy
+        s.xbar.recv[kStreamOutIdx].msg @= XbarPktType(
+            0,
+            InterCgraPktType(
+                s.node_id,
+                s.stream_dst_node,
+                src_x,
+                src_y,
+                s.idTo2d_x_lut[s.stream_dst_node],
+                s.idTo2d_y_lut[s.stream_dst_node],
+                0,
+                0,
+                0,
+                0,
+                kVcStream,
+                CgraPayloadType(
+                    CmdType(CMD_STREAM_DATA),
+                    s.stream_out_q.send.msg,
+                    DataAddrType(0),
+                    s.zero_ctrl,
+                    CtrlAddrType(0),
+                    ReduceIdType(0))))
 
   def line_trace(s):
     return (f"noc_in:{s.recv_from_inter_cgra_noc} | "

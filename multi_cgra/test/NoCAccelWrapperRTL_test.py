@@ -17,7 +17,7 @@ from pymtl3 import *
 from pymtl3.passes.backends.verilog import VerilogTranslationPass
 from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 
-from ..NoCAccelWrapperRTL import NoCAccelWrapperRTL
+from ..NoCAccelWrapperRTL import NoCAccelWrapperRTL, ni_stream_route_reg
 from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.cmd_type import (CMD_CONFIG, CMD_LAUNCH,
@@ -157,6 +157,11 @@ def test_noc_accel_wrapper_inbound(cmdline_opts):
       # CSR[3] = 256
       PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
               PayloadType(CMD_CONFIG, DataType(256, 1), 3, CtrlType(), 0, 0)),
+      # NI-reserved CSR (all ones): consumed by the NI, never forwarded to
+      # the accelerator (expected_cfg_writes below excludes it).
+      PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+              PayloadType(CMD_CONFIG, DataType(2, 1),
+                          ni_stream_route_reg(DataAddrType), CtrlType(), 0, 0)),
       # Launch
       PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
               PayloadType(CMD_LAUNCH, DataType(0, 0), 0, CtrlType(), 0, 0)),
