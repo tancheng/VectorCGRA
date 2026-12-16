@@ -332,3 +332,86 @@ def test_return():
                    total_ctrl_steps_val,
                    RetRTL)
   run_sim(th)
+
+class ResponseTestHarness(Component):
+  def construct(s, MemUnit, CtrlPktType, ctrl_mem_size, num_fu_inports,
+                num_fu_outports, num_tile_inports, num_tile_outports,
+                num_tiles, ctrl_pkts, element_sink_msgs, element_sink_delay):
+
+    CgraPayloadType = CtrlPktType.get_field_type(kAttrPayload)
+    s.src_pkt = TestSrcRTL(CtrlPktType, ctrl_pkts)
+    s.sink_element = TestSinkRTL(CgraPayloadType, element_sink_msgs,
+                                 initial_delay = element_sink_delay)
+
+    s.ctrl_mem = MemUnit(CtrlPktType,
+                         ctrl_mem_size, num_fu_inports, num_fu_outports,
+                         num_tile_inports, num_tile_outports, 1, num_tiles)
+
+    s.src_pkt.send //= s.ctrl_mem.recv_pkt_from_controller
+    s.ctrl_mem.send_to_element //= s.sink_element.recv
+    s.ctrl_mem.recv_from_element.val //= 0
+    s.ctrl_mem.recv_from_element.msg //= CgraPayloadType()
+    s.ctrl_mem.send_pkt_to_controller.rdy //= 0
+    s.ctrl_mem.send_ctrl.rdy //= 0
+
+  def done(s):
+    return s.src_pkt.done() and s.sink_element.done()
+
+  def line_trace(s):
+    return s.ctrl_mem.line_trace()
+
+# The FU is not ready when the reduce response reaches the head of the queue.
+def test_reduce_response_waits_for_element():
+  MemUnit = CtrlMemDynamicRTL
+  data_nbits = 16
+  DataType = mk_data(data_nbits, 1)
+  ctrl_mem_size = 16
+  num_fu_inports = 2
+  num_fu_outports = 2
+  num_tile_inports = 4
+  num_tile_outports = 4
+  num_tiles = 4
+
+  data_mem_size_global = 16
+  DataAddrType = mk_bits(clog2(data_mem_size_global))
+  num_registers_per_reg_bank = 16
+  num_cgra_columns = 1
+  num_cgra_rows = 1
+
+  CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
+
+  CtrlType = mk_ctrl(num_fu_inports,
+                     num_fu_outports,
+                     num_tile_inports,
+                     num_tile_outports,
+                     num_registers_per_reg_bank)
+
+  CgraPayloadType = mk_cgra_payload(DataType,
+                                    DataAddrType,
+                                    CtrlType,
+                                    CtrlAddrType)
+
+  IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
+                                       num_cgra_rows,
+                                       num_tiles,
+                                       CgraPayloadType)
+
+  responses = [CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_RESPONSE, DataType(100, 1)),
+               CgraPayloadType(CMD_GLOBAL_REDUCE_MUL_RESPONSE, DataType(7, 1))]
+                                 # src dst src/dst x/y       opq vc payload
+  src_ctrl_pkt = [IntraCgraPktType(0,  1,  0, 0, 0, 0, 0, 0, 0,  0, response)
+                  for response in responses]
+  element_sink_delay = 5
+
+  th = ResponseTestHarness(MemUnit,
+                           IntraCgraPktType,
+                           ctrl_mem_size,
+                           num_fu_inports,
+                           num_fu_outports,
+                           num_tile_inports,
+                           num_tile_outports,
+                           num_tiles,
+                           src_ctrl_pkt,
+                           responses,
+                           element_sink_delay)
+  run_sim(th)
