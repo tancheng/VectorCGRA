@@ -1,0 +1,33 @@
+architecture:
+  name: HeteroMultiCGRAWithIm2col
+  version: 1.0
+
+multi_cgra_defaults:
+  base_topology: mesh
+  rows: 1
+  columns: 2
+
+cgra_defaults:
+  rows: 2
+  columns: 2
+  configMemSize: 16
+
+tile_defaults:
+  num_registers: 4
+  fu_types: ["add", "mem"]
+
+node_overrides:
+  - cgra_x: 1
+    cgra_y: 0
+    node_type: accelerator
+    accel_kind: im2col
+    ops: ["neura.im2col"]
+    csr_map:
+      H: 0
+      W: 1
+      kH: 2
+      kW: 3
+      log2_stride: 4
+      src_sram_base: 5
+      dst_sram_base: 6
+    data_mode: noc_spm
