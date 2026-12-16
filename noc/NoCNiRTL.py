@@ -35,6 +35,7 @@ from ..lib.cmd_type import (
   CMD_LOAD_REQUEST,
   CMD_LOAD_RESPONSE,
   CMD_STORE_REQUEST,
+  CMD_STREAM_DATA,
 )
 from ..lib.messages import mk_cgra_id_type, mk_controller_noc_xbar_pkt
 from ..lib.util.common import kVcCtrl, kVcReq, kVcResp, noc_vc_of_class
@@ -283,6 +284,8 @@ class NoCNiRTL( Component ):
       s.ing_resp_rdy //= b1(1)
 
     # Map physical VC ingress streams to the three logical classes.
+    # CMD_STREAM_DATA is a posted write and belongs to the Req class, so
+    # it reaches send_req for every num_noc_vcs.
     if num_noc_vcs == 3:
       # Dedicated physical VCs: pure structural wiring, zero demux logic.
       s.ing_ctrl_val        //= s.noc_in_val[kVcCtrl]
@@ -311,7 +314,8 @@ class NoCNiRTL( Component ):
       def up_ing_vc0_decode_2vc():
         cmd = s.noc_in_msg[0].payload.cmd
         s.vc0_is_req @= ( ( cmd == CMD_LOAD_REQUEST ) |
-                          ( cmd == CMD_STORE_REQUEST ) )
+                          ( cmd == CMD_STORE_REQUEST ) |
+                          ( cmd == CMD_STREAM_DATA ) )
 
       @update
       def up_ing_vc0_fwd_2vc():
@@ -338,7 +342,8 @@ class NoCNiRTL( Component ):
       def up_ing_vc0_decode_1vc():
         cmd = s.noc_in_msg[0].payload.cmd
         is_req  = ( ( cmd == CMD_LOAD_REQUEST ) |
-                    ( cmd == CMD_STORE_REQUEST ) )
+                    ( cmd == CMD_STORE_REQUEST ) |
+                    ( cmd == CMD_STREAM_DATA ) )
         is_resp = ( ( cmd == CMD_LOAD_RESPONSE ) |
                     ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
                     ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) )
