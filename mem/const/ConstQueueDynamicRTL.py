@@ -41,9 +41,20 @@ class ConstQueueDynamicRTL(Component):
     # the tile delays ctrl_mem.send_ctrl.rdy).
     s.consume_pending = Wire(1)
 
+    # Optional ctrl_addr-indexed mode: automatically engaged whenever any
+    # CMD_CONST arrives with a non-zero recv_const_addr. In indexed mode,
+    # constants are stored at reg_file[recv_const_addr] and read directly via
+    # ctrl_addr_inport so mixed prologue/invalid_iterations across ops in the
+    # same tile (e.g. GRANT_ONCE + GEP + MUL) never desync the read pointer.
+    # Legacy callers that leave recv_const_addr == 0 stay in FIFO mode.
+    s.indexed_mode = Wire(1)
+    s.slot_valid = [Wire(1) for _ in range(const_mem_size)]
+
     # Interface
     s.send_const = SendIfcRTL(DataType)
     s.recv_const = RecvIfcRTL(DataType)
+    s.recv_const_addr = InPort(AddrType)
+    s.ctrl_addr_inport = InPort(AddrType)
 
     s.ctrl_proceed = InPort(b1)
     s.clear = InPort(b1)
@@ -56,7 +67,13 @@ class ConstQueueDynamicRTL(Component):
 
     # Connections
     s.send_const.msg //= s.reg_file.rdata[0]
-    s.reg_file.raddr[0] //= s.rd_cur
+
+    @update
+    def update_raddr():
+      if s.indexed_mode:
+        s.reg_file.raddr[0] @= s.ctrl_addr_inport
+      else:
+        s.reg_file.raddr[0] @= s.rd_cur
 
 
     @update
@@ -66,11 +83,15 @@ class ConstQueueDynamicRTL(Component):
       s.reg_file.wdata[0] @= DataType()
       s.reg_file.wen[0] @= 0
 
-      not_full = s.wr_cur < const_mem_size
+      use_indexed = s.indexed_mode | (s.recv_const_addr != AddrType(0))
+      not_full = use_indexed | (s.wr_cur < const_mem_size)
       s.recv_const.rdy @= not_full
 
       if s.recv_const.val & not_full:
-        s.reg_file.waddr[0] @= trunc(s.wr_cur, AddrType)
+        if use_indexed:
+          s.reg_file.waddr[0] @= s.recv_const_addr
+        else:
+          s.reg_file.waddr[0] @= trunc(s.wr_cur, AddrType)
         s.reg_file.wdata[0] @= s.recv_const.msg
         s.reg_file.wen[0] @= 1
 
@@ -80,16 +101,26 @@ class ConstQueueDynamicRTL(Component):
       not_full = (s.wr_cur < const_mem_size)
       if s.reset | s.clear:
         s.wr_cur <<= 0
+        s.indexed_mode <<= 0
+        for i in range(const_mem_size):
+          s.slot_valid[i] <<= 0
       # Checks if there's a valid const (from producer) to be written.
       else:
-        if s.recv_const.val & not_full:
-          s.wr_cur <<= s.wr_cur + 1
+        if s.recv_const.val:
+          if s.indexed_mode | (s.recv_const_addr != AddrType(0)):
+            s.indexed_mode <<= 1
+            s.slot_valid[s.recv_const_addr] <<= 1
+          elif not_full:
+            s.slot_valid[trunc(s.wr_cur, AddrType)] <<= 1
+            s.wr_cur <<= s.wr_cur + 1
 
 
     @update
     def update_send_val():
+      if s.indexed_mode:
+        s.send_const.val @= s.slot_valid[s.ctrl_addr_inport]
       # Checks if read cursor is in front of write cursor.
-      if (zext(s.rd_cur, WrCurType) < s.wr_cur):
+      elif (zext(s.rd_cur, WrCurType) < s.wr_cur):
         s.send_const.val @= 1
       else:
         s.send_const.val @= 0

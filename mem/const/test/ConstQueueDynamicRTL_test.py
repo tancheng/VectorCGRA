@@ -85,3 +85,36 @@ def test_const_loop():
   read_data = [DataType(9, 1), DataType(9, 1), DataType(9, 1), DataType(9, 1)]
   th = TestHarness(MemUnit, DataType, const_mem_size, src_const, read_data)
   run_sim(th)
+
+
+def test_const_ctrl_addr_indexed():
+  """Tests ctrl_addr-indexed lookup when constants arrive with non-zero ctrl_addr."""
+  DataType = mk_data(8, 1)
+  const_mem_size = 8
+  AddrType = mk_bits(clog2(const_mem_size))
+
+  dut = ConstQueueDynamicRTL(DataType, const_mem_size)
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+
+  # Load constants at ctrl_addr 0 (value 0), 4 (value 3), and 1 (value 68),
+  # mirroring mixed-prologue GRANT_ONCE(#0) + MUL(#3) + GEP(#68) on one tile.
+  for addr, val in [(0, 0), (4, 3), (1, 68)]:
+    dut.recv_const.val @= 1
+    dut.recv_const.msg @= DataType(val, 1)
+    dut.recv_const_addr @= AddrType(addr)
+    dut.sim_tick()
+  dut.recv_const.val @= 0
+  dut.recv_const_addr @= AddrType(0)
+
+  # Iteration 0 (ctrl_addr 1 is prologued/skipped): read 0, then 4.
+  # Iteration 1+ (all 3 active): read 0, 1, 4 in ctrl_addr order.
+  for addr, expected in [(0, 0), (4, 3), (0, 0), (1, 68), (4, 3), (1, 68), (4, 3)]:
+    dut.ctrl_addr_inport @= AddrType(addr)
+    dut.send_const.rdy @= 1
+    dut.ctrl_proceed @= 1
+    dut.sim_eval_combinational()
+    assert int(dut.send_const.val) == 1
+    assert int(dut.send_const.msg.payload) == expected
+    dut.sim_tick()
