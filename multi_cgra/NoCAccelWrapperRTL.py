@@ -5,15 +5,17 @@ NoCAccelWrapperRTL.py
 Reusable NoC shell (Network Interface) that adapts any NoC-agnostic
 accelerator RTL to the Multi-CGRA inter-CGRA NoC (`InterCgraPktType`).
 
-Inbound (NoC -> Accelerator):
+Inbound (NoC -> Accelerator, separated control & response queues to
+prevent head-of-line blocking when an accelerator is busy):
   - CMD_ACCEL_CFG_WRITE -> send_cfg_write (reg_addr=data_addr, data=data)
   - CMD_ACCEL_LAUNCH    -> send_launch (b1(1))
-  - CMD_LOAD_RESPONSE   -> send_mem_rd_resp (data)
+  - CMD_LOAD_RESPONSE   -> send_mem_rd_resp (addr=data_addr, data=data)
 
 Outbound (Accelerator -> NoC, arbitrated via XbarRTL):
   - recv_mem_rd_req (addr)        -> CMD_LOAD_REQUEST  (VC 1, addr-routed)
   - recv_mem_wr_req (addr, data)  -> CMD_STORE_REQUEST (VC 1, addr-routed)
-  - recv_done (b1)                -> CMD_COMPLETE      (VC 0, to CPU node)
+  - recv_done (b1)                -> CMD_COMPLETE      (VC 0, to CPU node;
+                                     held while wr_req_q has pending stores)
 
 Author : Cheng Tan
 """
@@ -28,8 +30,9 @@ from ..lib.basic.val_rdy.queues import NormalQueueRTL
 from ..lib.cmd_type import (CMD_ACCEL_CFG_WRITE, CMD_ACCEL_LAUNCH,
                             CMD_COMPLETE, CMD_LOAD_REQUEST,
                             CMD_LOAD_RESPONSE, CMD_STORE_REQUEST)
-from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_wr_req,
-                            mk_cgra_id_type, mk_controller_noc_xbar_pkt)
+from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
+                            mk_accel_mem_wr_req, mk_cgra_id_type,
+                            mk_controller_noc_xbar_pkt)
 from ..lib.util.data_struct_attr import (kAttrCmd, kAttrCtrl, kAttrCtrlAddr,
                                          kAttrData, kAttrDataAddr,
                                          kAttrPayload, kAttrReduceId,
@@ -60,9 +63,10 @@ class NoCAccelWrapperRTL(Component):
     XType = mk_bits(max(clog2(multi_cgra_columns), 1))
     YType = mk_bits(max(clog2(multi_cgra_rows), 1))
 
-    AccelCfgWriteType = mk_accel_cfg_write(DataAddrType, DataType)
-    AccelMemWrReqType = mk_accel_mem_wr_req(DataAddrType, DataType)
-    XbarPktType       = mk_controller_noc_xbar_pkt(InterCgraPktType)
+    AccelCfgWriteType  = mk_accel_cfg_write(DataAddrType, DataType)
+    AccelMemWrReqType  = mk_accel_mem_wr_req(DataAddrType, DataType)
+    AccelMemRdRespType = mk_accel_mem_rd_resp(DataAddrType, DataType)
+    XbarPktType        = mk_controller_noc_xbar_pkt(InterCgraPktType)
 
     num_nodes = multi_cgra_rows * multi_cgra_columns
     num_addr_entries = len(controller2addr_map)
@@ -94,22 +98,32 @@ class NoCAccelWrapperRTL(Component):
     s.send_launch      = SendIfcRTL(b1)
     s.recv_done        = RecvIfcRTL(b1)
     s.recv_mem_rd_req  = RecvIfcRTL(DataAddrType)
-    s.send_mem_rd_resp = SendIfcRTL(DataType)
+    s.send_mem_rd_resp = SendIfcRTL(AccelMemRdRespType)
     s.recv_mem_wr_req  = RecvIfcRTL(AccelMemWrReqType)
 
     #---------------------------------------------------------------------
     # Routing LUTs (constant-folded Wire arrays for PyMTL3 RTLIR)
     #---------------------------------------------------------------------
+    expected_length = None
     addr_offset_nbits = 0
     s.addr2controller_lut = [Wire(CgraIdType) for _ in range(num_addr_entries)]
     addr2controller_seen = [-1 for _ in range(num_addr_entries)]
     for target_cgra_id, address_range in controller2addr_map.items():
       begin_addr, end_addr = address_range[0], address_range[1]
       address_length = end_addr - begin_addr + 1
-      assert (address_length & (address_length - 1)) == 0, \
-          f"{address_length} is not a power of 2."
+      assert address_length > 0 and (address_length & (address_length - 1)) == 0, \
+          f"{address_length} is not a positive power of 2."
+      assert begin_addr % address_length == 0, \
+          f"address range [{begin_addr}, {end_addr}] is not aligned to its size {address_length}."
+      if expected_length is None:
+        expected_length = address_length
+      else:
+        assert address_length == expected_length, \
+            f"mixed region sizes ({address_length} vs {expected_length}) are not supported by shifted LUT."
       addr_offset_nbits = clog2(address_length)
       addr_base = begin_addr >> addr_offset_nbits
+      assert 0 <= addr_base < num_addr_entries, \
+          f"LUT slot {addr_base} for [{begin_addr}, {end_addr}] is out of bounds [0, {num_addr_entries})."
       assert addr2controller_seen[addr_base] == -1, \
           f"address range [{begin_addr}, {end_addr}] overlaps with others."
       addr2controller_seen[addr_base] = target_cgra_id
@@ -130,10 +144,12 @@ class NoCAccelWrapperRTL(Component):
     s.zero_ctrl //= CtrlType()
 
     #---------------------------------------------------------------------
-    # Buffering & Arbitration (breaks combinational backpressure loops)
+    # Buffering & Arbitration
+    # Separate control and load-response ingress queues prevent a blocked
+    # CFG_WRITE / LAUNCH from stalling in-flight CMD_LOAD_RESPONSE packets.
     #---------------------------------------------------------------------
-    s.recv_noc_q = NormalQueueRTL(InterCgraPktType, num_entries = 2)
-    s.recv_noc_q.recv //= s.recv_from_inter_cgra_noc
+    s.ctrl_in_q = NormalQueueRTL(InterCgraPktType, num_entries = 2)
+    s.resp_in_q = NormalQueueRTL(AccelMemRdRespType, num_entries = 2)
 
     s.rd_req_q   = ChannelRTL(DataAddrType, latency = 1)
     s.wr_req_q   = ChannelRTL(AccelMemWrReqType, latency = 1)
@@ -146,38 +162,56 @@ class NoCAccelWrapperRTL(Component):
     s.xbar = XbarRTL(XbarPktType, kNumXbarIn, 1)
 
     #---------------------------------------------------------------------
-    # Inbound NoC Packet Decode
+    # Inbound NoC Ingress Demux & Decode
     #---------------------------------------------------------------------
     @update
-    def decode_inbound_noc():
-      s.recv_noc_q.send.rdy @= 0
+    def demux_inbound_noc():
+      s.recv_from_inter_cgra_noc.rdy @= 0
+      s.ctrl_in_q.recv.val           @= 0
+      s.ctrl_in_q.recv.msg           @= s.recv_from_inter_cgra_noc.msg
+      s.resp_in_q.recv.val           @= 0
+      s.resp_in_q.recv.msg           @= AccelMemRdRespType(
+          s.recv_from_inter_cgra_noc.msg.payload.data_addr,
+          s.recv_from_inter_cgra_noc.msg.payload.data)
 
-      s.send_cfg_write.val   @= 0
-      s.send_cfg_write.msg   @= AccelCfgWriteType(DataAddrType(0), s.zero_data)
-      s.send_launch.val      @= 0
-      s.send_launch.msg      @= b1(0)
-      s.send_mem_rd_resp.val @= 0
-      s.send_mem_rd_resp.msg @= s.zero_data
+      if s.recv_from_inter_cgra_noc.val:
+        cmd = s.recv_from_inter_cgra_noc.msg.payload.cmd
+        if (cmd == CmdType(CMD_ACCEL_CFG_WRITE)) | \
+           (cmd == CmdType(CMD_ACCEL_LAUNCH)):
+          s.ctrl_in_q.recv.val           @= 1
+          s.recv_from_inter_cgra_noc.rdy @= s.ctrl_in_q.recv.rdy
+        elif cmd == CmdType(CMD_LOAD_RESPONSE):
+          s.resp_in_q.recv.val           @= 1
+          s.recv_from_inter_cgra_noc.rdy @= s.resp_in_q.recv.rdy
+        else:
+          # Drain unrecognized commands so the NoC cannot deadlock.
+          s.recv_from_inter_cgra_noc.rdy @= 1
 
-      if s.recv_noc_q.send.val:
-        pkt = s.recv_noc_q.send.msg
+    # Load-response path is completely independent of control backpressure.
+    s.resp_in_q.send //= s.send_mem_rd_resp
+
+    @update
+    def decode_inbound_ctrl():
+      s.ctrl_in_q.send.rdy @= 0
+      s.send_cfg_write.val @= 0
+      s.send_cfg_write.msg @= AccelCfgWriteType(DataAddrType(0), s.zero_data)
+      s.send_launch.val    @= 0
+      s.send_launch.msg    @= b1(0)
+
+      if s.ctrl_in_q.send.val:
+        pkt = s.ctrl_in_q.send.msg
         cmd = pkt.payload.cmd
         if cmd == CmdType(CMD_ACCEL_CFG_WRITE):
           s.send_cfg_write.val @= 1
           s.send_cfg_write.msg @= AccelCfgWriteType(pkt.payload.data_addr,
                                                     pkt.payload.data)
-          s.recv_noc_q.send.rdy @= s.send_cfg_write.rdy
+          s.ctrl_in_q.send.rdy @= s.send_cfg_write.rdy
         elif cmd == CmdType(CMD_ACCEL_LAUNCH):
-          s.send_launch.val     @= 1
-          s.send_launch.msg     @= b1(1)
-          s.recv_noc_q.send.rdy @= s.send_launch.rdy
-        elif cmd == CmdType(CMD_LOAD_RESPONSE):
-          s.send_mem_rd_resp.val @= 1
-          s.send_mem_rd_resp.msg @= pkt.payload.data
-          s.recv_noc_q.send.rdy  @= s.send_mem_rd_resp.rdy
+          s.send_launch.val    @= 1
+          s.send_launch.msg    @= b1(1)
+          s.ctrl_in_q.send.rdy @= s.send_launch.rdy
         else:
-          # Consume unrecognized packets so the NoC cannot deadlock.
-          s.recv_noc_q.send.rdy @= 1
+          s.ctrl_in_q.send.rdy @= 1
 
     #---------------------------------------------------------------------
     # Outbound Address Lookup & Packet Encoding
@@ -249,8 +283,10 @@ class NoCAccelWrapperRTL(Component):
                   ReduceIdType(0))))
 
       # Port 2: Completion Notification to CPU node (VC 0).
-      s.xbar.recv[kCompleteIdx].val @= s.done_q.send.val
-      s.done_q.send.rdy             @= s.xbar.recv[kCompleteIdx].rdy
+      # Hold CMD_COMPLETE while wr_req_q still holds a buffered store so
+      # completion cannot overtake pending local stores at the wrapper xbar.
+      s.xbar.recv[kCompleteIdx].val @= s.done_q.send.val & (~s.wr_req_q.send.val)
+      s.done_q.send.rdy             @= s.xbar.recv[kCompleteIdx].rdy & (~s.wr_req_q.send.val)
       s.xbar.recv[kCompleteIdx].msg @= XbarPktType(
           0,
           InterCgraPktType(
