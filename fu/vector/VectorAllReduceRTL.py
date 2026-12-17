@@ -23,7 +23,8 @@ class VectorAllReduceRTL(Component):
                 num_inports, num_outports,
                 vector_factor_power = 0,
                 num_lanes = 4,
-                data_bitwidth = 64):
+                data_bitwidth = 64,
+                is_async = False):
 
     # Constants.
     # currently only support 4 due to the shift logic.
@@ -119,6 +120,23 @@ class VectorAllReduceRTL(Component):
       s.in0_msg @= s.recv_in[s.in0_idx].msg
       s.in1_msg @= s.recv_in[s.in1_idx].msg
 
+    # With is_async, ADD_GLOBAL and MUL_GLOBAL hand their partial to the
+    # controller once and output that same partial without waiting for a
+    # response; the total goes to the CPU. The partial and the output are
+    # accepted in the same cycle, so no state is needed to avoid sending twice.
+    # The output must have one destination: with several, the crossbar can hand
+    # the value to an early destination before the controller takes the partial.
+    # The BASE_GLOBAL variants are not covered and keep waiting for a response.
+    s.async_enabled = Wire(1)
+    s.async_enabled //= int(is_async)
+    s.async_op = Wire(1)
+
+    @update
+    def update_async_op():
+      s.async_op @= s.async_enabled & \
+                    ((s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_GLOBAL) | \
+                     (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_GLOBAL))
+
     @update
     def update_result():
       # Connection: splits data into vectorized wires.
@@ -140,6 +158,14 @@ class VectorAllReduceRTL(Component):
         s.send_out[0].msg.payload[0:data_bitwidth] @= s.recv_from_ctrl_mem.msg.data.payload[0:data_bitwidth] + s.in1_msg.payload
       elif s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE_GLOBAL:
         s.send_out[0].msg.payload[0:data_bitwidth] @= s.recv_from_ctrl_mem.msg.data.payload[0:data_bitwidth] * s.in1_msg.payload
+
+      if s.async_op:
+        s.send_out[0].msg.payload @= 0
+        if s.in0_msg.predicate:
+          if s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_GLOBAL:
+            s.send_out[0].msg.payload[0:data_bitwidth] @= s.reduce_add.out
+          else:
+            s.send_out[0].msg.payload[0:data_bitwidth] @= s.reduce_mul.out
 
     @update
     def update_signal():
@@ -224,6 +250,28 @@ class VectorAllReduceRTL(Component):
       if s.recv_opt.val & s.already_sent_to_controller:
         s.recv_from_ctrl_mem.rdy @= 1
 
+      if s.async_op:
+        s.recv_from_ctrl_mem.rdy @= 0
+        s.send_to_ctrl_mem.val @= 0
+        s.send_out[0].val @= 0
+        s.recv_opt.rdy @= 0
+        s.recv_in[s.in0_idx].rdy @= 0
+        if s.recv_opt.val & s.recv_in[s.in0_idx].val:
+          if s.in0_msg.predicate:
+            s.send_out[0].val @= s.send_to_ctrl_mem.rdy
+            s.send_to_ctrl_mem.val @= s.send_out[0].rdy
+            if s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_GLOBAL:
+              s.send_to_ctrl_mem.msg.cmd @= CMD_GLOBAL_REDUCE_ADD_TO_CPU
+            else:
+              s.send_to_ctrl_mem.msg.cmd @= CMD_GLOBAL_REDUCE_MUL_TO_CPU
+            s.recv_opt.rdy @= s.send_out[0].rdy & s.send_to_ctrl_mem.rdy
+            s.recv_in[s.in0_idx].rdy @= s.send_out[0].rdy & s.send_to_ctrl_mem.rdy
+          else:
+            # Predicate 0 sends nothing and releases the operand.
+            s.send_out[0].val @= 1
+            s.recv_opt.rdy @= s.send_out[0].rdy
+            s.recv_in[s.in0_idx].rdy @= s.send_out[0].rdy
+
     @update
     def update_predicate():
       s.send_out[0].msg.predicate @= 0
@@ -242,6 +290,9 @@ class VectorAllReduceRTL(Component):
         s.send_out[0].msg.predicate @= s.recv_from_ctrl_mem.msg.data.predicate & \
                                        s.in1_msg.predicate
 
+      if s.async_op:
+        s.send_out[0].msg.predicate @= s.in0_msg.predicate
+
     @update_ff
     def update_already_sent_to_controller():
       if s.reset:
@@ -253,6 +304,7 @@ class VectorAllReduceRTL(Component):
             (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_GLOBAL) | \
             (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE_GLOBAL)) & \
             ~s.already_sent_to_controller & \
+            ~s.async_op & \
             s.send_to_ctrl_mem.val & \
             s.send_to_ctrl_mem.rdy:
           s.already_sent_to_controller <<= 1

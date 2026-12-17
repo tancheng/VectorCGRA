@@ -168,7 +168,7 @@ class ControllerRTL(Component):
     # Global reduce unit.
     # TODO: We need multiple GlobalReduceUnitRTL to enable more than 1 reduction
     # across the fabric: https://github.com/tancheng/VectorCGRA/issues/184.
-    s.global_reduce_unit = GlobalReduceUnitRTL(InterCgraPktType)
+    s.global_reduce_unit = GlobalReduceUnitRTL(InterCgraPktType, num_tiles)
 
     # LUT for global data address mapping.
     addr_offset_nbits = 0
@@ -195,6 +195,13 @@ class ControllerRTL(Component):
       s.idTo2d_y_lut[cgra_id] //= YType(xy[1])
 
     s.addr_dst_id = Wire(CgraIdType)
+
+    s.global_reduce_unit.cgra_id //= s.cgra_id
+
+    @update
+    def update_global_reduce_unit_position():
+      s.global_reduce_unit.cgra_x @= s.idTo2d_x_lut[s.cgra_id]
+      s.global_reduce_unit.cgra_y @= s.idTo2d_y_lut[s.cgra_id]
 
     s.dma_dram_addr_lo = Wire(DmaDramAddrPartType)
     s.dma_dram_addr_hi = Wire(DmaDramAddrPartType)
@@ -499,7 +506,12 @@ class ControllerRTL(Component):
             s.send_to_tile_load_response_queue.recv.msg @= received_pkt
             s.send_to_tile_load_response_queue.recv.val @= 1
 
-        elif s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_COMPLETE:
+        # CMD_COMPLETE, and the total of a reduction whose partials were sent
+        # to the CPU.
+        elif (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_COMPLETE) | \
+             (((s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
+               (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE)) & \
+              (s.recv_from_inter_cgra_noc.msg.dst_tile_id == num_tiles)):
           s.recv_from_inter_cgra_noc.rdy @= s.send_to_cpu_pkt_queue.recv.rdy
           s.send_to_cpu_pkt_queue.recv.val @= 1
           s.send_to_cpu_pkt_queue.recv.msg @= \
@@ -521,7 +533,9 @@ class ControllerRTL(Component):
           s.recv_from_inter_cgra_noc.rdy @= 1
 
         elif (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD) | \
-             (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL):
+             (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL) | \
+             (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD_TO_CPU) | \
+             (s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL_TO_CPU):
           s.recv_from_inter_cgra_noc.rdy @= s.global_reduce_unit.recv_data.rdy
           s.global_reduce_unit.recv_data.val @= 1
           s.global_reduce_unit.recv_data.msg @= s.recv_from_inter_cgra_noc.msg
