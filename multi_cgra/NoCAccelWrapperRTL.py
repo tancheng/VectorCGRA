@@ -154,11 +154,13 @@ class NoCAccelWrapperRTL(Component):
     # Separate control and load-response ingress queues prevent a blocked
     # CFG_WRITE / LAUNCH from stalling in-flight CMD_LOAD_RESPONSE packets.
     # Producer contract: pymtl3-net exposes a single val/rdy ejection port
-    # per node without per-VC ready wires, so host software must wait for
-    # CMD_COMPLETE before issuing the next CFG_WRITE / LAUNCH batch (or
-    # keep total unconsumed control packets — CFG_WRITE + LAUNCH combined
-    # — <= ctrl_in_q depth (2) while an accelerator is active), matching
-    # ControllerRTL's existing host-pacing contract.
+    # per node without per-VC ready wires. A host job batch consists of
+    # zero or more CMD_ACCEL_CFG_WRITE packets followed by one terminal
+    # CMD_ACCEL_LAUNCH. After sending CMD_ACCEL_LAUNCH and before receiving
+    # CMD_COMPLETE, the host must keep total in-flight/unconsumed control
+    # packets (CMD_ACCEL_CFG_WRITE + CMD_ACCEL_LAUNCH combined) strictly
+    # <= ctrl_in_q depth (2) (typically 0 by waiting for CMD_COMPLETE
+    # before starting the next batch), matching ControllerRTL's contract.
     #---------------------------------------------------------------------
     s.ctrl_in_q = NormalQueueRTL(InterCgraPktType, num_entries = 2)
     s.resp_in_q = NormalQueueRTL(AccelMemRdRespType, num_entries = 2)
