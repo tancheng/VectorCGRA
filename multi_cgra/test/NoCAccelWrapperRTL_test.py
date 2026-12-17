@@ -393,3 +393,61 @@ def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
 
   assert got_resp == (70, 99), f"Expected (70, 99), got {got_resp}"
   assert dut.send_launch.val == 1, "Blocked LAUNCH should still be pending in ctrl_in_q."
+
+
+def test_noc_accel_wrapper_store_before_complete_under_stall(cmdline_opts):
+  """CMD_COMPLETE must not overtake a store buffered inside XbarRTL under NoC stall."""
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+  AccelMemWrType = mk_accel_mem_wr_req(DataAddrType, DataType)
+
+  controller2addr_map = {0: [0, 31], 1: [32, 63], 2: [64, 95], 3: [96, 127]}
+  idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
+
+  dut = NoCAccelWrapperRTL(PktType, 2, 2, controller2addr_map, idTo2d_map)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+
+  dut.node_id                    @= 3
+  dut.recv_from_inter_cgra_noc.val @= 0
+  dut.send_cfg_write.rdy         @= 1
+  dut.send_launch.rdy            @= 1
+  dut.send_mem_rd_resp.rdy       @= 1
+  dut.recv_mem_rd_req.val        @= 0
+
+  # Stall NoC output while injecting a store followed by done.
+  dut.send_to_inter_cgra_noc.rdy @= 0
+  dut.recv_mem_wr_req.val        @= 1
+  dut.recv_mem_wr_req.msg        @= AccelMemWrType(40, DataType(123, 1))
+  dut.recv_done.val              @= 0
+  dut.sim_eval_combinational()
+  assert dut.recv_mem_wr_req.rdy == 1
+  dut.sim_tick()
+
+  dut.recv_mem_wr_req.val @= 0
+  dut.recv_done.val       @= 1
+  dut.recv_done.msg       @= b1(1)
+  dut.sim_eval_combinational()
+  assert dut.recv_done.rdy == 1
+  dut.sim_tick()
+
+  dut.recv_done.val @= 0
+  # Keep NoC stalled for 3 cycles so store enters XbarRTL's internal FIFO.
+  for _ in range(3):
+    dut.sim_tick()
+
+  # Release NoC backpressure and collect emitted packet commands.
+  dut.send_to_inter_cgra_noc.rdy @= 1
+  emitted_cmds = []
+  for _ in range(15):
+    dut.sim_eval_combinational()
+    if dut.send_to_inter_cgra_noc.val:
+      emitted_cmds.append(int(dut.send_to_inter_cgra_noc.msg.payload.cmd))
+    dut.sim_tick()
+    if len(emitted_cmds) == 2:
+      break
+
+  assert emitted_cmds == [CMD_STORE_REQUEST, CMD_COMPLETE], \
+      f"Expected [STORE, COMPLETE], got {emitted_cmds}"
