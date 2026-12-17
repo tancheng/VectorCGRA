@@ -143,10 +143,20 @@ class NoCAccelWrapperRTL(Component):
     s.zero_data //= DataType()
     s.zero_ctrl //= CtrlType()
 
+    # Tracks stores accepted at recv_mem_wr_req until they exit
+    # send_to_inter_cgra_noc (across both wr_req_q and XbarRTL's internal
+    # input FIFO), ensuring CMD_COMPLETE never overtakes a buffered store.
+    PendingStoreCntType = mk_bits(4)
+    s.pending_stores = Wire(PendingStoreCntType)
+
     #---------------------------------------------------------------------
     # Buffering & Arbitration
     # Separate control and load-response ingress queues prevent a blocked
     # CFG_WRITE / LAUNCH from stalling in-flight CMD_LOAD_RESPONSE packets.
+    # Note: pymtl3-net exposes a single val/rdy ejection port per node
+    # without per-VC ready wires, so host software must pace launches
+    # using CMD_COMPLETE credits (<= ctrl_in_q depth outstanding) just like
+    # ControllerRTL.
     #---------------------------------------------------------------------
     s.ctrl_in_q = NormalQueueRTL(InterCgraPktType, num_entries = 2)
     s.resp_in_q = NormalQueueRTL(AccelMemRdRespType, num_entries = 2)
@@ -283,10 +293,10 @@ class NoCAccelWrapperRTL(Component):
                   ReduceIdType(0))))
 
       # Port 2: Completion Notification to CPU node (VC 0).
-      # Hold CMD_COMPLETE while wr_req_q still holds a buffered store so
-      # completion cannot overtake pending local stores at the wrapper xbar.
-      s.xbar.recv[kCompleteIdx].val @= s.done_q.send.val & (~s.wr_req_q.send.val)
-      s.done_q.send.rdy             @= s.xbar.recv[kCompleteIdx].rdy & (~s.wr_req_q.send.val)
+      # Hold CMD_COMPLETE until every store accepted at recv_mem_wr_req has
+      # exited send_to_inter_cgra_noc (including XbarRTL's internal FIFO).
+      s.xbar.recv[kCompleteIdx].val @= s.done_q.send.val & (s.pending_stores == PendingStoreCntType(0))
+      s.done_q.send.rdy             @= s.xbar.recv[kCompleteIdx].rdy & (s.pending_stores == PendingStoreCntType(0))
       s.xbar.recv[kCompleteIdx].msg @= XbarPktType(
           0,
           InterCgraPktType(
@@ -313,6 +323,19 @@ class NoCAccelWrapperRTL(Component):
       s.send_to_inter_cgra_noc.val @= s.xbar.send[0].val
       s.xbar.send[0].rdy           @= s.send_to_inter_cgra_noc.rdy
       s.send_to_inter_cgra_noc.msg @= s.xbar.send[0].msg.inter_cgra_pkt
+
+    @update_ff
+    def track_pending_stores():
+      if s.reset:
+        s.pending_stores <<= PendingStoreCntType(0)
+      else:
+        wr_enq = s.recv_mem_wr_req.val & s.recv_mem_wr_req.rdy
+        wr_deq = (s.send_to_inter_cgra_noc.val & s.send_to_inter_cgra_noc.rdy &
+                  (s.send_to_inter_cgra_noc.msg.payload.cmd == CmdType(CMD_STORE_REQUEST)))
+        if wr_enq & (~wr_deq):
+          s.pending_stores <<= s.pending_stores + PendingStoreCntType(1)
+        elif (~wr_enq) & wr_deq:
+          s.pending_stores <<= s.pending_stores - PendingStoreCntType(1)
 
   def line_trace(s):
     return (f"noc_in:{s.recv_from_inter_cgra_noc} | "
