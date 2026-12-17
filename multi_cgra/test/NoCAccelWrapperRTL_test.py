@@ -341,7 +341,7 @@ def test_noc_accel_wrapper_invalid_addr_map():
 
 
 def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
-  """A blocked LAUNCH must not stall a subsequent CMD_LOAD_RESPONSE."""
+  """Filling ctrl_in_q (CFG_WRITE + LAUNCH) must not stall a following CMD_LOAD_RESPONSE."""
   DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
       mk_common_types()
   AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
@@ -356,24 +356,28 @@ def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
   dut.apply(DefaultPassGroup())
   dut.sim_reset()
 
+  cfg_pkt    = PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+                       PayloadType(CMD_ACCEL_CFG_WRITE, DataType(16, 1), 0, CtrlType(), 0, 0))
   launch_pkt = PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
                        PayloadType(CMD_ACCEL_LAUNCH, DataType(), 0, CtrlType(), 0, 0))
   resp_pkt   = PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 2,
                        PayloadType(CMD_LOAD_RESPONSE, DataType(99, 1), 70, CtrlType(), 0, 0))
 
-  # Tie off outbound ports and keep send_launch.rdy = 0 (simulating busy accel).
-  dut.node_id              @= 3
-  dut.send_cfg_write.rdy   @= 0
-  dut.send_launch.rdy      @= 0
-  dut.send_mem_rd_resp.rdy @= 1
+  # Tie off outbound ports and keep both control consumers backpressured
+  # (simulating a busy accelerator waiting on a remote load response).
+  dut.node_id                    @= 3
+  dut.send_cfg_write.rdy         @= 0
+  dut.send_launch.rdy            @= 0
+  dut.send_mem_rd_resp.rdy       @= 1
   dut.send_to_inter_cgra_noc.rdy @= 1
-  dut.recv_mem_rd_req.val  @= 0
-  dut.recv_mem_wr_req.val  @= 0
-  dut.recv_mem_wr_req.msg  @= AccelMemWrType(DataAddrType(0), DataType())
-  dut.recv_done.val        @= 0
+  dut.recv_mem_rd_req.val        @= 0
+  dut.recv_mem_wr_req.val        @= 0
+  dut.recv_mem_wr_req.msg        @= AccelMemWrType(DataAddrType(0), DataType())
+  dut.recv_done.val              @= 0
 
-  # Inject LAUNCH first (will sit blocked in ctrl_in_q), then LOAD_RESPONSE.
-  for pkt in [launch_pkt, resp_pkt]:
+  # Fill ctrl_in_q to capacity (depth 2: CFG_WRITE + LAUNCH), then inject
+  # LOAD_RESPONSE. Even with ctrl_in_q full, LOAD_RESPONSE enters resp_in_q.
+  for pkt in [cfg_pkt, launch_pkt, resp_pkt]:
     dut.recv_from_inter_cgra_noc.val @= 1
     dut.recv_from_inter_cgra_noc.msg @= pkt
     dut.sim_eval_combinational()
@@ -381,7 +385,7 @@ def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
     dut.sim_tick()
 
   dut.recv_from_inter_cgra_noc.val @= 0
-  # LOAD_RESPONSE must emerge even though LAUNCH is still blocked!
+  # LOAD_RESPONSE must emerge even though ctrl_in_q is full and blocked!
   got_resp = None
   for _ in range(5):
     dut.sim_eval_combinational()
@@ -392,7 +396,7 @@ def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
     dut.sim_tick()
 
   assert got_resp == (70, 99), f"Expected (70, 99), got {got_resp}"
-  assert dut.send_launch.val == 1, "Blocked LAUNCH should still be pending in ctrl_in_q."
+  assert dut.send_cfg_write.val == 1, "Blocked CFG_WRITE should still be at head of ctrl_in_q."
 
 
 def test_noc_accel_wrapper_store_before_complete_under_stall(cmdline_opts):
