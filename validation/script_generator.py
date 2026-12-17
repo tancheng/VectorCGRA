@@ -336,8 +336,8 @@ class InstructionSignals:
                 # find all the const
                 for index, src_operand in enumerate(src_operands):
                     if _type(src_operand) == 'IMM':
-                        # include the real timestep for future sorting
-                        const_operands.append((src_operand, operation["time_step"]))
+                        # include real timestep and ctrl_addr for ctrl_addr-indexed const memory
+                        const_operands.append((src_operand, operation["time_step"], self.ctrl_addr))
                         # delete it from the src_operands since it is implicit in vectorCGRA
                         del src_operands[index]
 
@@ -850,7 +850,8 @@ class TileSignals:
         for idx, const_operand in enumerate(consts):
             const_pkt = self.IntraCgraPktType(0, self.id_, 
                                               payload = self.CgraPayloadType(self.CMD_CONST_,
-                                                                             data = self.DataType(self.const_value_of(const_operand[0]), 1)))
+                                                                             data = self.DataType(self.const_value_of(const_operand[0]), 1),
+                                                                             ctrl_addr = self.CtrlAddrType(const_operand[2])))
             all_signals.append(const_pkt)
             
         # make the pre-configuration
