@@ -89,78 +89,33 @@ class GepRTL(Fu):
         if s.recv_opt.msg.fu_in[2] != 0:
           s.in2 @= zext(s.recv_opt.msg.fu_in[2] - 1, FuInType)
 
-      if s.recv_opt.val:
+      op = s.recv_opt.msg.operation
+      two_dim = (op == OPT_GEP_2D) | (op == OPT_GEP_2D_CONST)
+      const_base = (op == OPT_GEP_CONST) | (op == OPT_GEP_2D_CONST)
+      if s.recv_opt.val & ((op == OPT_GEP) | const_base | two_dim):
+        in0 = s.recv_in[s.in0_idx].msg
+        in1 = s.recv_in[s.in1_idx].msg
+        in2 = s.recv_in[s.in2_idx].msg
+        base = s.recv_const.msg.payload if const_base else in0.payload
+        row = in0.payload if const_base else in1.payload
+        col = in1.payload if const_base else in2.payload
+        offset = col if two_dim else row
+        address = base + offset
+        s.send_out[0].msg.payload @= address + row * s.stride.payload if two_dim else address
 
-        # ===== OPT_GEP: 1D GEP with two input operands =====
-        # result = base(in0) + index(in1)
-        if s.recv_opt.msg.operation == OPT_GEP:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload + \
-                                       s.recv_in[s.in1_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        # ===== OPT_GEP_CONST: 1D GEP with const base =====
-        # result = base(const) + index(in0)
-        elif s.recv_opt.msg.operation == OPT_GEP_CONST:
-          s.send_out[0].msg.payload @= s.recv_const.msg.payload + \
-                                       s.recv_in[s.in0_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        # ===== OPT_GEP_2D: 2D GEP with three input operands =====
-        # result = base(in0) + index0(in1) * stride + index1(in2)
-        elif s.recv_opt.msg.operation == OPT_GEP_2D:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload + \
-                                       s.recv_in[s.in1_idx].msg.payload * s.stride.payload + \
-                                       s.recv_in[s.in2_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.recv_in[s.in2_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & \
-                            s.recv_in[s.in1_idx].val & \
-                            s.recv_in[s.in2_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in2_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        # ===== OPT_GEP_2D_CONST: 2D GEP with const base =====
-        # result = base(const) + index0(in0) * stride + index1(in1)
-        elif s.recv_opt.msg.operation == OPT_GEP_2D_CONST:
-          s.send_out[0].msg.payload @= s.recv_const.msg.payload + \
-                                       s.recv_in[s.in0_idx].msg.payload * s.stride.payload + \
-                                       s.recv_in[s.in1_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & \
-                            s.recv_in[s.in1_idx].val & \
-                            s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        else:
-          for j in range(num_outports):
-            s.send_out[j].val @= b1(0)
-          s.recv_opt.rdy @= 0
-          s.recv_in[s.in0_idx].rdy @= 0
-          s.recv_in[s.in1_idx].rdy @= 0
+        use_in1 = op != OPT_GEP_CONST
+        use_in2 = op == OPT_GEP_2D
+        s.send_out[0].msg.predicate @= in0.predicate & (~use_in1 | in1.predicate) & (~use_in2 | in2.predicate) & s.reached_vector_factor
+        s.recv_all_val @= s.recv_in[s.in0_idx].val & (~use_in1 | s.recv_in[s.in1_idx].val) & (~use_in2 | s.recv_in[s.in2_idx].val) & (~const_base | s.recv_const.val)
+        fire = s.recv_all_val & s.send_out[0].rdy
+        s.send_out[0].val @= s.recv_all_val
+        s.recv_opt.rdy @= fire
+        s.recv_in[s.in0_idx].rdy @= fire
+        if use_in1:
+          s.recv_in[s.in1_idx].rdy @= fire
+        if use_in2:
+          s.recv_in[s.in2_idx].rdy @= fire
+        s.recv_const.rdy @= const_base & fire
 
     @update_ff
     def update_stride():

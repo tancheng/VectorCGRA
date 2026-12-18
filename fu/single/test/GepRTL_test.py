@@ -11,6 +11,7 @@ Author : Shangkun Li
 import pytest
 from itertools import product
 from pymtl3 import *
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts, run_sim as run_test_sim
 from ..GepRTL import GepRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
@@ -255,7 +256,7 @@ def test_gep_2d_const():
   run_sim(th)
 
 
-def test_gep_2d_stride_per_ctrl_addr():
+def test_gep_2d_stride_per_ctrl_addr(cmdline_opts):
   """Two GEP_2D ops in different ctrl slots of one tile, e.g. A[i][k] and
   B[k][j] in gemm with rows of 8 and 4 elements. Each ctrl_addr keeps its
   own stride, and the ops alternate between the two slots.
@@ -295,7 +296,54 @@ def test_gep_2d_stride_per_ctrl_addr():
                    src_in0, src_in1, src_in2, src_const, src_opt,
                    src_from_ctrl, sink_out,
                    ctrl_addrs, opt_initial_delay = len(src_from_ctrl))
-  run_sim(th)
+  run_test_sim(th, cmdline_opts, duts = ['dut'])
+
+
+def test_gep_operands(cmdline_opts):
+  Data, Ctrl, Port, Payload, Packet = make_types()
+  dut = config_model_with_cmdline_opts(GepRTL(Packet, 4, 1), cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.ctrl_addr_inport @= 5
+  dut.recv_from_ctrl_mem.msg @= Payload(CMD_CONFIG_GEP_STRIDE, Data(3, 1), 0, Ctrl(0), 5, 0)
+  dut.recv_from_ctrl_mem.val @= 1
+  dut.sim_tick()
+  dut.recv_from_ctrl_mem.val @= 0
+
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_in[1].val @= 1
+  dut.recv_in[0].msg @= Data(0xfffffffe, 1)
+  dut.recv_in[1].msg @= Data(5, 1)
+  dut.recv_in[2].msg @= Data(9, 0)
+  dut.recv_const.msg @= Data(20, 0)
+
+  # Every operation consumes in0. The other operand ports depend on the address mode.
+  cases = (
+    (OPT_GEP_2D, Data(22, 0), (dut.recv_in[1], dut.recv_in[2])),
+    (OPT_GEP, Data(3, 1), (dut.recv_in[1],)),
+    (OPT_GEP_2D_CONST, Data(19, 1), (dut.recv_in[1], dut.recv_const)),
+    (OPT_GEP_CONST, Data(18, 1), (dut.recv_const,)),
+  )
+  ports = (dut.recv_in[1], dut.recv_in[2], dut.recv_const)
+  for opcode, result, operands in cases:
+    dut.recv_opt.msg @= Ctrl(opcode, [Port(1), Port(2), Port(3), Port(0)])
+    for valid, ready in ((0, 1), (1, 0), (1, 1)):
+      for port in ports:
+        port.val @= 1 if port in operands else 1 - valid
+      operands[-1].val @= valid
+      dut.send_out[0].rdy @= ready
+      dut.sim_eval_combinational()
+      fire = valid & ready
+      signals = (dut.send_out[0].val, dut.recv_opt.rdy, dut.recv_in[0].rdy)
+      if tuple(map(int, signals)) != (valid, fire, fire):
+        pytest.fail(f"Unexpected handshake for opcode {opcode}: {signals}")
+      for port in ports:
+        if int(port.rdy) != (fire if port in operands else 0):
+          pytest.fail(f"Unexpected ready on {port} for opcode {opcode}")
+      if valid and dut.send_out[0].msg != result:
+        pytest.fail(f"Expected {result}, got {dut.send_out[0].msg}")
+      dut.sim_tick()
 
 
 #-------------------------------------------------------------------------
