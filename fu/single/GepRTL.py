@@ -92,19 +92,20 @@ class GepRTL(Fu):
       op = s.recv_opt.msg.operation
       two_dim = (op == OPT_GEP_2D) | (op == OPT_GEP_2D_CONST)
       const_base = (op == OPT_GEP_CONST) | (op == OPT_GEP_2D_CONST)
+      in0 = s.recv_in[s.in0_idx].msg
+      in1 = s.recv_in[s.in1_idx].msg
+      in2 = s.recv_in[s.in2_idx].msg
+      base = s.recv_const.msg.payload if const_base else in0.payload
+      row = in0.payload if const_base else in1.payload
+      col = in1.payload if const_base else in2.payload
+      offset = col if two_dim else row
+      address = base + offset
+      use_in1 = op != OPT_GEP_CONST
+      use_in2 = op == OPT_GEP_2D
+      fire = b1(0)
       if s.recv_opt.val & ((op == OPT_GEP) | const_base | two_dim):
-        in0 = s.recv_in[s.in0_idx].msg
-        in1 = s.recv_in[s.in1_idx].msg
-        in2 = s.recv_in[s.in2_idx].msg
-        base = s.recv_const.msg.payload if const_base else in0.payload
-        row = in0.payload if const_base else in1.payload
-        col = in1.payload if const_base else in2.payload
-        offset = col if two_dim else row
-        address = base + offset
         s.send_out[0].msg.payload @= address + row * s.stride.payload if two_dim else address
 
-        use_in1 = op != OPT_GEP_CONST
-        use_in2 = op == OPT_GEP_2D
         s.send_out[0].msg.predicate @= in0.predicate & (~use_in1 | in1.predicate) & (~use_in2 | in2.predicate) & s.reached_vector_factor
         s.recv_all_val @= s.recv_in[s.in0_idx].val & (~use_in1 | s.recv_in[s.in1_idx].val) & (~use_in2 | s.recv_in[s.in2_idx].val) & (~const_base | s.recv_const.val)
         fire = s.recv_all_val & s.send_out[0].rdy

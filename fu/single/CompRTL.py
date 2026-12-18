@@ -70,23 +70,23 @@ class CompRTL(Fu):
 
       op = s.recv_opt.msg.operation
       use_const = (op == OPT_EQ_CONST) | (op == OPT_NE_CONST) | (op == OPT_LT_CONST) | (op == OPT_GTE_CONST) | (op == OPT_GT_CONST)
+      lhs = s.recv_in[s.in0_idx].msg
+      rhs = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
+      equal = lhs.payload == rhs.payload
+      less = (lhs.payload ^ sign_flip) < (rhs.payload ^ sign_flip)
+      if (op == OPT_LT) | (op == OPT_LT_CONST):
+        result = less
+      elif op == OPT_GTE_CONST:
+        result = ~less
+      elif op == OPT_GT_CONST:
+        result = ~(less | equal)
+      else:
+        result = equal ^ ((op == OPT_NE) | (op == OPT_NE_CONST))
+      rhs_valid = s.recv_const.val if use_const else s.recv_in[s.in1_idx].val
+      fire = b1(0)
       if s.recv_opt.val & (use_const | (op == OPT_EQ) | (op == OPT_NE) | (op == OPT_LT)):
-        lhs = s.recv_in[s.in0_idx].msg
-        rhs = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
-        equal = lhs.payload == rhs.payload
-        less = (lhs.payload ^ sign_flip) < (rhs.payload ^ sign_flip)
-        if (op == OPT_LT) | (op == OPT_LT_CONST):
-          result = less
-        elif op == OPT_GTE_CONST:
-          result = ~less
-        elif op == OPT_GT_CONST:
-          result = ~(less | equal)
-        else:
-          result = equal ^ ((op == OPT_NE) | (op == OPT_NE_CONST))
-
         s.send_out[0].msg.payload @= zext(result, PayloadBitsType)
         s.send_out[0].msg.predicate @= lhs.predicate & rhs.predicate & s.reached_vector_factor
-        rhs_valid = s.recv_const.val if use_const else s.recv_in[s.in1_idx].val
         s.recv_all_val @= s.recv_in[s.in0_idx].val & rhs_valid
         s.send_out[0].val @= s.recv_all_val
         fire = s.recv_all_val & s.send_out[0].rdy

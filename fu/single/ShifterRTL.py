@@ -36,6 +36,8 @@ class ShifterRTL(Fu):
     PayloadType = s.DataType.get_field_type("payload")
     width = PayloadType.nbits
 
+    last_bit = width - 1
+
     @update
     def comb_logic():
 
@@ -65,18 +67,18 @@ class ShifterRTL(Fu):
       op = s.recv_opt.msg.operation
       use_const = op == OPT_LLS_CONST
       shift_right = op == OPT_LRS
+      amount = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
+      value = s.recv_in[s.in0_idx].msg.payload
+      # Reversing bit order on both sides turns a left shift into a logical right shift.
+      reversed_value = PayloadType(0)
+      for i in range(width):
+        reversed_value[i] = value[last_bit - i]
+      operand = reversed_value if shift_right else value
+      shifted = operand << amount.payload
+      reversed_result = PayloadType(0)
+      for i in range(width):
+        reversed_result[i] = shifted[last_bit - i]
       if s.recv_opt.val & ((op == OPT_LLS) | use_const | shift_right):
-        amount = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
-        value = s.recv_in[s.in0_idx].msg.payload
-        # Reversing bit order on both sides turns a left shift into a logical right shift.
-        reversed_value = PayloadType(0)
-        for i in range(width):
-          reversed_value[i] = value[width - 1 - i]
-        operand = reversed_value if shift_right else value
-        shifted = operand << amount.payload
-        reversed_result = PayloadType(0)
-        for i in range(width):
-          reversed_result[i] = shifted[width - 1 - i]
         s.send_out[0].msg.payload @= reversed_result if shift_right else shifted
         s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & amount.predicate & s.reached_vector_factor
         s.recv_all_val @= s.recv_in[s.in0_idx].val & (s.recv_const.val if use_const else s.recv_in[s.in1_idx].val)

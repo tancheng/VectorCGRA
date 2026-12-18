@@ -68,21 +68,22 @@ class AdderRTL(Fu):
       use_const = (op == OPT_ADD_CONST) | (op == OPT_SUB_CONST)
       subtract = (op == OPT_SUB) | (op == OPT_SUB_CONST)
       unary = (op == OPT_INC) | (op == OPT_PAS)
-      if s.recv_opt.val & ((op == OPT_ADD) | use_const | subtract | unary):
-        lhs = s.recv_in[s.in0_idx].msg
-        rhs = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
+      lhs = s.recv_in[s.in0_idx].msg
+      rhs = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
 
-        # Subtraction adds the complement with carry-in. Increment adds only the carry.
-        addend = ~rhs.payload if subtract else rhs.payload
-        if op == OPT_INC:
-          addend = PayloadType(0)
+      # Subtraction adds the complement with carry-in. Increment adds only the carry.
+      addend = ~rhs.payload if subtract else rhs.payload
+      if op == OPT_INC:
+        addend = PayloadType(0)
+      rhs_valid = s.recv_const.val if use_const else s.recv_in[s.in1_idx].val
+      fire = b1(0)
+      if s.recv_opt.val & ((op == OPT_ADD) | use_const | subtract | unary):
         if op == OPT_PAS:
           s.send_out[0].msg.payload @= lhs.payload
         else:
           s.send_out[0].msg.payload @= lhs.payload + addend + zext(subtract | (op == OPT_INC), PayloadType)
 
         s.send_out[0].msg.predicate @= lhs.predicate & (unary | rhs.predicate) & s.reached_vector_factor
-        rhs_valid = s.recv_const.val if use_const else s.recv_in[s.in1_idx].val
         s.recv_all_val @= s.recv_in[s.in0_idx].val & (unary | rhs_valid)
         s.send_out[0].val @= s.recv_all_val
         fire = s.recv_all_val & s.send_out[0].rdy
