@@ -95,7 +95,7 @@ jobs:
         # Multi-cgra with mesh topology.
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_verilog_homo_2x2_4x4 -xvs --test-verilog --dump-vtb --dump-vcd
         # Const Queue
-        pytest ../mem/const/test/ConstQueueDynamicRTL_test.py -xvs
+        pytest ../mem/const/test/ConstQueueDynamicRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Data Mem
         pytest ../mem/data/test/DataMemControllerRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
 
