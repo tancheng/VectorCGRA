@@ -19,6 +19,7 @@ def run_tests():
     commands = [
         ["pytest", "..", "-v", "--tb=short"],
         ["pytest", "../mem/ctrl/test/CtrlMemDynamicRTL_test.py", "-xvs"],
+        ["pytest", "../fu/flexible/test/FuOutMuxRTL_test.py", "../fu/flexible/test/FlexibleFuRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../tile/test/TileRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../controller/test/ControllerRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../cgra/test/CgraTemplateRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
