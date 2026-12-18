@@ -14,7 +14,7 @@ from pymtl3 import *
 
 # Total number of commands that are supported/recognized by controller.
 # Needs to be updated once more commands are added/supported.
-NUM_CMDS = 59
+NUM_CMDS = 61
 
 CMD_LAUNCH                           = 0
 CMD_PAUSE                            = 1
@@ -91,6 +91,11 @@ CMD_IM2COL_KW                        = 56  # config: kernel width kW           (
 CMD_IM2COL_LOG2_STRIDE               = 57  # config: log2(stride)              (data)
 CMD_IM2COL_DST_SRAM_BASE             = 58  # config: output base in CGRA SRAM  (data_addr)
 
+# A partial of a global reduce whose total goes to the CPU. No tile waits for it,
+# so the reduce unit does not respond to the sender.
+CMD_GLOBAL_REDUCE_ADD_TO_CPU         = 59
+CMD_GLOBAL_REDUCE_MUL_TO_CPU         = 60
+
 CMD_SYMBOL_DICT = {
   CMD_LAUNCH:                           "(LAUNCH_KERNEL)",
   CMD_PAUSE:                            "(PAUSE_EXECUTION)",
@@ -151,5 +156,7 @@ CMD_SYMBOL_DICT = {
   CMD_IM2COL_KW:                        "(IM2COL_KW)",
   CMD_IM2COL_LOG2_STRIDE:               "(IM2COL_LOG2_STRIDE)",
   CMD_IM2COL_DST_SRAM_BASE:             "(IM2COL_DST_SRAM_BASE)",
+  CMD_GLOBAL_REDUCE_ADD_TO_CPU:         "(GLOBAL_REDUCE_ADD_TO_CPU)",
+  CMD_GLOBAL_REDUCE_MUL_TO_CPU:         "(GLOBAL_REDUCE_MUL_TO_CPU)",
 }
 

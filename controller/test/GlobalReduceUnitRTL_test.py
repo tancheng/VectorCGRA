@@ -24,20 +24,27 @@ from ...lib.opt_type import *
 class TestHarness(Component):
 
   def construct(s, InterCgraPktType,
-                input_count, input_data, expected_output):
+                input_count, input_data, expected_output,
+                num_tiles = 4, send_delay = (0, 0)):
 
     ControllerXbarPktType = mk_controller_noc_xbar_pkt(InterCgraPktType)
     s.src_count = TestSrcRTL(InterCgraPktType, input_count)
     s.src_data = TestSrcRTL(InterCgraPktType, input_data)
 
-    s.sink = TestSinkRTL(ControllerXbarPktType, expected_output)
+    s.sink = TestSinkRTL(ControllerXbarPktType, expected_output,
+                         initial_delay = send_delay[0],
+                         interval_delay = send_delay[1])
 
-    s.dut = GlobalReduceUnitRTL(InterCgraPktType)
+    s.dut = GlobalReduceUnitRTL(InterCgraPktType, num_tiles)
 
     # Connections
     s.dut.recv_count //= s.src_count.send
     s.dut.recv_data //= s.src_data.send
     s.dut.send //= s.sink.recv
+    # The reduce unit sits on CGRA 0, the one that the CPU is connected to.
+    s.dut.cgra_id //= 0
+    s.dut.cgra_x //= 0
+    s.dut.cgra_y //= 0
 
   def done(s):
     return s.src_count.done()  and \
@@ -290,3 +297,178 @@ def test_later_reduction_completes_first(cmdline_opts):
   th.elaborate()
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
+
+#-------------------------------------------------------------------------
+# Reductions whose total goes to the CPU
+#-------------------------------------------------------------------------
+
+def mk_to_cpu_total_pkt(InterCgraPktType, CgraPayloadType, DataType,
+                        cmd, reduce_id, value, num_tiles = 4):
+  ControllerXbarPktType = mk_controller_noc_xbar_pkt(InterCgraPktType)
+  # Addressed from and to the CPU-facing endpoint of CGRA 0.
+  return ControllerXbarPktType(inter_cgra_pkt = InterCgraPktType(
+    # src dst src_x src_y dst_x dst_y src_tile_id dst_tile_id
+      0,  0,  0,    0,    0,    0,    num_tiles,  num_tiles,
+      payload = CgraPayloadType(cmd,
+                                data = DataType(value, 1, 0, 0),
+                                reduce_id = reduce_id)))
+
+def run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output,
+                    send_delay = (0, 0), max_cycles = 100):
+  DataType, CgraPayloadType, InterCgraPktType = mk_reduce_pkt_types()
+  th = TestHarness(InterCgraPktType, input_count, input_data, expected_output,
+                   send_delay = send_delay)
+  th.elaborate()
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th, max_cycles)
+
+def to_cpu_pkt_helpers():
+  DataType, CgraPayloadType, InterCgraPktType = mk_reduce_pkt_types()
+  count = lambda *a: mk_count_pkt(InterCgraPktType, CgraPayloadType, DataType, *a)
+  partial = lambda *a: mk_partial_pkt(InterCgraPktType, CgraPayloadType, DataType, *a)
+  total = lambda *a: mk_to_cpu_total_pkt(InterCgraPktType, CgraPayloadType, DataType, *a)
+  return count, partial, total
+
+def test_to_cpu_add_sends_one_total_for_2_partials(cmdline_opts):
+  count, partial, total = to_cpu_pkt_helpers()
+  input_count = [count(0, 2)]
+  input_data = [
+    #       operation,                    reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         0,        1,        36),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         1,        1,        100),
+  ]
+  expected_output = [
+    #     response,                       reduce_id, value
+    total(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         136),
+  ]
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output)
+
+def test_to_cpu_add_sends_one_total_for_4_partials(cmdline_opts):
+  count, partial, total = to_cpu_pkt_helpers()
+  input_count = [count(1, 4)]
+  input_data = [
+    #       operation,                    reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 1,         0,        1,        1),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 1,         1,        1,        20),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 1,         2,        1,        300),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 1,         3,        1,        4000),
+  ]
+  expected_output = [
+    #     response,                       reduce_id, value
+    total(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 1,         4321),
+  ]
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output)
+
+def test_to_cpu_mul_sends_one_total(cmdline_opts):
+  count, partial, total = to_cpu_pkt_helpers()
+  input_count = [count(3, 3)]
+  input_data = [
+    #       operation,                    reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 3,         0,        1,        3),
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 3,         1,        1,        5),
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 3,         2,        1,        7),
+  ]
+  expected_output = [
+    #     response,                       reduce_id, value
+    total(CMD_GLOBAL_REDUCE_MUL_RESPONSE, 3,         105),
+  ]
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output)
+
+def test_to_cpu_mul_same_id_used_twice_restarts_from_1(cmdline_opts):
+  count, partial, total = to_cpu_pkt_helpers()
+  input_count = [count(0, 2)]
+  input_data = [
+    #       operation,                    reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 0,         0,        1,        2),
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 0,         1,        1,        3),
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 0,         0,        1,        5),
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 0,         1,        1,        7),
+  ]
+  expected_output = [
+    #     response,                       reduce_id, value
+    total(CMD_GLOBAL_REDUCE_MUL_RESPONSE, 0,         6),
+    total(CMD_GLOBAL_REDUCE_MUL_RESPONSE, 0,         35),
+  ]
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output)
+
+# The send port is stalled for a long time while the next round's partials
+# are already arriving: they wait, and none is lost or added to the old total.
+def test_to_cpu_next_round_partial_arrives_while_send_port_is_stalled(cmdline_opts):
+  count, partial, total = to_cpu_pkt_helpers()
+  input_count = [count(0, 2)]
+  input_data = [
+    #       operation,                    reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         0,        1,        2),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         1,        1,        4),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         0,        1,        10),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         1,        1,        20),
+  ]
+  expected_output = [
+    #     response,                       reduce_id, value
+    total(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         6),
+    total(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         30),
+  ]
+  # Each total is accepted only 12 cycles after it is offered.
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output,
+                  send_delay = (12, 12))
+
+def test_to_cpu_two_entries_complete_together(cmdline_opts):
+  count, partial, total = to_cpu_pkt_helpers()
+  input_count = [count(0, 2), count(1, 2)]
+  input_data = [
+    #       operation,                    reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         0,        1,        36),
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 1,         0,        2,        2),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         1,        1,        100),
+    partial(CMD_GLOBAL_REDUCE_MUL_TO_CPU, 1,         1,        2,        8),
+  ]
+  expected_output = [
+    #     response,                       reduce_id, value
+    total(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         136),
+    total(CMD_GLOBAL_REDUCE_MUL_RESPONSE, 1,         16),
+  ]
+  # Both totals are ready while the send port is stalled.
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output,
+                  send_delay = (15, 3))
+
+# Entry 0 sends totals to the CPU and entry 2 responds to the senders, at the
+# same time.
+def test_to_cpu_entry_and_waiting_entry_are_active_together(cmdline_opts):
+  DataType, CgraPayloadType, InterCgraPktType = mk_reduce_pkt_types()
+  count, partial, total = to_cpu_pkt_helpers()
+  response = lambda *a: mk_response_pkt(InterCgraPktType, CgraPayloadType, DataType, *a)
+  input_count = [count(0, 2), count(2, 2)]
+  input_data = [
+    #       operation,                    reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         0,        1,        36),
+    partial(CMD_GLOBAL_REDUCE_ADD,        2,         0,        2,        5),
+    partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         1,        1,        100),
+    partial(CMD_GLOBAL_REDUCE_ADD,        2,         1,        2,        6),
+  ]
+  expected_output = [
+    #     response,                       reduce_id, value
+    total(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         136),
+    #        operation,                      reduce_id, src CGRA, src tile, value
+    response(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 2,         0,        2,        11),
+    response(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 2,         1,        2,        11),
+  ]
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output)
+
+# More partials than the entry queue holds: they must not be queued, or the
+# entry stops accepting after queue_depth (16) of them.
+def test_to_cpu_partials_are_not_queued_over_many_rounds(cmdline_opts):
+  count, partial, total = to_cpu_pkt_helpers()
+  rounds = 12
+  input_count = [count(0, 2)]
+  input_data = []
+  expected_output = []
+  for r in range(rounds):
+    input_data += [
+      #       operation,                    reduce_id, src CGRA, src tile, value
+      partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         0,        1,        r),
+      partial(CMD_GLOBAL_REDUCE_ADD_TO_CPU, 0,         1,        1,        10 * r),
+    ]
+                               # response,                       reduce_id, value
+    expected_output.append(total(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         11 * r))
+  run_to_cpu_test(cmdline_opts, input_count, input_data, expected_output,
+                  max_cycles = 300)

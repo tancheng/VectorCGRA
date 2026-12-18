@@ -39,7 +39,9 @@ class TestHarness(Component):
                 num_rd_tiles,
                 num_cgra_columns,
                 num_cgra_rows,
-                num_tiles):
+                num_tiles,
+                expected_to_cpu_pkts = [],
+                expected_to_ctrl_ring_pkts = []):
 
     num_cgras = num_cgra_columns * num_cgra_rows
     PktType = mk_inter_cgra_pkt(num_cgra_columns,
@@ -64,6 +66,8 @@ class TestHarness(Component):
 
     s.src_from_noc = TestSrcRTL(PktType, from_noc_pkts)
     s.sink_to_noc = TestSinkRTL(PktType, expected_to_noc_pkts)
+    s.sink_to_cpu = TestSinkRTL(CpuPktType, expected_to_cpu_pkts)
+    s.sink_to_ctrl_ring = TestSinkRTL(CpuPktType, expected_to_ctrl_ring_pkts)
 
     s.dut = ControllerRTL(PktType,
                           1, # Number of controllers globally (x/y dimension).
@@ -87,8 +91,8 @@ class TestHarness(Component):
 
     s.dut.recv_from_cpu_pkt.val //= 0
     s.dut.recv_from_cpu_pkt.msg //= CpuPktType()
-    s.dut.send_to_ctrl_ring_pkt.rdy //= 0
-    s.dut.send_to_cpu_pkt.rdy //= 0
+    s.dut.send_to_ctrl_ring_pkt //= s.sink_to_ctrl_ring.recv
+    s.dut.send_to_cpu_pkt //= s.sink_to_cpu.recv
     s.dut.recv_from_ctrl_ring_pkt.val //= 0
     s.dut.recv_from_ctrl_ring_pkt.msg //= CpuPktType()
     # Im2col engine ports are unused in this test.
@@ -104,7 +108,9 @@ class TestHarness(Component):
            s.sink_to_mem_load_response.done() and \
            s.sink_to_mem_store_request.done() and \
            s.src_from_noc.done() and \
-           s.sink_to_noc.done()
+           s.sink_to_noc.done() and \
+           s.sink_to_cpu.done() and \
+           s.sink_to_ctrl_ring.done()
 
   def line_trace(s):
     return s.dut.line_trace()
@@ -316,3 +322,69 @@ def test_global_reduce_mul(cmdline_opts):
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
 
+
+# A total addressed to the CPU (dst_tile_id == num_tiles) leaves on
+# send_to_cpu_pkt; a response addressed to a tile still goes to the ring.
+to_cpu_response_from_noc_pkts = [
+                   # src  dst  src_x  src_y  dst_x  dst_y  src_tile   dst_tile   remote_src_port  opq  vc
+    InterCgraPktType(0,   0,   0,     0,     0,     0,     num_tiles, num_tiles, 0,               0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_RESPONSE, data = DataType(136, 1), reduce_id = 0)),
+    InterCgraPktType(0,   0,   0,     0,     0,     0,     num_tiles, 2,         0,               0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_RESPONSE, data = DataType(7, 1),   reduce_id = 1)),
+    InterCgraPktType(0,   0,   0,     0,     0,     0,     num_tiles, num_tiles, 0,               0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_MUL_RESPONSE, data = DataType(105, 1), reduce_id = 1)),
+]
+
+expected_to_cpu_pkts = [
+                   # src_tile   dst_tile   src  dst  src_x  src_y  dst_x  dst_y  opq  vc
+    IntraCgraPktType(num_tiles, num_tiles, 0,   0,   0,     0,     0,     0,     0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_RESPONSE, data = DataType(136, 1), reduce_id = 0)),
+    IntraCgraPktType(num_tiles, num_tiles, 0,   0,   0,     0,     0,     0,     0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_MUL_RESPONSE, data = DataType(105, 1), reduce_id = 1)),
+]
+
+expected_to_ctrl_ring_pkts = [
+                   # src_tile   dst_tile  src  dst  src_x  src_y  dst_x  dst_y  opq  vc
+    IntraCgraPktType(num_tiles, 2,        0,   0,   0,     0,     0,     0,     0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_RESPONSE, data = DataType(7, 1), reduce_id = 1)),
+]
+
+def test_reduce_total_to_cpu_and_response_to_tile(cmdline_opts):
+  th = TestHarness(CgraPayloadType,
+                   cgra_id,
+                   [], [], [], [], [], [],
+                   to_cpu_response_from_noc_pkts,
+                   [],
+                   controller2addr_map,
+                   idTo2d_map,
+                   num_rd_tiles,
+                   num_cgra_columns,
+                   num_cgra_rows,
+                   num_tiles,
+                   expected_to_cpu_pkts,
+                   expected_to_ctrl_ring_pkts)
+  th.elaborate()
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)
+
+# Partials sent to the CPU enter the reduce unit, and its total comes out.
+def test_to_cpu_partials_are_reduced_into_one_total(cmdline_opts):
+  from_noc = [
+                     # src  dst  src_x  src_y  dst_x  dst_y  src_tile  dst_tile   remote_src_port  opq  vc
+      InterCgraPktType(0,   0,   0,     0,     0,     0,     0,        0,         0,               0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_COUNT,      data = DataType(2, 1))),
+      InterCgraPktType(0,   0,   0,     0,     0,     0,     1,        num_tiles, 0,               0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_TO_CPU, data = DataType(36, 1))),
+      InterCgraPktType(1,   0,   1,     0,     0,     0,     1,        num_tiles, 0,               0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_TO_CPU, data = DataType(100, 1))),
+  ]
+  # The total goes through the NoC, back to this controller.
+  expected_to_noc = [
+                     # src  dst  src_x  src_y  dst_x  dst_y  src_tile   dst_tile   remote_src_port  opq  vc
+      InterCgraPktType(0,   0,   0,     0,     0,     0,     num_tiles, num_tiles, 0,               0,   0,  CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_RESPONSE, data = DataType(136, 1))),
+  ]
+  th = TestHarness(CgraPayloadType,
+                   cgra_id,
+                   [], [], [], [], [], [],
+                   from_noc,
+                   expected_to_noc,
+                   controller2addr_map,
+                   idTo2d_map,
+                   num_rd_tiles,
+                   num_cgra_columns,
+                   num_cgra_rows,
+                   num_tiles)
+  th.elaborate()
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)

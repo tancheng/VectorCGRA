@@ -6,6 +6,12 @@ A global reduce unit to record the count that data needs to be reduced,
 and received the corresponding data. The unit will send the reduced data
 back to the controller.
 
+A partial of CMD_GLOBAL_REDUCE_{ADD,MUL}_TO_CPU is counted and accumulated
+but not queued, and nobody is responded to. Once the last one of the entry
+has arrived, the total is sent once to the CPU, and the entry starts over
+at 0 (1 for mul) while keeping its count. The partials of one round of an
+entry must all be TO_CPU ones or all waiting ones.
+
 Multiple reductions can be in flight at once. Each one is identified by
 payload.reduce_id of its COUNT/ADD/MUL packets, which indexes an entry
 that holds its own counters, accumulators, and senders to respond to.
@@ -26,7 +32,7 @@ from ..lib.util.data_struct_attr import *
 
 class GlobalReduceUnitRTL(Component):
 
-  def construct(s, InterCgraPktType,
+  def construct(s, InterCgraPktType, num_tiles,
                 num_entries = GLOBAL_REDUCE_NUM_ENTRIES, queue_depth = 16):
 
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
@@ -34,6 +40,8 @@ class GlobalReduceUnitRTL(Component):
     ControllerXbarPktType = mk_controller_noc_xbar_pkt(InterCgraPktType)
     entry_idx_nbits = max(clog2(num_entries), 1)
     EntryIdxType = mk_bits(entry_idx_nbits)
+    ReduceIdType = CgraPayloadType.get_field_type(kAttrReduceId)
+    TileIdType = InterCgraPktType.get_field_type(kAttrDstTileId)
     assert CgraPayloadType.get_field_type(kAttrReduceId).nbits >= entry_idx_nbits, \
         "reduce_id is too narrow to index every entry"
 
@@ -41,6 +49,11 @@ class GlobalReduceUnitRTL(Component):
     s.recv_count = RecvIfcRTL(InterCgraPktType)
     s.recv_data = RecvIfcRTL(InterCgraPktType)
     s.send = SendIfcRTL(ControllerXbarPktType)
+    # Where the CPU-bound totals come from: this CGRA, which is the one that
+    # the CPU is connected to.
+    s.cgra_id = InPort(InterCgraPktType.get_field_type(kAttrSrc))
+    s.cgra_x = InPort(InterCgraPktType.get_field_type(kAttrSrcX))
+    s.cgra_y = InPort(InterCgraPktType.get_field_type(kAttrSrcY))
 
     # Components. Each entry keeps the received packets so that it can
     # respond to every sender once its reduction completes.
@@ -52,6 +65,10 @@ class GlobalReduceUnitRTL(Component):
     s.reduce_add_value = [Wire(DataType) for _ in range(num_entries)]
     s.reduce_mul_value = [Wire(DataType) for _ in range(num_entries)]
     s.entry_done = [Wire(1) for _ in range(num_entries)]
+    # The entry's partials are TO_CPU ones, and whether they multiply.
+    s.to_cpu = [Wire(1) for _ in range(num_entries)]
+    s.to_cpu_mul = [Wire(1) for _ in range(num_entries)]
+    s.recv_data_to_cpu = Wire(1)
 
     # Reduction ids must be smaller than num_entries; higher bits are ignored.
     s.recv_count_idx = Wire(EntryIdxType)
@@ -65,6 +82,11 @@ class GlobalReduceUnitRTL(Component):
     s.recv_data_idx //= s.recv_data.msg.payload.reduce_id[0:entry_idx_nbits]
 
     @update
+    def update_recv_data_to_cpu():
+      s.recv_data_to_cpu @= (s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD_TO_CPU) | \
+                            (s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL_TO_CPU)
+
+    @update
     def set_recv_rdy():
       s.recv_data.rdy @= 0
       for i in range(num_entries):
@@ -72,16 +94,19 @@ class GlobalReduceUnitRTL(Component):
         s.queue[i].recv.msg @= InterCgraPktType(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         if (s.recv_data_idx == i) & \
            (s.target_count[i].payload > s.receiving_count[i].payload):
-          s.recv_data.rdy @= s.queue[i].recv.rdy
-          s.queue[i].recv.msg @= s.recv_data.msg
-          s.queue[i].recv.val @= s.recv_data.val
+          if s.recv_data_to_cpu:
+            s.recv_data.rdy @= 1
+          else:
+            s.recv_data.rdy @= s.queue[i].recv.rdy
+            s.queue[i].recv.msg @= s.recv_data.msg
+            s.queue[i].recv.val @= s.recv_data.val
 
     @update
     def update_entry_done():
       for i in range(num_entries):
         s.entry_done[i] @= (s.target_count[i].payload > 0) & \
                            (s.receiving_count[i].payload == s.target_count[i].payload) & \
-                           s.queue[i].send.val
+                           (s.to_cpu[i] | s.queue[i].send.val)
 
     # Lowest-indexed completed entry gets the single send port.
     @update
@@ -106,12 +131,28 @@ class GlobalReduceUnitRTL(Component):
           if s.recv_data.val & s.recv_data.rdy & (s.recv_data_idx == i):
             s.receiving_count[i] <<= DataType(s.receiving_count[i].payload + 1, 0, 0, 0)
           if s.send.rdy & s.send.val & (s.send_idx == i):
-            s.sending_count[i] <<= DataType(s.sending_count[i].payload + 1, 0, 0, 0)
+            if s.to_cpu[i]:
+              s.receiving_count[i] <<= DataType(0, 0, 0, 0)
+            else:
+              s.sending_count[i] <<= DataType(s.sending_count[i].payload + 1, 0, 0, 0)
           elif (s.sending_count[i] == s.receiving_count[i]) & \
                (s.sending_count[i] == s.target_count[i]) & \
                (s.target_count[i].payload > 0):
             s.sending_count[i] <<= DataType(0, 0, 0, 0)
             s.receiving_count[i] <<= DataType(0, 0, 0, 0)
+
+    @update_ff
+    def update_to_cpu():
+      for i in range(num_entries):
+        if s.reset:
+          s.to_cpu[i] <<= 0
+          s.to_cpu_mul[i] <<= 0
+        elif s.send.rdy & s.send.val & (s.send_idx == i):
+          s.to_cpu[i] <<= 0
+        elif s.recv_data.val & s.recv_data.rdy & (s.recv_data_idx == i) & \
+             s.recv_data_to_cpu:
+          s.to_cpu[i] <<= 1
+          s.to_cpu_mul[i] <<= s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL_TO_CPU
 
     @update
     def update_send():
@@ -120,7 +161,25 @@ class GlobalReduceUnitRTL(Component):
       for i in range(num_entries):
         s.queue[i].send.rdy @= 0
       for i in range(num_entries):
-        if s.send_found & (s.send_idx == i):
+        if s.send_found & (s.send_idx == i) & s.to_cpu[i]:
+          if s.to_cpu_mul[i]:
+            s.send.msg.inter_cgra_pkt.payload.cmd @= CMD_GLOBAL_REDUCE_MUL_RESPONSE
+            s.send.msg.inter_cgra_pkt.payload.data @= s.reduce_mul_value[i]
+          else:
+            s.send.msg.inter_cgra_pkt.payload.cmd @= CMD_GLOBAL_REDUCE_ADD_RESPONSE
+            s.send.msg.inter_cgra_pkt.payload.data @= s.reduce_add_value[i]
+          s.send.msg.inter_cgra_pkt.payload.reduce_id @= ReduceIdType(i)
+          s.send.msg.inter_cgra_pkt.src @= s.cgra_id
+          s.send.msg.inter_cgra_pkt.dst @= s.cgra_id
+          s.send.msg.inter_cgra_pkt.src_x @= s.cgra_x
+          s.send.msg.inter_cgra_pkt.src_y @= s.cgra_y
+          s.send.msg.inter_cgra_pkt.dst_x @= s.cgra_x
+          s.send.msg.inter_cgra_pkt.dst_y @= s.cgra_y
+          # dst_tile_id == num_tiles makes ControllerRTL forward the total to the CPU.
+          s.send.msg.inter_cgra_pkt.src_tile_id @= TileIdType(num_tiles)
+          s.send.msg.inter_cgra_pkt.dst_tile_id @= TileIdType(num_tiles)
+          s.send.val @= 1
+        elif s.send_found & (s.send_idx == i):
           # Updates the cmd type, result value, and src/dst.
           if s.queue[i].send.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD:
             s.send.msg.inter_cgra_pkt.payload.cmd @= CMD_GLOBAL_REDUCE_ADD_RESPONSE
@@ -143,19 +202,22 @@ class GlobalReduceUnitRTL(Component):
     @update_ff
     def accumulate_value():
       for i in range(num_entries):
-        if s.reset | (s.sending_count[i] == s.target_count[i]):
+        if s.reset | (s.sending_count[i] == s.target_count[i]) | \
+           (s.send.rdy & s.send.val & (s.send_idx == i) & s.to_cpu[i]):
           s.reduce_add_value[i] <<= DataType(0, 0, 0, 0)
           s.reduce_mul_value[i] <<= DataType(1, 0, 0, 0)
         else:
           if s.recv_data.val & \
              s.recv_data.rdy & \
              (s.recv_data_idx == i):
-            if s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD:
+            if (s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD) | \
+               (s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_ADD_TO_CPU):
               s.reduce_add_value[i] <<= DataType(s.reduce_add_value[i].payload + s.recv_data.msg.payload.data.payload,
                                                  s.recv_data.msg.payload.data.predicate,
                                                  0,
                                                  0)
-            elif s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL:
+            elif (s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL) | \
+                 (s.recv_data.msg.payload.cmd == CMD_GLOBAL_REDUCE_MUL_TO_CPU):
               s.reduce_mul_value[i] <<= DataType(s.reduce_mul_value[i].payload * s.recv_data.msg.payload.data.payload,
                                                  s.recv_data.msg.payload.data.predicate,
                                                  0,
