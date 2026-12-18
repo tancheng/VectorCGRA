@@ -49,13 +49,15 @@ class CtrlRouterRTL(Component):
         if (port, vc) not in inputs:
           s.recv[port].yum[vc] //= 0
 
-    # Destination intervals replace repeated left/right distance arithmetic.
-    # An even-sized ring resolves equal distances to the right, as before.
-    left_start = (position - (num_routers - 1) // 2) % num_routers
+    # A controller only targets workers below its ID or itself. A worker
+    # at distance d to the left goes right when 2*d >= num_routers.
+    # Bound the comparison for rings where every worker is on the left.
+    max_left = (num_routers - 1) // 2
+    all_left = controller_id <= max_left
+    first_left = max(1, controller_id - max_left)
     # A local worker can only inject replies to the controller.
     return_dir = 0 if (position - controller_id) % num_routers < (controller_id - position) % num_routers else 1
     pe_node = position != controller_id
-    left_interval = left_start <= position
     at_left = position == 0
     at_right = position == num_routers - 1
 
@@ -70,10 +72,8 @@ class CtrlRouterRTL(Component):
             s.direction[i] @= 0
           elif pe_node:
             s.direction[i] @= return_dir
-          elif left_interval:
-            s.direction[i] @= 0 if (s.head[i].dst >= left_start) & (s.head[i].dst < position) else 1
           else:
-            s.direction[i] @= 0 if (s.head[i].dst >= left_start) | (s.head[i].dst < position) else 1
+            s.direction[i] @= 0 if all_left | (s.head[i].dst >= first_left) else 1
         s.routed[i] @= s.head[i]
         if (at_left & (s.direction[i] == 0)) | (at_right & (s.direction[i] == 1)):
           s.routed[i].vc_id @= 1
