@@ -12,6 +12,7 @@ from ..fu.flexible.FlexibleFuRTL import FlexibleFuRTL
 from ..fu.single.AdderRTL import AdderRTL
 from ..fu.single.GrantRTL import GrantRTL
 from ..fu.single.CompRTL import CompRTL
+from ..fu.single.ExclusiveDivRTL import ExclusiveDivRTL
 from ..fu.single.MemUnitRTL import MemUnitRTL
 from ..fu.single.MulRTL import MulRTL
 from ..fu.single.PhiRTL import PhiRTL
@@ -195,9 +196,9 @@ class TileWithContextSwitchRTL(Component):
         s.element.to_mem_waddr[i].rdy //= 0
         s.element.to_mem_wdata[i].rdy //= 0
 
-    # Feed clear signal to PhiRTL and CrossbarRTL to correctly resume the progress.
+    # Discard task-local state, including an unfinished division.
     for i in range(len(FuList)):
-      if (FuList[i] == PhiRTL) | (FuList[i] == RetRTL):
+      if FuList[i] in (PhiRTL, RetRTL, ExclusiveDivRTL):
         s.element.clear[i] //= s.clear
       else:
         s.element.clear[i] //= 0

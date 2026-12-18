@@ -9,6 +9,7 @@ Author : Yufei Yang
   Date : Sep 24, 2025
 """
 
+import pytest
 from pymtl3.passes.backends.verilog import (VerilogVerilatorImportPass)
 from pymtl3.stdlib.test_utils import (run_sim,
                                       config_model_with_cmdline_opts)
@@ -333,3 +334,51 @@ def test_tile_grant_once_per_slot(cmdline_opts):
                        'ALWCOMBORDER'])
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
+
+def test_terminate_division(cmdline_opts):
+  DataType = mk_data(32, 1)
+  CtrlType = mk_ctrl(2, 2, 2, 2)
+  Payload = mk_cgra_payload(DataType, b4, CtrlType, b1)
+  Packet = mk_intra_cgra_pkt(1, 1, 4, Payload)
+  tile = TileWithContextSwitchRTL(Packet, 2, 16, 1, 1, 2, 2, 2, 2, 1, 4, FuList=[ExclusiveDivRTL])
+  tile.set_metadata(VerilogVerilatorImportPass.vl_Wno_list,
+                    ['UNSIGNED', 'UNOPTFLAT', 'WIDTH', 'WIDTHCONCAT', 'ALWCOMBORDER'])
+  tile = config_model_with_cmdline_opts(tile, cmdline_opts, [])
+  tile.apply(DefaultPassGroup())
+  tile.sim_reset()
+  tile.send_data[0].rdy @= 1
+  tile.send_to_controller_pkt.rdy @= 1
+  ctrl = CtrlType(OPT_DIV, [b2(1), b2(2)],
+                  [b3(0), b3(0), b3(1), b3(2)],
+                  [b2(1), b2(0), b2(0), b2(0)])
+
+  def issue(cmd, dividend=None):
+    tile.recv_from_controller_pkt.val @= 1
+    tile.recv_from_controller_pkt.msg @= Packet(payload=Payload(cmd, ctrl=ctrl))
+    if dividend is not None:
+      tile.recv_data[0].val @= 1
+      tile.recv_data[1].val @= 1
+      tile.recv_data[0].msg @= DataType(dividend, 1)
+      tile.recv_data[1].msg @= DataType(3, 1)
+    tile.sim_eval_combinational()
+    if not tile.recv_from_controller_pkt.rdy:
+      pytest.fail(f"Tile did not accept command {cmd}")
+    tile.sim_tick()
+    tile.recv_from_controller_pkt.val @= 0
+    tile.recv_data[0].val @= 0
+    tile.recv_data[1].val @= 0
+
+  issue(CMD_CONFIG)
+  issue(CMD_LAUNCH, 0)
+  tile.sim_tick()  # Deliver launch through the control queue.
+  tile.sim_tick()  # First iteration of 0 / 3.
+  issue(CMD_TERMINATE)
+  issue(CMD_LAUNCH, 0xffffffff)
+  tile.sim_tick()
+  for cycle in range(4):
+    tile.sim_eval_combinational()
+    if tile.send_data[0].val != (cycle == 3):
+      pytest.fail(f"Unexpected result validity in cycle {cycle}")
+    if tile.send_data[0].val and tile.send_data[0].msg != DataType(0xffffffff // 3, 1):
+      pytest.fail(f"Stale division result after termination: {tile.send_data[0].msg}")
+    tile.sim_tick()

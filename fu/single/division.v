@@ -57,14 +57,12 @@ module pipeline_division #(
 ) (
     input  clk,
     input  reset,
+    input  advance,
     input  [WIDTH-1:0] dividend,
     input  [WIDTH-1:0] divisor,
     output [WIDTH-1:0] quotient,
     output [WIDTH-1:0] remainder
 );
-
-    parameter num_div = WIDTH / CYCLE;
-    parameter res_div = WIDTH - CYCLE * num_div;
 
     // Pipeline registers between stages
     reg [WIDTH-1:0] q_i[0:CYCLE-1];             // Temporal quotient          
@@ -96,7 +94,7 @@ module pipeline_division #(
                     dividend_reg[i] <= 0;
                     divisor_reg[i]  <= 0;
                 end
-                else begin             // Propagate values through pipeline
+                else if (advance) begin
                     q_i[i] <= q_o[i-1];           // Temporal quotient to next stage
                     r_i[i] <= r_o[i-1];           // Temporal remainder to next stage
                     dividend_reg[i] <= dividend_reg[i-1];       // Forward dividend
@@ -110,8 +108,8 @@ module pipeline_division #(
         for (i = 0; i < CYCLE; i++) begin
             division #(
                 .WIDTH(WIDTH),
-                .ITER_BEGIN(i * num_div),
-                .ITER_END((i + 1) * num_div)
+                .ITER_BEGIN(i * WIDTH / CYCLE),
+                .ITER_END((i + 1) * WIDTH / CYCLE)
             ) u0 (
                 .dividend(dividend_reg[i]),
                 .divisor(divisor_reg[i]),
