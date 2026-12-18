@@ -2,566 +2,639 @@
 ==========================================================================
 DataMemControllerRTL.py
 ==========================================================================
-Data memory for CGRA. It has addtional port to connect to controller,
-which can be used for multi-CGRA fabric.
- - Send/recv data request/response to/from other CGRA controllers.
-   - Based on whether the target data address is within the local space.
-   - Coherence is not targeted for now; protyping in static memory space.
- - Send/recv cmd request/response to/from other CGRA controllers.
-   - E.g., dynamic rescheduling.
-   - The cmd can be originally derived from a runtime scheduler.
+Multi-banked data SPM controller for single- and multi-CGRA fabrics.
 
-In addition, it contains a crossbar to handle multi-bank conflicts.
- - Crossbar contains an arbitor, i.e., stall may happen on certain port.
-   - Therefore, bypass queue is leveraged on the input port.
- - [ ] https://github.com/tancheng/VectorCGRA/issues/26:
-     Blocking vs. non-blocking should be configured/propagated here.
-   - Non-blocking:
-     - Immediate return data though it is not ready:
-       - Bank conflicted lower priority access.
-       - Remote accessed data.
-   - Blocking and non-blocking might be configurabled in a dynamic way.
+Arbitrates local tile, inter-CGRA NoC, and optional controller-forwarded
+DMA memory accesses across local memory banks (`DataMemWrapperRTL`) and
+remote NoC ports using three bypass-queued `XbarRTL` crossbars
+(`read_crossbar`, `write_crossbar`, and `response_crossbar`).
 
-Author : Cheng Tan
-  Date : Aug 28, 2025
+All address-to-bank range decoding is factored into reusable
+`AddrBankDecoderRTL` instances, all `val`/`rdy` handshakes are connected
+structurally via `//=`, and message-field packing is isolated per
+endpoint so request ingress, bank/NoC egress, and response egress never
+share a monolithic `@update` block.
+
+Author : Cheng Tan, Yanghui Ou
+  Date : Aug 28, 2025; Dec 17, 2026
 """
 
-from .DataMemWrapperRTL import DataMemWrapperRTL
-from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
-from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
-from ...lib.messages import *
+from pymtl3 import *
 from pymtl3.stdlib.stream.queues import BypassQueueRTL
 from pymtl3_net.router.InputUnitRTL import InputUnitRTL
 from pymtl3_net.xbar.XbarRTL import XbarRTL
-from ...lib.util.data_struct_attr import *
-from ...lib.util.common import CHAR_BIT
+
+from .AddrBankDecoderRTL import AddrBankDecoderRTL
+from .DataMemWrapperRTL import DataMemWrapperRTL
+from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
+from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
+from ...lib.cmd_type import (
+  CMD_LOAD_REQUEST,
+  CMD_LOAD_RESPONSE,
+  CMD_STORE_REQUEST,
+)
+from ...lib.messages import (
+  mk_dma_cmd,
+  mk_dma_data,
+  mk_dma_spm_read_req,
+  mk_dma_spm_read_resp,
+  mk_dma_spm_write_req,
+  mk_mem_access_pkt,
+)
+from ...lib.util.data_struct_attr import (
+  kAttrData,
+  kAttrPayload,
+  kAttrRemoteSrcPort,
+  kAttrSpmAddr,
+  kAttrSpmData,
+)
 
 
-class BypassInputUnitRTL(InputUnitRTL):
-  def construct(s, PacketType):
-    super().construct(PacketType, BypassQueueRTL)
+#-------------------------------------------------------------------------
+# BypassInputUnitRTL
+#-------------------------------------------------------------------------
 
-class DataMemControllerRTL(Component):
-  """
-  DataMemControllerRTL manages access to the multi-banked data SPM.
-  It arbitrates between multiple request sources:
-  1. Local tiles (via `recv_raddr`, `recv_waddr`, `recv_wdata`)
-  2. Inter-CGRA NoC (via `recv_from_noc_load_request`, etc.)
-  3. Optional controller-forwarded DMA access
-     (via `spm_dma_wval`, `spm_dma_rval`, etc.)
+class BypassInputUnitRTL( InputUnitRTL ):
 
-  Architectural Design:
-  - Uses crossbars to route requests to the correct memory bank based on the
-    address.
-  - Supports an optional controller-forwarded DMA SPM interface. When
-    `has_dma_ports` is True, extra ports are added to the read and write
-    crossbars.
-  - DMA-originated requests are treated as another master on the memory bus,
-    competing with tiles and NoC traffic after they pass through the
-    controller.
-  """
-  def construct(s,
-                NocPktType,
-                data_mem_size_global,
-                data_mem_size_per_bank,
-                num_banks_per_cgra = 4,
-                num_rd_tiles = 4,
-                num_wr_tiles = 4,
-                multi_cgra_rows = 2,
-                multi_cgra_columns = 2,
-                num_tiles = 16,
-                mem_access_is_combinational = True,
-                idTo2d_map = {0: [0, 0]},
-                has_dma_ports = False,
-                DmaCmdType = mk_dma_cmd(),
-                DmaDataType = mk_dma_data()):
+  def construct( s, PacketType ):
+    super().construct( PacketType, BypassQueueRTL )
 
-    CgraPayloadType = NocPktType.get_field_type(kAttrPayload)
-    DataType = CgraPayloadType.get_field_type(kAttrData)
-    PayloadType = DataType.get_field_type(kAttrPayload)
-    # Constants.
-    global_addr_nbits = clog2(data_mem_size_global)
-    per_bank_addr_nbits = clog2(data_mem_size_per_bank)
-    assert(2 ** global_addr_nbits == data_mem_size_global)
-    assert(2 ** per_bank_addr_nbits == data_mem_size_per_bank)
-    XType = mk_bits(max(clog2(multi_cgra_columns), 1))
-    YType = mk_bits(max(clog2(multi_cgra_rows), 1))
-    AddrType = mk_bits(global_addr_nbits)
-    PerBankAddrType = mk_bits(per_bank_addr_nbits)
 
-    DmaSpmAddrType = DmaCmdType.get_field_type(kAttrSpmAddr)
-    DmaMaskType = DmaDataType.get_field_type(kAttrSpmMask)
-    DmaSpmDataType = DmaDataType.get_field_type(kAttrSpmData)
-    DmaSpmWriteReqType = mk_dma_spm_write_req(DmaSpmAddrType.nbits, DmaSpmDataType.nbits)
-    DmaSpmReadReqType = mk_dma_spm_read_req(DmaSpmAddrType.nbits)
-    DmaSpmReadRespType = mk_dma_spm_read_resp(DmaSpmDataType.nbits)
-    NocRemoteSrcPortType = NocPktType.get_field_type(kAttrRemoteSrcPort)
+#-------------------------------------------------------------------------
+# DataMemControllerRTL
+#-------------------------------------------------------------------------
+
+class DataMemControllerRTL( Component ):
+
+  def construct( s,
+                 NocPktType,
+                 data_mem_size_global,
+                 data_mem_size_per_bank,
+                 num_banks_per_cgra          = 4,
+                 num_rd_tiles                = 4,
+                 num_wr_tiles                = 4,
+                 multi_cgra_rows             = 2,
+                 multi_cgra_columns          = 2,
+                 num_tiles                   = 16,
+                 mem_access_is_combinational = True,
+                 idTo2d_map                  = {0: [0, 0]},
+                 has_dma_ports               = False,
+                 DmaCmdType                  = mk_dma_cmd(),
+                 DmaDataType                 = mk_dma_data() ):
+
+    # Local types and parameters
+
+    CgraPayloadType = NocPktType.get_field_type( kAttrPayload )
+    DataType        = CgraPayloadType.get_field_type( kAttrData )
+    PayloadType     = DataType.get_field_type( kAttrPayload )
+
+    global_addr_nbits   = clog2( data_mem_size_global )
+    per_bank_addr_nbits = clog2( data_mem_size_per_bank )
+    assert ( 1 << global_addr_nbits ) == data_mem_size_global
+    assert ( 1 << per_bank_addr_nbits ) == data_mem_size_per_bank
+
+    num_cgras  = multi_cgra_rows * multi_cgra_columns
+    CgraIdType = mk_bits( max( 1, clog2( num_cgras ) ) )
+    XType      = mk_bits( max( 1, clog2( multi_cgra_columns ) ) )
+    YType      = mk_bits( max( 1, clog2( multi_cgra_rows ) ) )
+    AddrType   = mk_bits( global_addr_nbits )
+
+    DmaSpmAddrType     = DmaCmdType.get_field_type( kAttrSpmAddr )
+    DmaSpmDataType     = DmaDataType.get_field_type( kAttrSpmData )
+    DmaSpmWriteReqType = mk_dma_spm_write_req(
+      DmaSpmAddrType.nbits, DmaSpmDataType.nbits
+    )
+    DmaSpmReadReqType  = mk_dma_spm_read_req( DmaSpmAddrType.nbits )
+    DmaSpmReadRespType = mk_dma_spm_read_resp( DmaSpmDataType.nbits )
+
+    NocRemoteSrcPortType = NocPktType.get_field_type( kAttrRemoteSrcPort )
+
     s.num_banks_per_cgra = num_banks_per_cgra
-    s.has_dma_ports = has_dma_ports
-    LocalBankIndexType = mk_bits(max(1, clog2(num_banks_per_cgra)))
-    s.num_rd_tiles = num_rd_tiles
-    s.num_wr_tiles = num_wr_tiles
-    RdTileIdType = mk_bits(max(1, clog2(num_rd_tiles)))
-    # The additional port is for the request from inter-cgra NoC via controller.
-    # If DMA is enabled, we add one more port for the DMA engine.
-    dma_port_offset = 1 if has_dma_ports else 0
-    num_xbar_in_rd_ports = num_rd_tiles + 1 + dma_port_offset
-    num_xbar_in_wr_ports = num_wr_tiles + 1 + dma_port_offset
+    s.has_dma_ports      = has_dma_ports
+    s.num_rd_tiles       = num_rd_tiles
+    s.num_wr_tiles       = num_wr_tiles
+
+    # Crossbar port layout:
+    # - Inputs  : [0..num_*_tiles-1] local tiles,
+    #             [num_*_tiles]      inter-CGRA NoC request,
+    #             [num_*_tiles + 1]  optional DMA request.
+    # - Outputs : [0..num_banks_per_cgra-1] local SRAM banks,
+    #             [num_banks_per_cgra]      remote NoC port.
+
+    dma_port_offset       = 1 if has_dma_ports else 0
+    num_xbar_in_rd_ports  = num_rd_tiles + 1 + dma_port_offset
+    num_xbar_in_wr_ports  = num_wr_tiles + 1 + dma_port_offset
     num_xbar_out_rd_ports = num_banks_per_cgra + 1
     num_xbar_out_wr_ports = num_banks_per_cgra + 1
-    num_cgras = multi_cgra_rows * multi_cgra_columns
-    XbarOutRdType = mk_bits(clog2(num_xbar_out_rd_ports))
-    XbarOutWrType = mk_bits(clog2(num_xbar_out_wr_ports))
-    XbarInRdType = mk_bits(clog2(num_xbar_in_rd_ports))
-    XbarInWrType = mk_bits(clog2(num_xbar_in_wr_ports))
-    MemReadPktType = \
-        mk_mem_access_pkt(DataType,
-                          num_xbar_in_rd_ports,
-                          num_xbar_out_rd_ports,
-                          data_mem_size_global,
-                          num_cgras,
-                          num_tiles,
-                          num_rd_tiles)
-    MemWritePktType = \
-        mk_mem_access_pkt(DataType,
-                          num_xbar_in_wr_ports,
-                          num_xbar_out_wr_ports,
-                          data_mem_size_global,
-                          num_cgras,
-                          num_tiles,
-                          num_rd_tiles)
 
-    # Reverses the source and destination for response packet.
-    MemResponsePktType = \
-        mk_mem_access_pkt(DataType,
-                          num_xbar_out_rd_ports,
-                          num_xbar_in_rd_ports,
-                          data_mem_size_global,
-                          num_cgras,
-                          num_tiles,
-                          num_rd_tiles)
+    XbarOutRdType = mk_bits( clog2( num_xbar_out_rd_ports ) )
+    XbarOutWrType = mk_bits( clog2( num_xbar_out_wr_ports ) )
+    XbarInRdType  = mk_bits( clog2( num_xbar_in_rd_ports ) )
+    XbarInWrType  = mk_bits( clog2( num_xbar_in_wr_ports ) )
 
-    # Interfaces.
-    # [num_rd_tiles] indicates the request from the NoC. ---> Add separate recv port for NoC.
-    s.recv_from_noc_load_request = RecvIfcRTL(NocPktType)
-    s.recv_from_noc_store_request = RecvIfcRTL(NocPktType)
+    MemReadPktType = mk_mem_access_pkt(
+      DataType,
+      num_xbar_in_rd_ports,
+      num_xbar_out_rd_ports,
+      data_mem_size_global,
+      num_cgras,
+      num_tiles,
+      num_rd_tiles,
+    )
+    MemWritePktType = mk_mem_access_pkt(
+      DataType,
+      num_xbar_in_wr_ports,
+      num_xbar_out_wr_ports,
+      data_mem_size_global,
+      num_cgras,
+      num_tiles,
+      num_rd_tiles,
+    )
 
-    # [0, ..., num_rd_tiles - 1] indicate the requests from/to the tiles,
-    s.recv_raddr = [RecvIfcRTL(AddrType) for _ in range(num_rd_tiles)]
-    s.recv_waddr = [RecvIfcRTL(AddrType) for _ in range(num_wr_tiles)]
-    s.recv_wdata = [RecvIfcRTL(DataType) for _ in range(num_wr_tiles)]
+    # Reverses source and destination widths for response packets.
 
+    MemResponsePktType = mk_mem_access_pkt(
+      DataType,
+      num_xbar_out_rd_ports,
+      num_xbar_in_rd_ports,
+      data_mem_size_global,
+      num_cgras,
+      num_tiles,
+      num_rd_tiles,
+    )
 
-    s.send_rdata = [SendIfcRTL(DataType) for _ in range(num_rd_tiles)]
+    # Interface
 
-    s.send_to_noc_load_response_pkt = SendIfcRTL(NocPktType)
+    s.recv_from_noc_load_request      = RecvIfcRTL( NocPktType )
+    s.recv_from_noc_store_request     = RecvIfcRTL( NocPktType )
 
-    # Response that is from a remote SRAM.
-    s.recv_from_noc_load_response_pkt = RecvIfcRTL(NocPktType)
+    s.recv_raddr = [
+      RecvIfcRTL( AddrType ) for _ in range( num_rd_tiles )
+    ]
+    s.recv_waddr = [
+      RecvIfcRTL( AddrType ) for _ in range( num_wr_tiles )
+    ]
+    s.recv_wdata = [
+      RecvIfcRTL( DataType ) for _ in range( num_wr_tiles )
+    ]
+    s.send_rdata = [
+      SendIfcRTL( DataType ) for _ in range( num_rd_tiles )
+    ]
 
-    # Requests that targets remote SRAMs.
-    s.send_to_noc_load_request_pkt = SendIfcRTL(NocPktType)
-    s.send_to_noc_store_pkt = SendIfcRTL(NocPktType)
+    s.send_to_noc_load_response_pkt   = SendIfcRTL( NocPktType )
+    s.recv_from_noc_load_response_pkt = RecvIfcRTL( NocPktType )
+    s.send_to_noc_load_request_pkt    = SendIfcRTL( NocPktType )
+    s.send_to_noc_store_pkt           = SendIfcRTL( NocPktType )
 
-    s.recv_from_controller_spm_wr_req = RecvIfcRTL(DmaSpmWriteReqType)
-    s.recv_from_controller_spm_rd_req = RecvIfcRTL(DmaSpmReadReqType)
-    s.send_to_controller_spm_rd_resp = SendIfcRTL(DmaSpmReadRespType)
+    s.recv_from_controller_spm_wr_req = RecvIfcRTL( DmaSpmWriteReqType )
+    s.recv_from_controller_spm_rd_req = RecvIfcRTL( DmaSpmReadReqType  )
+    s.send_to_controller_spm_rd_resp  = SendIfcRTL( DmaSpmReadRespType )
 
-    # Components.
-    # A list of DataMemWrapperRTL instances. Each one is a single memory bank.
-    s.memory_wrapper = [DataMemWrapperRTL(DataType, MemReadPktType, MemWritePktType, MemResponsePktType,
-                                          data_mem_size_global, data_mem_size_per_bank, mem_access_is_combinational)
-                  for _ in range(num_banks_per_cgra)]
-    # The additional 1 on inports indicates the read/write from NoC.
-    # The additional 1 on outports indicates the request out of bound of
-    # local memory space that would be forwarded to NoC.
-    s.read_crossbar = XbarRTL(MemReadPktType, num_xbar_in_rd_ports,
-                              num_xbar_out_rd_ports,
-                              InputUnitType = BypassInputUnitRTL)
-    s.write_crossbar = XbarRTL(MemWritePktType, num_xbar_in_wr_ports,
-                               num_xbar_out_wr_ports,
-                               InputUnitType = BypassInputUnitRTL)
-    s.response_crossbar = XbarRTL(MemResponsePktType, num_xbar_out_rd_ports,
-                                  num_xbar_in_rd_ports,
-                                  InputUnitType = BypassInputUnitRTL)
+    s.cgra_id       = InPort( CgraIdType )
+    s.address_lower = InPort( AddrType   )
+    s.address_upper = InPort( AddrType   )
 
-    s.rd_pkt = [Wire(MemReadPktType) for _ in range(num_xbar_in_rd_ports)]
-    s.wr_pkt = [Wire(MemWritePktType) for _ in range(num_xbar_in_wr_ports)]
+    # CGRA ID -> 2D coordinate lookup table (default 0 for unmapped IDs)
 
-    s.cgra_id = InPort(mk_bits(max(1, clog2(num_cgras))))
+    s.idTo2d_x_lut = [ Wire( XType ) for _ in range( num_cgras ) ]
+    s.idTo2d_y_lut = [ Wire( YType ) for _ in range( num_cgras ) ]
+    for cid in range( num_cgras ):
+      if cid in idTo2d_map:
+        s.idTo2d_x_lut[cid] //= XType( idTo2d_map[cid][0] )
+        s.idTo2d_y_lut[cid] //= YType( idTo2d_map[cid][1] )
+      else:
+        s.idTo2d_x_lut[cid] //= XType(0)
+        s.idTo2d_y_lut[cid] //= YType(0)
 
-    s.address_lower = InPort(AddrType)
-    s.address_upper = InPort(AddrType)
+    # Subcomponents: bank wrappers and crossbars
 
-    # Constructs the idTo2d lut.
-    s.idTo2d_x_lut= [Wire(XType) for _ in range(multi_cgra_columns * multi_cgra_rows)]
-    s.idTo2d_y_lut= [Wire(YType) for _ in range(multi_cgra_columns * multi_cgra_rows)]
-    for cgra_id in idTo2d_map:
-      xy = idTo2d_map[cgra_id]
-      s.idTo2d_x_lut[cgra_id] //= XType(xy[0])
-      s.idTo2d_y_lut[cgra_id] //= YType(xy[1])
+    s.memory_wrapper = [
+      DataMemWrapperRTL(
+        DataType,
+        MemReadPktType,
+        MemWritePktType,
+        MemResponsePktType,
+        data_mem_size_global,
+        data_mem_size_per_bank,
+        mem_access_is_combinational,
+      )
+      for _ in range( num_banks_per_cgra )
+    ]
 
-    # Connections.
-    for i in range(num_banks_per_cgra):
-      s.read_crossbar.send[i] //= s.memory_wrapper[i].recv_rd
+    s.read_crossbar = XbarRTL(
+      MemReadPktType,
+      num_xbar_in_rd_ports,
+      num_xbar_out_rd_ports,
+      InputUnitType = BypassInputUnitRTL,
+    )
+
+    s.write_crossbar = XbarRTL(
+      MemWritePktType,
+      num_xbar_in_wr_ports,
+      num_xbar_out_wr_ports,
+      InputUnitType = BypassInputUnitRTL,
+    )
+
+    s.response_crossbar = XbarRTL(
+      MemResponsePktType,
+      num_xbar_out_rd_ports,
+      num_xbar_in_rd_ports,
+      InputUnitType = BypassInputUnitRTL,
+    )
+
+    # Local bank structural connections
+
+    for i in range( num_banks_per_cgra ):
+      s.read_crossbar.send[i]  //= s.memory_wrapper[i].recv_rd
       s.write_crossbar.send[i] //= s.memory_wrapper[i].recv_wr
       s.memory_wrapper[i].send //= s.response_crossbar.recv[i]
 
+    #---------------------------------------------------------------------
+    # 1. Read request ingress (* -> read_crossbar.recv)
+    #---------------------------------------------------------------------
+
+    s.rd_tile_dec = [
+      AddrBankDecoderRTL(
+        AddrType, XbarOutRdType, per_bank_addr_nbits, num_banks_per_cgra
+      )
+      for _ in range( num_rd_tiles )
+    ]
+    s.rd_tile_msg = [ Wire( MemReadPktType ) for _ in range( num_rd_tiles ) ]
+    for i in range( num_rd_tiles ):
+      s.rd_tile_dec[i].addr          //= s.recv_raddr[i].msg
+      s.rd_tile_dec[i].address_lower //= s.address_lower
+      s.rd_tile_dec[i].address_upper //= s.address_upper
+      s.read_crossbar.recv[i].val    //= s.recv_raddr[i].val
+      s.read_crossbar.recv[i].msg    //= s.rd_tile_msg[i]
+      s.recv_raddr[i].rdy            //= s.read_crossbar.recv[i].rdy
+
     @update
-    def assemble_xbar_pkt():
-      for i in range(num_xbar_in_rd_ports):
-        s.rd_pkt[i] @= MemReadPktType(i, 0, 0, DataType(0, 0, 0, 0), 0, 0, 0)
+    def up_rd_tile_pkt():
+      for i in range( num_rd_tiles ):
+        s.rd_tile_msg[i]                 @= MemReadPktType()
+        s.rd_tile_msg[i].src             @= XbarInRdType(i)
+        s.rd_tile_msg[i].dst             @= s.rd_tile_dec[i].out_port
+        s.rd_tile_msg[i].addr            @= s.recv_raddr[i].msg
+        s.rd_tile_msg[i].src_cgra        @= s.cgra_id
+        s.rd_tile_msg[i].remote_src_port @= i
 
-      for i in range(num_xbar_in_wr_ports):
-        s.wr_pkt[i] @= MemWritePktType(i, 0, 0, DataType(0, 0, 0, 0), 0, 0, 0)
+    s.rd_noc_dec = AddrBankDecoderRTL(
+      AddrType, XbarOutRdType, per_bank_addr_nbits, num_banks_per_cgra
+    )
+    s.rd_noc_msg = Wire( MemReadPktType )
+    s.rd_noc_dec.addr          //= \
+      s.recv_from_noc_load_request.msg.payload.data_addr
+    s.rd_noc_dec.address_lower //= s.address_lower
+    s.rd_noc_dec.address_upper //= s.address_upper
 
-      for i in range(num_rd_tiles):
-        recv_raddr = s.recv_raddr[i].msg
-        # Calculates the target bank index for load.
-        if (recv_raddr >= s.address_lower) & (recv_raddr <= s.address_upper):
-          bank_index_load_local = trunc((recv_raddr - s.address_lower) >> per_bank_addr_nbits, XbarOutRdType)
-        else:
-          bank_index_load_local = XbarOutRdType(num_banks_per_cgra)
-        # FIXME: change to exact tile id.
-        s.rd_pkt[i] @= MemReadPktType(i,                       # src
-                                      bank_index_load_local,   # dst
-                                      recv_raddr,              # addr
-                                      DataType(0, 0, 0, 0),    # data
-                                      s.cgra_id,               # src_cgra
-                                      0,                       # src_tile
-                                      i)                       # remote_src_port
+    s.read_crossbar.recv[num_rd_tiles].val //= s.recv_from_noc_load_request.val
+    s.read_crossbar.recv[num_rd_tiles].msg //= s.rd_noc_msg
+    s.recv_from_noc_load_request.rdy       //= \
+      s.read_crossbar.recv[num_rd_tiles].rdy
 
-      recv_raddr_from_noc = s.recv_from_noc_load_request.msg.payload.data_addr
-      # Calculates the target bank index.
-      if (recv_raddr_from_noc >= s.address_lower) & (recv_raddr_from_noc <= s.address_upper):
-        bank_index_load_from_noc = trunc((recv_raddr_from_noc - s.address_lower) >> per_bank_addr_nbits, XbarOutRdType)
-      else:
-        bank_index_load_from_noc = XbarOutRdType(num_banks_per_cgra)
-      s.rd_pkt[num_rd_tiles] @= MemReadPktType(num_rd_tiles,                                     # src
-                                               bank_index_load_from_noc,                         # dst
-                                               recv_raddr_from_noc,                              # addr
-                                               DataType(0, 0, 0, 0),                             # data
-                                               s.recv_from_noc_load_request.msg.src,             # src_cgra
-                                               s.recv_from_noc_load_request.msg.src_tile_id,     # src_tile
-                                               s.recv_from_noc_load_request.msg.remote_src_port) # remote_src_port   
-
-      for i in range(num_wr_tiles):
-        recv_waddr = s.recv_waddr[i].msg
-        # Calculates the target bank index for store.
-        if (recv_waddr >= s.address_lower) & (recv_waddr <= s.address_upper):
-          bank_index_store_local = trunc((recv_waddr - s.address_lower) >> per_bank_addr_nbits, XbarOutWrType)
-        else:
-          bank_index_store_local = XbarOutWrType(num_banks_per_cgra)
-        s.wr_pkt[i] @= MemWritePktType(i,                       # src
-                                       bank_index_store_local,  # dst
-                                       recv_waddr,              # addr
-                                       s.recv_wdata[i].msg,     # data
-                                       0,                       # src_cgra
-                                       0,                       # src_tile
-                                       i)                       # remote_src_port
-
-      recv_waddr_from_noc = s.recv_from_noc_store_request.msg.payload.data_addr
-      recv_wdata_from_noc = s.recv_from_noc_store_request.msg.payload.data
-      if (recv_waddr_from_noc >= s.address_lower) & (recv_waddr_from_noc <= s.address_upper):
-        bank_index_store_from_noc = trunc((recv_waddr_from_noc - s.address_lower) >> per_bank_addr_nbits, XbarOutWrType)
-      else:
-        bank_index_store_from_noc = XbarOutWrType(num_banks_per_cgra)
-      s.wr_pkt[num_wr_tiles] @= MemWritePktType(num_wr_tiles,               # src
-                                                bank_index_store_from_noc,  # dst
-                                                recv_waddr_from_noc,        # addr
-                                                recv_wdata_from_noc,        # data
-                                                0,                          # src_cgra
-                                                0,                          # src_tile
-                                                num_wr_tiles)               # remote_src_port
-
-      if has_dma_ports:
-
-        # When `has_dma_ports` is True, num_xbar_in_wr_ports = num_wr_tiles + 1 + 1(dma_port_offset).
-        # Use dma_wr_idx = num_wr_tiles + 1 = num_xbar_in_wr_ports - 1
-        # NOTE Don't use `dma_wr_idx = num_wr_tiles + 1` here since it will cause the bit mismatch error 
-        # between `dma_wr_idx` and `num_xbar_in_wr_ports`.
-        dma_rd_idx = XbarInRdType(num_xbar_in_rd_ports - 1)
-        dma_wr_idx = XbarInWrType(num_xbar_in_wr_ports - 1)
-
-        recv_raddr_from_dma = trunc(s.recv_from_controller_spm_rd_req.msg.addr, AddrType)
-        if (recv_raddr_from_dma >= s.address_lower) & (recv_raddr_from_dma <= s.address_upper):
-          bank_index_load_from_dma = trunc((recv_raddr_from_dma - s.address_lower) >> per_bank_addr_nbits, XbarOutRdType)
-        else:
-          bank_index_load_from_dma = XbarOutRdType(num_banks_per_cgra)
-        s.rd_pkt[dma_rd_idx] @= MemReadPktType(dma_rd_idx,                  # src
-                                               bank_index_load_from_dma,    # dst
-                                               recv_raddr_from_dma,         # addr
-                                               DataType(0, 0, 0, 0),        # data
-                                               s.cgra_id,                   # src_cgra
-                                               0,                           # src_tile
-                                               0)                           # remote_src_port
-
-        recv_waddr_from_dma = trunc(s.recv_from_controller_spm_wr_req.msg.addr, AddrType)
-        if (recv_waddr_from_dma >= s.address_lower) & (recv_waddr_from_dma <= s.address_upper):
-          bank_index_store_from_dma = trunc((recv_waddr_from_dma - s.address_lower) >> per_bank_addr_nbits, XbarOutWrType)
-        else:
-          bank_index_store_from_dma = XbarOutWrType(num_banks_per_cgra)
-        s.wr_pkt[dma_wr_idx] @= MemWritePktType(dma_wr_idx,                 # src
-                                                bank_index_store_from_dma,  # dst
-                                                recv_waddr_from_dma,        # addr
-                                                DataType(zext(s.recv_from_controller_spm_wr_req.msg.data, PayloadType), 1, 0, 0),
-                                                0,                          # src_cgra
-                                                0,                          # src_tile
-                                                0)                          # remote_src_port
-
-    # Connects xbar with the memory wrapper.
     @update
-    def update_all():
-      # Initializes the signals.
-      for i in range(num_rd_tiles):
-        s.recv_raddr[i].rdy @= 0
-      s.recv_from_noc_load_request.rdy @= 0
+    def up_rd_noc_pkt():
+      s.rd_noc_msg                 @= MemReadPktType()
+      s.rd_noc_msg.src             @= XbarInRdType( num_rd_tiles )
+      s.rd_noc_msg.dst             @= s.rd_noc_dec.out_port
+      s.rd_noc_msg.addr            @= \
+        s.recv_from_noc_load_request.msg.payload.data_addr
+      s.rd_noc_msg.src_cgra        @= s.recv_from_noc_load_request.msg.src
+      s.rd_noc_msg.src_tile        @= \
+        s.recv_from_noc_load_request.msg.src_tile_id
+      s.rd_noc_msg.remote_src_port @= \
+        s.recv_from_noc_load_request.msg.remote_src_port
 
-      for i in range(num_wr_tiles):
-        s.recv_waddr[i].rdy @= 0
-        # s.recv_wdata_bypass_q[i].send.rdy @= 0
-      s.recv_from_noc_store_request.rdy @= 0
-      # s.recv_wdata_bypass_q[num_wr_tiles].send.rdy @= 0
+    if has_dma_ports:
+      dma_rd_idx = num_xbar_in_rd_ports - 1
 
-      for i in range(num_rd_tiles):
-        s.send_rdata[i].val @= 0
-        s.send_rdata[i].msg @= DataType()
-      s.send_to_noc_load_response_pkt.val @= 0
+      s.rd_dma_dec = AddrBankDecoderRTL(
+        AddrType, XbarOutRdType, per_bank_addr_nbits, num_banks_per_cgra
+      )
+      s.rd_dma_msg = Wire( MemReadPktType )
+      if DmaSpmAddrType.nbits == global_addr_nbits:
+        s.rd_dma_dec.addr //= s.recv_from_controller_spm_rd_req.msg.addr
+      else:
+        s.rd_dma_dec.addr //= \
+          s.recv_from_controller_spm_rd_req.msg.addr[0:global_addr_nbits]
+      s.rd_dma_dec.address_lower //= s.address_lower
+      s.rd_dma_dec.address_upper //= s.address_upper
 
-      s.send_to_noc_load_response_pkt.msg @= \
-          NocPktType(0, # src
-                     0, # dst
-                     0, # src_x
-                     0, # src_y
-                     0, # dst_x
-                     0, # dst_y
-                     0, # src_tile_id
-                     0, # dst_tile_id
-                     0, # remote_src_port
-                     0, # opaque
-                     0, # vc_id
-                     CgraPayloadType(0, 0, 0, 0, 0, 0))
+      s.read_crossbar.recv[dma_rd_idx].val  //= \
+        s.recv_from_controller_spm_rd_req.val
+      s.read_crossbar.recv[dma_rd_idx].msg  //= s.rd_dma_msg
+      s.recv_from_controller_spm_rd_req.rdy //= \
+        s.read_crossbar.recv[dma_rd_idx].rdy
 
+      @update
+      def up_rd_dma_pkt():
+        s.rd_dma_msg          @= MemReadPktType()
+        s.rd_dma_msg.src      @= XbarInRdType( dma_rd_idx )
+        s.rd_dma_msg.dst      @= s.rd_dma_dec.out_port
+        s.rd_dma_msg.addr     @= trunc(
+          s.recv_from_controller_spm_rd_req.msg.addr, AddrType
+        )
+        s.rd_dma_msg.src_cgra @= s.cgra_id
+    else:
+      s.recv_from_controller_spm_rd_req.rdy //= b1(0)
 
-      for i in range(num_wr_tiles):
-        s.recv_wdata[i].rdy @= 0
+    #---------------------------------------------------------------------
+    # 2. Write request ingress (* -> write_crossbar.recv)
+    #---------------------------------------------------------------------
 
-      s.send_to_noc_store_pkt.msg @= \
-          NocPktType(0, # src
-                     0, # dst
-                     0, # src_x
-                     0, # src_y
-                     0, # dst_x
-                     0, # dst_y
-                     0, # src_tile_id
-                     0, # dst_tile_id
-                     0, # remote_src_port
-                     0, # opaque
-                     0, # vc_id
-                     CgraPayloadType(0, 0, 0, 0, 0, 0))
+    s.wr_tile_dec = [
+      AddrBankDecoderRTL(
+        AddrType, XbarOutWrType, per_bank_addr_nbits, num_banks_per_cgra
+      )
+      for _ in range( num_wr_tiles )
+    ]
+    s.wr_tile_msg = [ Wire( MemWritePktType ) for _ in range( num_wr_tiles ) ]
+    for i in range( num_wr_tiles ):
+      s.wr_tile_dec[i].addr          //= s.recv_waddr[i].msg
+      s.wr_tile_dec[i].address_lower //= s.address_lower
+      s.wr_tile_dec[i].address_upper //= s.address_upper
+      s.write_crossbar.recv[i].val   //= s.recv_waddr[i].val
+      s.write_crossbar.recv[i].msg   //= s.wr_tile_msg[i]
+      s.recv_waddr[i].rdy            //= s.write_crossbar.recv[i].rdy
+      s.recv_wdata[i].rdy            //= s.write_crossbar.recv[i].rdy
 
-      s.send_to_noc_store_pkt.val @= 0
+    @update
+    def up_wr_tile_pkt():
+      for i in range( num_wr_tiles ):
+        s.wr_tile_msg[i]                 @= MemWritePktType()
+        s.wr_tile_msg[i].src             @= XbarInWrType(i)
+        s.wr_tile_msg[i].dst             @= s.wr_tile_dec[i].out_port
+        s.wr_tile_msg[i].addr            @= s.recv_waddr[i].msg
+        s.wr_tile_msg[i].data            @= s.recv_wdata[i].msg
+        s.wr_tile_msg[i].remote_src_port @= i
 
-      for i in range(num_xbar_in_rd_ports):
-        s.read_crossbar.recv[i].val @= 0
-        s.read_crossbar.recv[i].msg @= MemReadPktType(0, 0, 0, DataType(0, 0, 0, 0), 0, 0, 0)
+    s.wr_noc_dec = AddrBankDecoderRTL(
+      AddrType, XbarOutWrType, per_bank_addr_nbits, num_banks_per_cgra
+    )
+    s.wr_noc_msg = Wire( MemWritePktType )
+    s.wr_noc_dec.addr          //= \
+      s.recv_from_noc_store_request.msg.payload.data_addr
+    s.wr_noc_dec.address_lower //= s.address_lower
+    s.wr_noc_dec.address_upper //= s.address_upper
 
-      s.recv_from_noc_load_response_pkt.rdy @= 0
+    s.write_crossbar.recv[num_wr_tiles].val //= \
+      s.recv_from_noc_store_request.val
+    s.write_crossbar.recv[num_wr_tiles].msg //= s.wr_noc_msg
+    s.recv_from_noc_store_request.rdy       //= \
+      s.write_crossbar.recv[num_wr_tiles].rdy
 
-      for i in range(num_xbar_in_wr_ports):
-        s.write_crossbar.recv[i].val @= 0
-        s.write_crossbar.recv[i].msg @= MemWritePktType(0, 0, 0, DataType(0, 0, 0, 0), 0, 0, 0)
+    @update
+    def up_wr_noc_pkt():
+      s.wr_noc_msg                 @= MemWritePktType()
+      s.wr_noc_msg.src             @= XbarInWrType( num_wr_tiles )
+      s.wr_noc_msg.dst             @= s.wr_noc_dec.out_port
+      s.wr_noc_msg.addr            @= \
+        s.recv_from_noc_store_request.msg.payload.data_addr
+      s.wr_noc_msg.data            @= \
+        s.recv_from_noc_store_request.msg.payload.data
+      s.wr_noc_msg.remote_src_port @= num_wr_tiles
 
-      s.recv_from_controller_spm_wr_req.rdy          @= 0
-      s.recv_from_controller_spm_rd_req.rdy           @= 0
-      s.send_to_controller_spm_rd_resp.val      @= 0
-      s.send_to_controller_spm_rd_resp.msg      @= DmaSpmReadRespType(DmaSpmDataType(0))
+    if has_dma_ports:
+      dma_wr_idx = num_xbar_in_wr_ports - 1
 
-      s.send_to_noc_load_request_pkt.msg @= \
-          NocPktType(0, # src
-                     0, # dst
-                     0, # src_x
-                     0, # src_y
-                     0, # dst_x
-                     0, # dst_y
-                     0, # src_tile_id
-                     0, # dst_tile_id
-                     0, # remote_src_port
-                     0, # opaque
-                     0, # vc_id
-                     CgraPayloadType(0, 0, 0, 0, 0, 0))
+      s.wr_dma_dec = AddrBankDecoderRTL(
+        AddrType, XbarOutWrType, per_bank_addr_nbits, num_banks_per_cgra
+      )
+      s.wr_dma_msg = Wire( MemWritePktType )
+      if DmaSpmAddrType.nbits == global_addr_nbits:
+        s.wr_dma_dec.addr //= s.recv_from_controller_spm_wr_req.msg.addr
+      else:
+        s.wr_dma_dec.addr //= \
+          s.recv_from_controller_spm_wr_req.msg.addr[0:global_addr_nbits]
+      s.wr_dma_dec.address_lower //= s.address_lower
+      s.wr_dma_dec.address_upper //= s.address_upper
 
-      s.send_to_noc_load_request_pkt.val @= 0
+      s.write_crossbar.recv[dma_wr_idx].val //= \
+        s.recv_from_controller_spm_wr_req.val
+      s.write_crossbar.recv[dma_wr_idx].msg //= s.wr_dma_msg
+      s.recv_from_controller_spm_wr_req.rdy //= \
+        s.write_crossbar.recv[dma_wr_idx].rdy
 
-      # Connects the load request ports (from tiles and NoC) to the xbar targetting memory and NoC.
-      for i in range(num_rd_tiles):
-          s.read_crossbar.recv[i].val @= s.recv_raddr[i].val
-          s.read_crossbar.recv[i].msg @= s.rd_pkt[i]
-          s.recv_raddr[i].rdy @= s.read_crossbar.recv[i].rdy
-      s.read_crossbar.recv[num_rd_tiles].val @= s.recv_from_noc_load_request.val
-      s.read_crossbar.recv[num_rd_tiles].msg @= s.rd_pkt[num_rd_tiles]
-      s.recv_from_noc_load_request.rdy @= s.read_crossbar.recv[num_rd_tiles].rdy
+      @update
+      def up_wr_dma_pkt():
+        s.wr_dma_msg                @= MemWritePktType()
+        s.wr_dma_msg.src            @= XbarInWrType( dma_wr_idx )
+        s.wr_dma_msg.dst            @= s.wr_dma_dec.out_port
+        s.wr_dma_msg.addr           @= trunc(
+          s.recv_from_controller_spm_wr_req.msg.addr, AddrType
+        )
+        s.wr_dma_msg.data           @= DataType()
+        s.wr_dma_msg.data.payload   @= zext(
+          s.recv_from_controller_spm_wr_req.msg.data, PayloadType
+        )
+        s.wr_dma_msg.data.predicate @= b1(1)
+    else:
+      s.recv_from_controller_spm_wr_req.rdy //= b1(0)
 
-      if has_dma_ports:
-        # When `has_dma_ports` is True, num_xbar_in_rd_ports = num_rd_tiles + 1 + 1(dma_port_offset).
-        # Use dma_rd_idx = num_rd_tiles + 1 = num_xbar_in_rd_ports - 1
-        # NOTE Don't use `dma_rd_idx = num_rd_tiles + 1` here since it will cause the bit mismatch error 
-        # between `dma_rd_idx` and `num_xbar_in_rd_ports`.
-        dma_rd_idx = XbarInRdType(num_xbar_in_rd_ports - 1)
-        s.read_crossbar.recv[dma_rd_idx].val @= s.recv_from_controller_spm_rd_req.val
-        s.read_crossbar.recv[dma_rd_idx].msg @= s.rd_pkt[dma_rd_idx]
-        s.recv_from_controller_spm_rd_req.rdy @= s.read_crossbar.recv[dma_rd_idx].rdy
-      
-      # Connects the store request ports (from tiles and NoC) to the xbar targetting memory and NoC.
-      for i in range(num_wr_tiles):
-        s.write_crossbar.recv[i].val @= s.recv_waddr[i].val
-        s.write_crossbar.recv[i].msg @= s.wr_pkt[i]
-        s.recv_waddr[i].rdy @= s.write_crossbar.recv[i].rdy
-        s.recv_wdata[i].rdy @= s.write_crossbar.recv[i].rdy
-      s.write_crossbar.recv[num_wr_tiles].val @= s.recv_from_noc_store_request.val
-      s.write_crossbar.recv[num_wr_tiles].msg @= s.wr_pkt[num_wr_tiles]
-      s.recv_from_noc_store_request.rdy @= s.write_crossbar.recv[num_wr_tiles].rdy
+    # Zero-initialized packet constant (structural //= supports nested
+    # BitStruct array fields cleanly during Verilog translation).
 
-      if has_dma_ports:
-        # When `has_dma_ports` is True, num_xbar_in_wr_ports = num_wr_tiles + 1 + 1(dma_port_offset).
-        # Use dma_wr_idx = num_wr_tiles + 1 = num_xbar_in_wr_ports - 1
-        # NOTE Don't use `dma_wr_idx = num_wr_tiles + 1` here since it will cause the bit mismatch error 
-        # between `dma_wr_idx` and `num_xbar_in_wr_ports`.
-        dma_wr_idx = XbarInWrType(num_xbar_in_wr_ports - 1)
-        s.write_crossbar.recv[dma_wr_idx].val @= s.recv_from_controller_spm_wr_req.val
-        s.write_crossbar.recv[dma_wr_idx].msg @= s.wr_pkt[dma_wr_idx]
-        s.recv_from_controller_spm_wr_req.rdy @= s.write_crossbar.recv[dma_wr_idx].rdy
+    s.zero_noc_pkt = Wire( NocPktType )
+    s.zero_noc_pkt //= NocPktType()
 
-      # Connects the response ports to tiles and NoC from the xbar.
-      # Number of load responses is expected to be the same as the number of load requests.
-      for i in range(num_xbar_in_rd_ports):
-        if i < num_rd_tiles:
-          s.send_rdata[RdTileIdType(i)].msg @= s.response_crossbar.send[i].msg.data
-          s.send_rdata[RdTileIdType(i)].val @= s.response_crossbar.send[i].val
-          s.response_crossbar.send[i].rdy @= s.send_rdata[RdTileIdType(i)].rdy
-        elif i == num_rd_tiles:
-          from_cgra_id = s.response_crossbar.send[i].msg.src_cgra
-          from_tile_id = s.response_crossbar.send[i].msg.src_tile
-          s.send_to_noc_load_response_pkt.msg @= \
-                NocPktType(
-                    s.cgra_id, # src_cgra_id
-                    from_cgra_id, # dst_cgra_id
-                    s.idTo2d_x_lut[s.cgra_id], # src_cgra_x
-                    s.idTo2d_y_lut[s.cgra_id], # src_cgra_y
-                    s.idTo2d_x_lut[from_cgra_id], # dst_cgra_x
-                    s.idTo2d_y_lut[from_cgra_id], # dst_cgra_y
-                    0, # src_tile_id set as 0 as it is from memory rather than a specific tile.
-                    from_tile_id, # dst_tile_id
-                    s.response_crossbar.send[i].msg.remote_src_port, # remote_src_port, carries the original source port id towards the src.
-                    0, # opaque
-                    0, # vc_id
-                    CgraPayloadType(
-                        CMD_LOAD_RESPONSE,
-                        s.response_crossbar.send[i].msg.data,
-                        s.response_crossbar.send[i].msg.addr, 0, 0, 0))
+    #---------------------------------------------------------------------
+    # 3. Remote NoC request egress (out-of-range xbar port -> NoC)
+    #---------------------------------------------------------------------
 
-          s.send_to_noc_load_response_pkt.val @= s.response_crossbar.send[i].val
-          s.response_crossbar.send[i].rdy @= s.send_to_noc_load_response_pkt.rdy
-        elif has_dma_ports:
-          s.send_to_controller_spm_rd_resp.msg      @= DmaSpmReadRespType(
-            trunc(s.response_crossbar.send[i].msg.data.payload, DmaSpmDataType))
-          s.send_to_controller_spm_rd_resp.val      @= s.response_crossbar.send[i].val
-          s.response_crossbar.send[i].rdy @= s.send_to_controller_spm_rd_resp.rdy
+    s.send_to_noc_load_request_pkt.val            //= \
+      s.read_crossbar.send[num_banks_per_cgra].val
+    s.read_crossbar.send[num_banks_per_cgra].rdy  //= \
+      s.send_to_noc_load_request_pkt.rdy
 
-      # Handles the request (not response) towards the others via the NoC. The dst would be
-      # updated in the controller.
-      s.send_to_noc_load_request_pkt.msg @= \
-          NocPktType(s.cgra_id, # src
-                      0, # dst
-                      s.idTo2d_x_lut[s.cgra_id], # src_x
-                      s.idTo2d_y_lut[s.cgra_id], # src_y
-                      0, # dst_x
-                      0, # dst_y
-                      0, # src_tile_id
-                      0, # dst_tile_id
-                      trunc(s.read_crossbar.send[num_banks_per_cgra].msg.src, NocRemoteSrcPortType), # remote_src_port
-                      0, # opaque
-                      0, # vc_id
-                      CgraPayloadType(
-                          CMD_LOAD_REQUEST,
-                          0,
-                          s.read_crossbar.send[num_banks_per_cgra].msg.addr, 0, 0, 0))
+    @update
+    def up_noc_load_req_msg():
+      s.send_to_noc_load_request_pkt.msg       @= s.zero_noc_pkt
+      s.send_to_noc_load_request_pkt.msg.src   @= s.cgra_id
+      s.send_to_noc_load_request_pkt.msg.src_x @= s.idTo2d_x_lut[s.cgra_id]
+      s.send_to_noc_load_request_pkt.msg.src_y @= s.idTo2d_y_lut[s.cgra_id]
+      s.send_to_noc_load_request_pkt.msg.remote_src_port @= trunc(
+        s.read_crossbar.send[num_banks_per_cgra].msg.src,
+        NocRemoteSrcPortType,
+      )
+      s.send_to_noc_load_request_pkt.msg.payload.cmd       @= \
+        CMD_LOAD_REQUEST
+      s.send_to_noc_load_request_pkt.msg.payload.data_addr @= \
+        s.read_crossbar.send[num_banks_per_cgra].msg.addr
 
-      s.send_to_noc_load_request_pkt.val @= s.read_crossbar.send[num_banks_per_cgra].val 
-      # TODO: https://github.com/tancheng/VectorCGRA/issues/26 -- Modify this part for non-blocking access.
-      # 'val` indicates the data is arbitrated successfully.
-      s.recv_from_noc_load_response_pkt.rdy @= s.response_crossbar.recv[num_banks_per_cgra].rdy
-      s.response_crossbar.recv[num_banks_per_cgra].val @= s.recv_from_noc_load_response_pkt.val
-      s.response_crossbar.recv[num_banks_per_cgra].msg @= \
-          MemResponsePktType(num_banks_per_cgra,
-                             zext(s.recv_from_noc_load_response_pkt.msg.remote_src_port, XbarInRdType),
-                             s.recv_from_noc_load_response_pkt.msg.payload.data_addr,
-                             s.recv_from_noc_load_response_pkt.msg.payload.data,
-                             s.recv_from_noc_load_response_pkt.msg.src,
-                             s.recv_from_noc_load_response_pkt.msg.src_tile_id,
-                             0)
+    s.send_to_noc_store_pkt.val                   //= \
+      s.write_crossbar.send[num_banks_per_cgra].val
+    s.write_crossbar.send[num_banks_per_cgra].rdy //= \
+      s.send_to_noc_store_pkt.rdy
 
-      # Allows other load request towards NoC when the previous one is not responded. There
-      # could be out-of-order load response, i.e., potential consistency issue.
-      s.read_crossbar.send[num_banks_per_cgra].rdy @= s.send_to_noc_load_request_pkt.rdy
+    @update
+    def up_noc_store_req_msg():
+      s.send_to_noc_store_pkt.msg       @= s.zero_noc_pkt
+      s.send_to_noc_store_pkt.msg.src   @= s.cgra_id
+      s.send_to_noc_store_pkt.msg.src_x @= s.idTo2d_x_lut[s.cgra_id]
+      s.send_to_noc_store_pkt.msg.src_y @= s.idTo2d_y_lut[s.cgra_id]
+      s.send_to_noc_store_pkt.msg.remote_src_port @= trunc(
+        s.write_crossbar.send[num_banks_per_cgra].msg.src,
+        NocRemoteSrcPortType,
+      )
+      s.send_to_noc_store_pkt.msg.payload.cmd       @= CMD_STORE_REQUEST
+      s.send_to_noc_store_pkt.msg.payload.data      @= \
+        s.write_crossbar.send[num_banks_per_cgra].msg.data
+      s.send_to_noc_store_pkt.msg.payload.data_addr @= \
+        s.write_crossbar.send[num_banks_per_cgra].msg.addr
 
-      # Handles the write port towards the NoC.
-      s.send_to_noc_store_pkt.msg @= \
-          NocPktType(s.cgra_id, # src
-                      0, # dst
-                      s.idTo2d_x_lut[s.cgra_id], # src_x
-                      s.idTo2d_y_lut[s.cgra_id], # src_y
-                      0, # dst_x
-                      0, # dst_y
-                      0, # src_tile_id
-                      0, # dst_tile_id
-                      trunc(s.write_crossbar.send[num_banks_per_cgra].msg.src, NocRemoteSrcPortType), # remote_src_port
-                      0, # opaque
-                      0, # vc_id
-                      CgraPayloadType(
-                          CMD_STORE_REQUEST,
-                          s.write_crossbar.send[num_banks_per_cgra].msg.data,
-                          s.write_crossbar.send[num_banks_per_cgra].msg.addr, 0, 0, 0))
+    #---------------------------------------------------------------------
+    # 4. Remote NoC load response ingress (NoC -> response_crossbar.recv)
+    #---------------------------------------------------------------------
 
-      s.send_to_noc_store_pkt.val @= s.write_crossbar.send[num_banks_per_cgra].val
-      s.write_crossbar.send[num_banks_per_cgra].rdy @= s.send_to_noc_store_pkt.rdy
+    s.noc_load_resp_in_msg = Wire( MemResponsePktType )
+    s.response_crossbar.recv[num_banks_per_cgra].val //= \
+      s.recv_from_noc_load_response_pkt.val
+    s.response_crossbar.recv[num_banks_per_cgra].msg //= \
+      s.noc_load_resp_in_msg
+    s.recv_from_noc_load_response_pkt.rdy            //= \
+      s.response_crossbar.recv[num_banks_per_cgra].rdy
 
-  def line_trace(s):
-    recv_raddr_str = "recv_from_tile_read_addr: {"
-    recv_waddr_str = "recv_from_tile_write_addr: {"
-    recv_wdata_str = "recv_from_tile_write_data: {"
-    content_str = "content: {"
-    send_rdata_str = "send_to_tile_read_data: {"
+    @update
+    def up_noc_load_resp_in_msg():
+      s.noc_load_resp_in_msg          @= MemResponsePktType()
+      s.noc_load_resp_in_msg.src      @= XbarOutRdType( num_banks_per_cgra )
+      s.noc_load_resp_in_msg.dst      @= zext(
+        s.recv_from_noc_load_response_pkt.msg.remote_src_port,
+        XbarInRdType,
+      )
+      s.noc_load_resp_in_msg.addr     @= \
+        s.recv_from_noc_load_response_pkt.msg.payload.data_addr
+      s.noc_load_resp_in_msg.data     @= \
+        s.recv_from_noc_load_response_pkt.msg.payload.data
+      s.noc_load_resp_in_msg.src_cgra @= \
+        s.recv_from_noc_load_response_pkt.msg.src
+      s.noc_load_resp_in_msg.src_tile @= \
+        s.recv_from_noc_load_response_pkt.msg.src_tile_id
 
-    send_to_noc_load_request_pkt_str = "send_to_noc_load_request_pkt: {"
-    send_to_noc_load_response_pkt_str = "send_to_noc_load_response_pkt: {"
-    recv_from_noc_load_response_pkt_str = "recv_from_noc_load_response_pkt: {"
-    send_to_noc_store_pkt_str = "send_to_noc_store_pkt: {"
+    #---------------------------------------------------------------------
+    # 5. Response egress (response_crossbar.send -> tiles / NoC / DMA)
+    #---------------------------------------------------------------------
 
+    for i in range( num_rd_tiles ):
+      s.send_rdata[i].val             //= s.response_crossbar.send[i].val
+      s.send_rdata[i].msg             //= s.response_crossbar.send[i].msg.data
+      s.response_crossbar.send[i].rdy //= s.send_rdata[i].rdy
 
-    for b in range(s.num_banks_per_cgra):
-      recv_raddr_str += " bank[" + str(b) + "]: " + "|".join([str(data.msg) for data in s.recv_raddr]) + ";"
-      recv_waddr_str += " bank[" + str(b) + "]: " + "|".join([str(data.msg) for data in s.recv_waddr]) + ";"
-      recv_wdata_str += " bank[" + str(b) + "]: " + "|".join([str(data.msg) for data in s.recv_wdata]) + ";"
-      content_str +=  " bank[" + str(b) + "]: " + "|".join([str(data) for data in s.memory_wrapper[b].memory.regs]) + ";"
-      send_rdata_str += " bank[" + str(b) + "]: " + "|".join([str(data.msg) for data in s.send_rdata]) + ";"
+    s.send_to_noc_load_response_pkt.val        //= \
+      s.response_crossbar.send[num_rd_tiles].val
+    s.response_crossbar.send[num_rd_tiles].rdy //= \
+      s.send_to_noc_load_response_pkt.rdy
 
-    send_to_noc_load_request_pkt_str += str(s.send_to_noc_load_request_pkt.msg) + ";"
-    send_to_noc_load_response_pkt_str += " " + str(s.send_to_noc_load_response_pkt.msg) + " "
-    recv_from_noc_load_response_pkt_str += str(s.recv_from_noc_load_response_pkt.msg) + ";"
-    send_to_noc_store_pkt_str += str(s.send_to_noc_store_pkt.msg) + ", val: " + str(s.send_to_noc_store_pkt.val) + ";"
+    @update
+    def up_noc_load_resp_out_msg():
+      from_cgra_id = s.response_crossbar.send[num_rd_tiles].msg.src_cgra
+      from_tile_id = s.response_crossbar.send[num_rd_tiles].msg.src_tile
+      s.send_to_noc_load_response_pkt.msg             @= s.zero_noc_pkt
+      s.send_to_noc_load_response_pkt.msg.src         @= s.cgra_id
+      s.send_to_noc_load_response_pkt.msg.dst         @= from_cgra_id
+      s.send_to_noc_load_response_pkt.msg.src_x       @= \
+        s.idTo2d_x_lut[s.cgra_id]
+      s.send_to_noc_load_response_pkt.msg.src_y       @= \
+        s.idTo2d_y_lut[s.cgra_id]
+      s.send_to_noc_load_response_pkt.msg.dst_x       @= \
+        s.idTo2d_x_lut[from_cgra_id]
+      s.send_to_noc_load_response_pkt.msg.dst_y       @= \
+        s.idTo2d_y_lut[from_cgra_id]
+      s.send_to_noc_load_response_pkt.msg.dst_tile_id @= from_tile_id
+      s.send_to_noc_load_response_pkt.msg.remote_src_port @= \
+        s.response_crossbar.send[num_rd_tiles].msg.remote_src_port
+      s.send_to_noc_load_response_pkt.msg.payload.cmd       @= \
+        CMD_LOAD_RESPONSE
+      s.send_to_noc_load_response_pkt.msg.payload.data      @= \
+        s.response_crossbar.send[num_rd_tiles].msg.data
+      s.send_to_noc_load_response_pkt.msg.payload.data_addr @= \
+        s.response_crossbar.send[num_rd_tiles].msg.addr
 
-    recv_raddr_str += "}"
-    send_rdata_str += "}"
-    recv_waddr_str += "}"
-    recv_wdata_str += "}"
-    send_to_noc_load_request_pkt_str += "}"
-    send_to_noc_load_response_pkt_str += "}"
-    recv_from_noc_load_response_pkt_str += "}"
-    send_to_noc_store_pkt_str += "}"
-    read_crossbar_str = "read_crossbar: " + s.read_crossbar.line_trace()
-    write_crossbar_str = "write_crossbar: " + s.write_crossbar.line_trace()
-    content_str += "}"
+    if has_dma_ports:
+      dma_rd_idx = num_xbar_in_rd_ports - 1
 
-    return f'{recv_raddr_str} || {recv_waddr_str} || {recv_wdata_str} || {send_rdata_str} || {send_to_noc_load_request_pkt_str} || {send_to_noc_load_response_pkt_str} || {recv_from_noc_load_response_pkt_str} || {send_to_noc_store_pkt_str} || {read_crossbar_str} || {write_crossbar_str} || [{content_str}]'
+      s.send_to_controller_spm_rd_resp.val     //= \
+        s.response_crossbar.send[dma_rd_idx].val
+      s.response_crossbar.send[dma_rd_idx].rdy //= \
+        s.send_to_controller_spm_rd_resp.rdy
 
+      @update
+      def up_dma_rd_resp_msg():
+        s.send_to_controller_spm_rd_resp.msg      @= DmaSpmReadRespType()
+        s.send_to_controller_spm_rd_resp.msg.data @= trunc(
+          s.response_crossbar.send[dma_rd_idx].msg.data.payload,
+          DmaSpmDataType,
+        )
+    else:
+      s.send_to_controller_spm_rd_resp.val //= b1(0)
+      s.send_to_controller_spm_rd_resp.msg //= DmaSpmReadRespType()
+
+  def line_trace( s ):
+    recv_raddr_str = 'recv_from_tile_read_addr: {'
+    recv_waddr_str = 'recv_from_tile_write_addr: {'
+    recv_wdata_str = 'recv_from_tile_write_data: {'
+    content_str    = 'content: {'
+    send_rdata_str = 'send_to_tile_read_data: {'
+
+    for b in range( s.num_banks_per_cgra ):
+      recv_raddr_str += (
+        f' bank[{b}]: '
+        + '|'.join( [ str( data.msg ) for data in s.recv_raddr ] )
+        + ';'
+      )
+      recv_waddr_str += (
+        f' bank[{b}]: '
+        + '|'.join( [ str( data.msg ) for data in s.recv_waddr ] )
+        + ';'
+      )
+      recv_wdata_str += (
+        f' bank[{b}]: '
+        + '|'.join( [ str( data.msg ) for data in s.recv_wdata ] )
+        + ';'
+      )
+      content_str += (
+        f' bank[{b}]: '
+        + '|'.join(
+          [ str( data ) for data in s.memory_wrapper[b].memory.regs ]
+        )
+        + ';'
+      )
+      send_rdata_str += (
+        f' bank[{b}]: '
+        + '|'.join( [ str( data.msg ) for data in s.send_rdata ] )
+        + ';'
+      )
+
+    recv_raddr_str += '}'
+    send_rdata_str += '}'
+    recv_waddr_str += '}'
+    recv_wdata_str += '}'
+    content_str    += '}'
+
+    send_to_noc_load_request_pkt_str = (
+      'send_to_noc_load_request_pkt: {'
+      f'{s.send_to_noc_load_request_pkt.msg};}}'
+    )
+    send_to_noc_load_response_pkt_str = (
+      'send_to_noc_load_response_pkt: { '
+      f'{s.send_to_noc_load_response_pkt.msg} }}'
+    )
+    recv_from_noc_load_response_pkt_str = (
+      'recv_from_noc_load_response_pkt: {'
+      f'{s.recv_from_noc_load_response_pkt.msg};}}'
+    )
+    send_to_noc_store_pkt_str = (
+      f'send_to_noc_store_pkt: {{{s.send_to_noc_store_pkt.msg}, '
+      f'val: {s.send_to_noc_store_pkt.val};}}'
+    )
+    read_crossbar_str  = 'read_crossbar: '  + s.read_crossbar.line_trace()
+    write_crossbar_str = 'write_crossbar: ' + s.write_crossbar.line_trace()
+
+    return (
+      f'{recv_raddr_str} || {recv_waddr_str} || {recv_wdata_str} || '
+      f'{send_rdata_str} || {send_to_noc_load_request_pkt_str} || '
+      f'{send_to_noc_load_response_pkt_str} || '
+      f'{recv_from_noc_load_response_pkt_str} || '
+      f'{send_to_noc_store_pkt_str} || {read_crossbar_str} || '
+      f'{write_crossbar_str} || [{content_str}]'
+    )

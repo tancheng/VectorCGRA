@@ -295,6 +295,8 @@ class CgraTemplateRTL(Component):
     # to avoid PyMTL3 MultiWriterError.
     recv_data_grounded_for_from_mem = set()
     send_data_rdy_grounded_for_to_mem = set()
+    connected_rd_mem_ports = set()
+    connected_wr_mem_ports = set()
 
     for link in LinkList:
 
@@ -304,6 +306,7 @@ class CgraTemplateRTL(Component):
         if not link.disabled:
           s.data_mem.recv_raddr[memPort] //= s.tile[dstTileIndex].to_mem_raddr
           s.data_mem.send_rdata[memPort] //= s.tile[dstTileIndex].from_mem_rdata
+          connected_rd_mem_ports.add(memPort)
 
         # Grounds the generic routing port since it is unused for memory links when in single-CGRA mode.
         # NOTE `recv_data` is used to receive data between multiple CGRAs.
@@ -319,6 +322,7 @@ class CgraTemplateRTL(Component):
         if not link.disabled:
           s.tile[srcTileIndex].to_mem_waddr //= s.data_mem.recv_waddr[memPort]
           s.tile[srcTileIndex].to_mem_wdata //= s.data_mem.recv_wdata[memPort]
+          connected_wr_mem_ports.add(memPort)
 
         # Grounds the generic routing port ready signal when in single-CGRA mode.
         # NOTE `send_data` is used to send data between multiple CGRAs.
@@ -332,6 +336,20 @@ class CgraTemplateRTL(Component):
         dstTileIndex = link.dstTile.getIndex(TileList)
         if not link.disabled:
           s.tile[srcTileIndex].send_data[link.srcPort] //= s.tile[dstTileIndex].recv_data[link.dstPort]
+
+    # Grounds unused data_mem tile ports (disabled links or heterogeneous
+    # CGRAs with fewer local memory tiles than max_num_{rd,wr}_tiles).
+    for mem_port in range(max_num_rd_tiles):
+      if mem_port not in connected_rd_mem_ports:
+        s.data_mem.recv_raddr[mem_port].val //= 0
+        s.data_mem.recv_raddr[mem_port].msg //= DataAddrType(0)
+        s.data_mem.send_rdata[mem_port].rdy //= 0
+    for mem_port in range(max_num_wr_tiles):
+      if mem_port not in connected_wr_mem_ports:
+        s.data_mem.recv_waddr[mem_port].val //= 0
+        s.data_mem.recv_waddr[mem_port].msg //= DataAddrType(0)
+        s.data_mem.recv_wdata[mem_port].val //= 0
+        s.data_mem.recv_wdata[mem_port].msg //= DataType()
 
     # (cgra_idx_x, cgra_idx_y) is the coordinate of the current cgra in multi-cgra(Cartesian coordinate system).
     """
