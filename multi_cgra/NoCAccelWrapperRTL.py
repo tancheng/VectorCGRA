@@ -17,6 +17,26 @@ Outbound (Accelerator -> NoC, arbitrated via XbarRTL):
   - recv_done (b1)                -> CMD_COMPLETE      (VC 0, to CPU node;
                                      held while wr_req_q has pending stores)
 
+CMD_COMPLETE semantics ("injection complete", same as CGRA tiles):
+  CMD_COMPLETE is emitted only after every store accepted at
+  recv_mem_wr_req has left this node's NoC egress port. It does NOT
+  guarantee that the destination DataMemControllerRTL has committed the
+  store to its SPM bank: the fabric has no store acknowledgement today,
+  and CGRA tiles issuing remote stores provide the same (injection-level)
+  guarantee for their own CMD_COMPLETE. A host that must observe the
+  results through a different NoC path (e.g. CPU-issued CMD_LOAD_REQUEST)
+  is responsible for its own visibility fence. Destination-side store
+  acknowledgement is tracked as a fabric-wide follow-up.
+
+Out of scope for this shell (integration responsibilities):
+  - Partial reset: resetting only the wrapper/accelerator does not retire
+    stores, load responses, or CMD_COMPLETE packets already in the fabric,
+    a memory controller, or the CPU queue. Packets carry no job identity,
+    so the integration must quiesce the node before reusing it.
+  - Configuration-phase pacing: the ctrl_in_q pacing contract below also
+    applies before CMD_ACCEL_LAUNCH if the accelerator may issue memory
+    reads while still accepting CFG_WRITEs.
+
 Author : Cheng Tan
 """
 
@@ -299,6 +319,8 @@ class NoCAccelWrapperRTL(Component):
       # Port 2: Completion Notification to CPU node (VC 0).
       # Hold CMD_COMPLETE until every store accepted at recv_mem_wr_req has
       # exited send_to_inter_cgra_noc (including XbarRTL's internal FIFO).
+      # This is an injection-level guarantee, not destination commit (see
+      # the module docstring).
       s.xbar.recv[kCompleteIdx].val @= s.done_q.send.val & (s.pending_stores == PendingStoreCntType(0))
       s.done_q.send.rdy             @= s.xbar.recv[kCompleteIdx].rdy & (s.pending_stores == PendingStoreCntType(0))
       s.xbar.recv[kCompleteIdx].msg @= XbarPktType(
