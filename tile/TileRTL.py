@@ -147,6 +147,7 @@ class TileRTL(Component):
 
     # Constant queue.
     s.element.recv_const //= s.const_mem.send_const
+    s.const_mem.ctrl_addr_inport //= s.ctrl_mem.ctrl_addr_outport
 
     # Fu data <-> ctrl memory (eventually towards/from CPU via controller).
     s.element.send_to_ctrl_mem //= s.ctrl_mem.recv_from_element
@@ -243,6 +244,7 @@ class TileRTL(Component):
     def feed_pkt():
         s.ctrl_mem.recv_pkt_from_controller.msg @= CtrlPktType(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) # , 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         s.const_mem.recv_const.msg @= DataType(0, 0, 0, 0)
+        s.const_mem.recv_const_addr @= CtrlAddrType(0)
         s.ctrl_mem.recv_pkt_from_controller.val @= 0
         s.const_mem.recv_const.val @= 0
         s.recv_from_controller_pkt.rdy @= 0
@@ -267,6 +269,7 @@ class TileRTL(Component):
         elif s.recv_from_controller_pkt.val & (s.recv_from_controller_pkt.msg.payload.cmd == CMD_CONST):
             s.const_mem.recv_const.val @= 1
             s.const_mem.recv_const.msg @= s.recv_from_controller_pkt.msg.payload.data
+            s.const_mem.recv_const_addr @= s.recv_from_controller_pkt.msg.payload.ctrl_addr
             s.recv_from_controller_pkt.rdy @= s.const_mem.recv_const.rdy
 
     @update

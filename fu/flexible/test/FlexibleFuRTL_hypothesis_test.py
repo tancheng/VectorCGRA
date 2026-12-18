@@ -101,8 +101,8 @@ func_opt = {AdderRTL : OPT_ADD,
 
 @st.composite
 def inputs_strat(draw, functions):
-  input_a = draw(st.integers(0, 8), label="input_a")
-  input_b = draw(st.integers(0, 8), label="input_b")
+  input_a = draw(st.integers(0, 8))
+  input_b = draw(st.integers(0, 8))
   opt = draw(st.sampled_from([func_opt[function] for function in functions]))
   return input_a, input_b, opt
 

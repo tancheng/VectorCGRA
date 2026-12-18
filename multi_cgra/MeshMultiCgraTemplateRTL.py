@@ -2,11 +2,13 @@ from ..cgra.CgraRTL import CgraRTL
 from ..cgra.CgraTemplateRTL import CgraTemplateRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
+from ..lib.basic.val_rdy.queues import NormalQueueRTL
 from ..lib.messages import *
 from ..lib.opt_type import *
 from ..lib.util.data_struct_attr import *
 from pymtl3_net.meshnet.MeshNetworkRTL import MeshNetworkRTL
-from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos
+from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos, mk_ring_pos
 from typing import List
 
 class MeshMultiCgraTemplateRTL(Component):
@@ -24,6 +26,8 @@ class MeshMultiCgraTemplateRTL(Component):
 
         # Derives all types from CgraPayloadType.
         CgraDataType = CgraPayloadType.get_field_type(kAttrData)
+        data_nbits = CgraDataType.get_field_type(kAttrPayload).nbits
+        DmaDataType = mk_dma_data(128, 16, data_nbits)
         
         # Reconstructs packet types.
         # In heterogeneous multi-CGRA architectures, CtrlPktType and NocPktType
@@ -46,8 +50,6 @@ class MeshMultiCgraTemplateRTL(Component):
         s.num_cgras = cgra_rows * cgra_columns
         idTo2d_map = {}
 
-        # Mesh position takes column as argument first.
-        MeshPos = mk_mesh_pos(cgra_columns, cgra_rows)
         # s.num_tiles = per_cgra_rows * per_cgra_columns
         # CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
         DataAddrType = mk_bits(clog2(data_mem_size_global))
@@ -78,15 +80,31 @@ class MeshMultiCgraTemplateRTL(Component):
                                   FunctionUnit, FuList,
                                   id2validTiles[cgra_id], id2validLinks[cgra_id], id2dataSPM[cgra_id],
                                   controller2addr_map, idTo2d_map,
-                                  is_multi_cgra, cgra_id, max_per_cgra_rows, max_per_cgra_cols, max_num_rd_tiles, max_num_wr_tiles)
+                                  is_multi_cgra, cgra_id, max_per_cgra_rows, max_per_cgra_cols, max_num_rd_tiles, max_num_wr_tiles,
+                                  DmaDataType = DmaDataType)
                   for cgra_id in range(s.num_cgras)]
-        # Latency is 1.
-        s.mesh = MeshNetworkRTL(NocPktType, MeshPos, cgra_columns, cgra_rows, 1)
-
-        # Connections
-        for i in range(s.num_cgras):
-          s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
-          s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+        # Inter-CGRA NoC (latency is 1):
+        # pymtl3-net MeshNetworkRTL requires both dimensions >= 2 (clog2(1) == 0
+        # breaks MeshPos/MeshRouteUnitRTL). For 1D multi-CGRA arrays (1xN,
+        # num_cgras >= 2), use RingNetworkRTL which routes natively on NocPktType.dst.
+        # For a 1x1 array, use a buffered loopback so local commands traversing
+        # ControllerRTL's NoC crossbar still deliver without stalling.
+        if cgra_rows >= 2 and cgra_columns >= 2:
+          MeshPos = mk_mesh_pos(cgra_columns, cgra_rows)
+          s.mesh = MeshNetworkRTL(NocPktType, MeshPos, cgra_columns, cgra_rows, 1)
+          for i in range(s.num_cgras):
+            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
+            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+        elif s.num_cgras >= 2:
+          RingPos = mk_ring_pos(s.num_cgras)
+          s.mesh = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, 1)
+          for i in range(s.num_cgras):
+            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
+            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+        else:
+          s.mesh = NormalQueueRTL(NocPktType, 2)
+          s.mesh.recv //= s.cgra[0].send_to_inter_cgra_noc
+          s.mesh.send //= s.cgra[0].recv_from_inter_cgra_noc
 
         # Connects controller id.
         for cgra_id in range(s.num_cgras):
@@ -244,5 +262,6 @@ class MeshMultiCgraTemplateRTL(Component):
     def line_trace(s):
       res = "||\n".join([(("\n\n[cgra_"+str(i)+": ") + x.line_trace())
                       for (i,x) in enumerate(s.cgra)])
-      res += " ## mesh: " + s.mesh.line_trace()
+      if hasattr(s, 'mesh'):
+        res += " ## mesh: " + s.mesh.line_trace()
       return res

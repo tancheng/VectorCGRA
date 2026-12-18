@@ -1,0 +1,14 @@
+multi_cgra_defaults:
+  rows: 1
+  columns: 1
+
+cgra_defaults:
+  rows: 2
+  columns: 2
+  configMemSize: 8
+
+# Integer-only tiles (no FP units, which require a 32-bit payload), so that the
+# datapath width can be reduced, e.g., for quick physical-design exploration.
+tile_defaults:
+  num_registers: 16
+  fu_types: ["add", "mul", "logic", "cmp", "sel", "shift", "phi", "constant", "grant", "loop_control", "mem", "return"]

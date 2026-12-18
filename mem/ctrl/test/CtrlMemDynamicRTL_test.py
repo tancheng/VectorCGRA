@@ -332,3 +332,79 @@ def test_return():
                    total_ctrl_steps_val,
                    RetRTL)
   run_sim(th)
+
+def test_terminate_clears_prologue_count():
+  data_nbits = 16
+  DataType = mk_data(data_nbits, 1)
+  ctrl_mem_size = 4
+  num_fu_inports = 2
+  num_fu_outports = 2
+  num_tile_inports = 4
+  num_tile_outports = 4
+  num_tiles = 4
+  data_mem_size_global = 16
+  DataAddrType = mk_bits(clog2(data_mem_size_global))
+  num_registers_per_reg_bank = 16
+
+  CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
+  CtrlType = mk_ctrl(num_fu_inports,
+                     num_fu_outports,
+                     num_tile_inports,
+                     num_tile_outports,
+                     num_registers_per_reg_bank)
+  CgraPayloadType = mk_cgra_payload(DataType,
+                                    DataAddrType,
+                                    CtrlType,
+                                    CtrlAddrType)
+  IntraCgraPktType = mk_intra_cgra_pkt(1, 1, num_tiles, CgraPayloadType)
+
+  FuInType = mk_bits(clog2(num_fu_inports + 1))
+  TileInType = mk_bits(clog2(num_tile_inports + num_fu_inports + 1))
+  FuOutType = mk_bits(clog2(num_fu_outports + 1))
+  num_routing_outports = num_tile_outports + num_fu_inports
+  no_fu_in = [FuInType(0)] * num_fu_inports
+  no_routing = [TileInType(0)] * num_routing_outports
+  no_fu_xbar = [FuOutType(0)] * num_routing_outports
+  # The first routing xbar outport of 2 selects routing xbar input 1; the first fu xbar outport of 1 selects fu xbar input 1.
+  routing_xbar_sel = [TileInType(2)] + no_routing[1:]
+  fu_xbar_sel = [FuOutType(1)] + no_fu_xbar[1:]
+
+  def ctrl_pkt(cmd, ctrl_addr, count, ctrl = CtrlType(OPT_NAH, no_fu_in, no_routing, no_fu_xbar)):
+    #                       src  dst  src cgra  dst cgra  src x  src y  dst x  dst y  opq  vc
+    return IntraCgraPktType(0,   1,   0,        0,        0,     0,     0,     0,     0,   0,
+                            CgraPayloadType(cmd, data = DataType(count, 1), ctrl = ctrl, ctrl_addr = ctrl_addr))
+
+  def send(dut, pkt):
+    dut.recv_pkt_from_controller.msg @= pkt
+    dut.recv_pkt_from_controller.val @= 1
+    dut.sim_eval_combinational()
+    assert dut.recv_pkt_from_controller.rdy
+    dut.sim_tick()
+    dut.recv_pkt_from_controller.val @= 0
+
+  def counts(dut):
+    return (int(dut.prologue_count_outport_fu),
+            int(dut.prologue_count_outport_fu_crossbar[0][1]),
+            int(dut.prologue_count_outport_routing_crossbar[0][1]))
+
+  dut = CtrlMemDynamicRTL(IntraCgraPktType,
+                          ctrl_mem_size, num_fu_inports, num_fu_outports,
+                          num_tile_inports, num_tile_outports, 1, num_tiles)
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.sim_tick()
+
+  # Slot 0 is read: fu prologue count, fu xbar prologue count, routing xbar prologue count.
+  send(dut, ctrl_pkt(CMD_CONFIG_PROLOGUE_FU, 0, 3))
+  send(dut, ctrl_pkt(CMD_CONFIG_PROLOGUE_FU_CROSSBAR, 0, 2, CtrlType(OPT_NAH, no_fu_in, no_routing, fu_xbar_sel)))
+  send(dut, ctrl_pkt(CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR, 0, 5, CtrlType(OPT_NAH, no_fu_in, routing_xbar_sel, no_fu_xbar)))
+  dut.sim_tick()
+  assert counts(dut) == (3, 2, 5)
+
+  # A prologue packet right behind the terminate is kept.
+  send(dut, ctrl_pkt(CMD_TERMINATE, 0, 0))
+  send(dut, ctrl_pkt(CMD_CONFIG_PROLOGUE_FU, 1, 4))
+  dut.sim_tick()
+  assert counts(dut) == (0, 0, 0)
+  assert int(dut.prologue_count_reg_fu[1]) == 4
