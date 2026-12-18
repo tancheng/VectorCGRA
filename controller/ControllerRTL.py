@@ -573,12 +573,18 @@ class ControllerRTL(Component):
         #   # TODO: Handle other cmd types.
         #   assert(False)
 
-      # WARNING
-      # A possible conflict occurs when dma_done.valis True and the received message is CMD_COMPLETEat the same time,
-      # that is, when a DMA command and CMD_COMPLETE appear in the same clock cycle.
-      # In this case, both require the CGRA to send a return signal to the CPU, which may causes a conflict.
+      # send_to_cpu_pkt_queue has two producers: the NoC (CMD_COMPLETE and
+      # CPU-bound CMD_LOAD_RESPONSE) and the DMA engine (CMD_DMA_DONE).
+      # When both are valid in the same cycle, DMA wins and the NoC packet
+      # is stalled (rdy = 0) so it is retried next cycle instead of being
+      # handshaken and silently dropped.
       # Related discussion: https://github.com/tancheng/VectorCGRA/pull/293#discussion_r3418482217
       if has_dma_ports & s.dma_done.val:
+        if s.recv_from_inter_cgra_noc.val & \
+           ((s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_COMPLETE) |
+            ((s.recv_from_inter_cgra_noc.msg.payload.cmd == CMD_LOAD_RESPONSE) &
+             (s.recv_from_inter_cgra_noc.msg.dst_tile_id == num_tiles))):
+          s.recv_from_inter_cgra_noc.rdy @= 0
         s.dma_done.rdy @= s.send_to_cpu_pkt_queue.recv.rdy
         s.send_to_cpu_pkt_queue.recv.val @= 1
         s.send_to_cpu_pkt_queue.recv.msg @= \
