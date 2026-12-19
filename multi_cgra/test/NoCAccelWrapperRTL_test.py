@@ -455,3 +455,77 @@ def test_noc_accel_wrapper_store_before_complete_under_stall(cmdline_opts):
 
   assert emitted_cmds == [CMD_STORE_REQUEST, CMD_COMPLETE], \
       f"Expected [STORE, COMPLETE], got {emitted_cmds}"
+
+
+def _run_same_cycle_store_and_done(cmdline_opts, stall_cycles, num_prior_stores):
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+  AccelMemWrType = mk_accel_mem_wr_req(DataAddrType, DataType)
+
+  controller2addr_map = {0: [0, 31], 1: [32, 63], 2: [64, 95], 3: [96, 127]}
+  idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
+
+  dut = NoCAccelWrapperRTL(PktType, 2, 2, controller2addr_map, idTo2d_map)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+
+  dut.node_id                      @= 3
+  dut.recv_from_inter_cgra_noc.val @= 0
+  dut.send_cfg_write.rdy           @= 1
+  dut.send_launch.rdy              @= 1
+  dut.send_mem_rd_resp.rdy         @= 1
+  dut.recv_mem_rd_req.val          @= 0
+  dut.send_to_inter_cgra_noc.rdy   @= 1 if stall_cycles == 0 else 0
+
+  emitted_cmds = []
+  def tick():
+    dut.sim_eval_combinational()
+    if dut.send_to_inter_cgra_noc.val & dut.send_to_inter_cgra_noc.rdy:
+      emitted_cmds.append(int(dut.send_to_inter_cgra_noc.msg.payload.cmd))
+    dut.sim_tick()
+
+  # Optionally back up the store path first so the final store sits behind
+  # earlier ones while done becomes eligible.
+  for i in range(num_prior_stores):
+    dut.recv_mem_wr_req.val @= 1
+    dut.recv_mem_wr_req.msg @= AccelMemWrType(32 + i, DataType(i, 1))
+    dut.recv_done.val       @= 0
+    dut.sim_eval_combinational()
+    assert dut.recv_mem_wr_req.rdy == 1
+    tick()
+
+  # The final store and done handshake in the SAME cycle (allowed by the
+  # accelerator-side contract).
+  dut.recv_mem_wr_req.val @= 1
+  dut.recv_mem_wr_req.msg @= AccelMemWrType(40, DataType(123, 1))
+  dut.recv_done.val       @= 1
+  dut.recv_done.msg       @= b1(1)
+  dut.sim_eval_combinational()
+  assert dut.recv_mem_wr_req.rdy == 1
+  assert dut.recv_done.rdy == 1
+  tick()
+  dut.recv_mem_wr_req.val @= 0
+  dut.recv_done.val       @= 0
+
+  num_expected = num_prior_stores + 2
+  for cycle in range(30):
+    if cycle >= stall_cycles:
+      dut.send_to_inter_cgra_noc.rdy @= 1
+    tick()
+    if len(emitted_cmds) == num_expected:
+      break
+
+  expected = [CMD_STORE_REQUEST] * (num_prior_stores + 1) + [CMD_COMPLETE]
+  assert emitted_cmds == expected, \
+      f"Expected {expected}, got {emitted_cmds}"
+
+
+def test_noc_accel_wrapper_same_cycle_store_and_done(cmdline_opts):
+  """A store handshaken in the same cycle as done must still precede
+  CMD_COMPLETE, with and without NoC backpressure."""
+  for stall_cycles in [0, 3]:
+    for num_prior_stores in [0, 2]:
+      _run_same_cycle_store_and_done(cmdline_opts, stall_cycles,
+                                     num_prior_stores)

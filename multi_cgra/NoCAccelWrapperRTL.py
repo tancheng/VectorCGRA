@@ -17,6 +17,11 @@ Outbound (Accelerator -> NoC, arbitrated via XbarRTL):
   - recv_done (b1)                -> CMD_COMPLETE      (VC 0, to CPU node;
                                      held while wr_req_q has pending stores)
 
+Accelerator-side contract:
+  Every recv_mem_wr_req handshake belonging to a job must occur no later
+  than that job's recv_done handshake (the same cycle is allowed). A store
+  handed off after done is outside the job and may trail CMD_COMPLETE.
+
 CMD_COMPLETE semantics ("injection complete", same as CGRA tiles):
   CMD_COMPLETE is emitted only after every store accepted at
   recv_mem_wr_req has left this node's NoC egress port. It does NOT
