@@ -20,7 +20,7 @@ from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..NoCAccelWrapperRTL import NoCAccelWrapperRTL
 from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
-from ...lib.cmd_type import (CMD_ACCEL_CFG_WRITE, CMD_ACCEL_LAUNCH,
+from ...lib.cmd_type import (CMD_CONFIG, CMD_LAUNCH,
                              CMD_COMPLETE, CMD_LOAD_REQUEST,
                              CMD_LOAD_RESPONSE, CMD_PAUSE,
                              CMD_STORE_REQUEST)
@@ -136,7 +136,7 @@ def mk_common_types(cgra_rows = 2, cgra_cols = 2, num_tiles = 4,
 #-------------------------------------------------------------------------
 
 def test_noc_accel_wrapper_inbound(cmdline_opts):
-  """Tests inbound NoC decoding: CFG_WRITE, LAUNCH, LOAD_RESPONSE, and drop."""
+  """Tests inbound NoC decoding: CMD_CONFIG (CSR write), CMD_LAUNCH, LOAD_RESPONSE, and drop."""
   DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
       mk_common_types()
   AccelCfgType   = mk_accel_cfg_write(DataAddrType, DataType)
@@ -153,13 +153,13 @@ def test_noc_accel_wrapper_inbound(cmdline_opts):
   from_noc_pkts = [
       # CSR[0] = 16
       PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
-              PayloadType(CMD_ACCEL_CFG_WRITE, DataType(16, 1), 0, CtrlType(), 0, 0)),
+              PayloadType(CMD_CONFIG, DataType(16, 1), 0, CtrlType(), 0, 0)),
       # CSR[3] = 256
       PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
-              PayloadType(CMD_ACCEL_CFG_WRITE, DataType(256, 1), 3, CtrlType(), 0, 0)),
+              PayloadType(CMD_CONFIG, DataType(256, 1), 3, CtrlType(), 0, 0)),
       # Launch
       PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
-              PayloadType(CMD_ACCEL_LAUNCH, DataType(0, 0), 0, CtrlType(), 0, 0)),
+              PayloadType(CMD_LAUNCH, DataType(0, 0), 0, CtrlType(), 0, 0)),
       # Unrecognized command (must be safely drained without stalling)
       PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
               PayloadType(CMD_PAUSE, DataType(0, 0), 0, CtrlType(), 0, 0)),
@@ -341,7 +341,7 @@ def test_noc_accel_wrapper_invalid_addr_map():
 
 
 def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
-  """Filling ctrl_in_q (CFG_WRITE + LAUNCH) must not stall a following CMD_LOAD_RESPONSE."""
+  """Filling ctrl_in_q (CMD_CONFIG + CMD_LAUNCH) must not stall a following CMD_LOAD_RESPONSE."""
   DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
       mk_common_types()
   AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
@@ -357,9 +357,9 @@ def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
   dut.sim_reset()
 
   cfg_pkt    = PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
-                       PayloadType(CMD_ACCEL_CFG_WRITE, DataType(16, 1), 0, CtrlType(), 0, 0))
+                       PayloadType(CMD_CONFIG, DataType(16, 1), 0, CtrlType(), 0, 0))
   launch_pkt = PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
-                       PayloadType(CMD_ACCEL_LAUNCH, DataType(), 0, CtrlType(), 0, 0))
+                       PayloadType(CMD_LAUNCH, DataType(), 0, CtrlType(), 0, 0))
   resp_pkt   = PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 2,
                        PayloadType(CMD_LOAD_RESPONSE, DataType(99, 1), 70, CtrlType(), 0, 0))
 
@@ -375,7 +375,7 @@ def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
   dut.recv_mem_wr_req.msg        @= AccelMemWrType(DataAddrType(0), DataType())
   dut.recv_done.val              @= 0
 
-  # Fill ctrl_in_q to capacity (depth 2: CFG_WRITE + LAUNCH), then inject
+  # Fill ctrl_in_q to capacity (depth 2: CMD_CONFIG + CMD_LAUNCH), then inject
   # LOAD_RESPONSE. Even with ctrl_in_q full, LOAD_RESPONSE enters resp_in_q.
   for pkt in [cfg_pkt, launch_pkt, resp_pkt]:
     dut.recv_from_inter_cgra_noc.val @= 1
@@ -396,7 +396,7 @@ def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):
     dut.sim_tick()
 
   assert got_resp == (70, 99), f"Expected (70, 99), got {got_resp}"
-  assert dut.send_cfg_write.val == 1, "Blocked CFG_WRITE should still be at head of ctrl_in_q."
+  assert dut.send_cfg_write.val == 1, "Blocked CMD_CONFIG should still be at head of ctrl_in_q."
 
 
 def test_noc_accel_wrapper_store_before_complete_under_stall(cmdline_opts):
