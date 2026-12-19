@@ -70,7 +70,7 @@ class ContextSwitchRTL(Component):
     @update
     def update_msg():
       # Update condition.
-      s.progress_reg_is_null @= (s.progress_reg == DataType(0, 0))
+      s.progress_reg_is_null @= (s.progress_reg == DataType())
       s.is_pausing @= (s.status_reg == STATUS_PAUSING)
       s.is_preserving @= (s.status_reg == STATUS_PRESERVING)
       s.is_resuming @= (s.status_reg == STATUS_RESUMING)
@@ -84,14 +84,14 @@ class ContextSwitchRTL(Component):
       # time execution, this output should be replaced with the value in progress_reg.
       if (s.is_pausing & s.is_executing_phi):
         s.overwrite_fu_outport.val @= 1
-        s.overwrite_fu_outport.msg @= DataType(0, 0)
+        s.overwrite_fu_outport.msg @= DataType()
       elif (~s.progress_reg_is_null & s.is_resuming & s.is_executing_phi & \
               s.progress_in.predicate & s.progress_in_val):
         s.overwrite_fu_outport.val @= 1
         s.overwrite_fu_outport.msg @= s.progress_reg
       else:
         s.overwrite_fu_outport.val @= 0
-        s.overwrite_fu_outport.msg @= DataType(0, 0)
+        s.overwrite_fu_outport.msg @= DataType()
 
     @update_ff
     def update_regs():
@@ -114,7 +114,7 @@ class ContextSwitchRTL(Component):
       elif (~s.progress_reg_is_null & s.is_resuming & s.is_executing_phi & \
               s.progress_in.predicate & s.progress_in_val):
         # Clears the register at next clock cycle if progress is resumed.
-        s.progress_reg <<= DataType(0, 0)
+        s.progress_reg <<= DataType()
       else:
         # Keeps the progress.
         s.progress_reg <<= s.progress_reg

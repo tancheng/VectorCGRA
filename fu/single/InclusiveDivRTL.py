@@ -17,18 +17,16 @@ class InclusiveDivRTL(Fu):
 
   def construct(s, CtrlPktType, num_inports, num_outports, latency = 2, vector_factor_power = 0):
 
-    super(InclusiveDivRTL, s).construct(CtrlPktType, num_inports, num_outports, latency, vector_factor_power)
-    
-    num_entries = 2
-    num_cycles = latency
-    FuInType = mk_bits(clog2(num_inports + 1))
-    CountType = mk_bits(clog2(num_entries + 1))
+    super(InclusiveDivRTL, s).construct(CtrlPktType, num_inports, num_outports, latency, vector_factor_power, custom_vector_control = True)
 
+    FuInType = mk_bits(clog2(num_inports + 1))
     s.in0 = Wire(FuInType)
     s.in1 = Wire(FuInType)
 
-    # TODO: how to parameterize the bit widths
-    s.div = Div(WIDTH = 32, CYCLE = num_cycles)
+    width = s.DataType.get_field_type('payload').nbits
+    s.div = Div(WIDTH = width, CYCLE = latency)
+    s.div.advance //= s.vector_step
+    s.vector_reset //= s.reset
 
     idx_nbits = clog2(num_inports)
     s.in0_idx = Wire(idx_nbits)
@@ -65,37 +63,31 @@ class InclusiveDivRTL(Fu):
         if s.recv_opt.msg.fu_in[1] != 0:
           s.in1 @= zext(s.recv_opt.msg.fu_in[1] - 1, FuInType)
 
-      if s.recv_opt.val:
-        if (s.recv_opt.msg.operation == OPT_DIV_INCLUSIVE_START) | (s.recv_opt.msg.operation == OPT_REM_INCLUSIVE_START):
+      # Other scheduled operations can occupy slots between START and END.
+      s.vector_step @= s.recv_opt.val
+      s.div.dividend @= 0
+      s.div.divisor @= 0
+      op = s.recv_opt.msg.operation
+      start = (op == OPT_DIV_INCLUSIVE_START) | (op == OPT_REM_INCLUSIVE_START)
+      end = (op == OPT_DIV_INCLUSIVE_END) | (op == OPT_REM_INCLUSIVE_END)
+      if s.recv_opt.val & (start | end):
+        if start:
           s.div.dividend @= s.recv_in[s.in0_idx].msg.payload
           s.div.divisor @= s.recv_in[s.in1_idx].msg.payload
-          s.send_out[0].msg.payload @= 0
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-        elif (s.recv_opt.msg.operation == OPT_DIV_INCLUSIVE_END) | (s.recv_opt.msg.operation == OPT_REM_INCLUSIVE_END):
-          if s.recv_opt.msg.operation == OPT_DIV_INCLUSIVE_END:
-            s.send_out[0].msg.payload @= s.div.quotient
-          else:
-            s.send_out[0].msg.payload @= s.div.remainder
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
         else:
-          for j in range(num_outports):
-            s.send_out[j].val @= b1(0)
-          s.recv_opt.rdy @= 0
-          s.recv_in[s.in0_idx].rdy @= 0
-          s.recv_in[s.in1_idx].rdy @= 0
+          s.send_out[0].msg.payload @= s.div.quotient if op == OPT_DIV_INCLUSIVE_END else s.div.remainder
+        s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
+                                       s.recv_in[s.in1_idx].msg.predicate & \
+                                       s.reached_vector_factor
+        s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
+        s.send_out[0].val @= s.recv_all_val
+
+        # Reuse the divisor across the batch. Advance the pipeline and the
+        # vector counter together only when this slot is accepted.
+        fire = s.recv_all_val & s.send_out[0].rdy
+        s.recv_in[s.in0_idx].rdy @= fire
+        s.recv_opt.rdy @= fire
+        s.vector_step @= fire
 
 
 class Div( VerilogPlaceholder, Component ):
@@ -104,6 +96,7 @@ class Div( VerilogPlaceholder, Component ):
   def construct( s, WIDTH = 32, CYCLE = 8 ):
 
     # Interface
+    s.advance = InPort(b1)
     s.dividend              = InPort ( WIDTH )
     s.divisor               = InPort ( WIDTH )
     s.quotient              = OutPort ( WIDTH )
@@ -113,6 +106,7 @@ class Div( VerilogPlaceholder, Component ):
     from os import path
     srcdir = path.dirname(__file__) + path.sep
 
+    s.set_metadata( VerilogPlaceholderPass.params, {'WIDTH': WIDTH, 'CYCLE': CYCLE} )
     s.set_metadata( VerilogPlaceholderPass.src_file, srcdir + 'division.v' )
     s.set_metadata( VerilogPlaceholderPass.top_module, 'pipeline_division' )
     # s.set_metadata( VerilogPlaceholderPass.v_include, [ srcdir ] )

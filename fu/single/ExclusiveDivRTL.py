@@ -15,46 +15,43 @@ from pymtl3.passes.backends.verilog import *
 
 class ExclusiveDivRTL(Fu):
 
-  def construct(s, CtrlPktType, num_inports, num_outports, latency = 4, vector_factor_power = 0):
+  def construct(s, CtrlPktType, num_inports, num_outports, latency = 4, vector_factor_power = 0, pipelined = False):
 
-    super(ExclusiveDivRTL, s).construct(CtrlPktType, num_inports, num_outports, latency, vector_factor_power)
-
-    num_entries = 2
-    num_cycles = latency
+    super(ExclusiveDivRTL, s).construct(CtrlPktType, num_inports, num_outports, latency, vector_factor_power, custom_vector_control = True)
 
     FuInType = mk_bits(clog2(num_inports + 1))
-    CountType = mk_bits(clog2(num_entries + 1))
 
     s.in0 = Wire(FuInType)
     s.in1 = Wire(FuInType)
 
-    # TODO: how to parameterize the bit widths
-    s.div = Div(WIDTH = 32, CYCLE = num_cycles)
+    width = s.DataType.get_field_type('payload').nbits
+    s.div = Div(WIDTH = width, CYCLE = latency, pipelined = pipelined)
 
     idx_nbits = clog2(num_inports)
     s.in0_idx = Wire(idx_nbits)
     s.in1_idx = Wire(idx_nbits)
-    LatencyType = mk_bits(clog2(latency) + 1)
+    last_cycle = latency - 1
+    LatencyType = mk_bits(max(1, clog2(latency)))
     s.cur_cycle = Wire(LatencyType)
 
     s.in0_idx //= s.in0[0:idx_nbits]
     s.in1_idx //= s.in1[0:idx_nbits]
 
     s.recv_all_val = Wire(1)
-    s.do_div       = Wire(1)
+    s.vector_reset //= lambda: s.reset | s.clear
+    if not pipelined:
+      s.div.first //= lambda: s.cur_cycle == 0
+    s.div.advance //= lambda: s.recv_all_val & (s.cur_cycle != last_cycle)
 
     @update_ff
-    def comb_ff():
-      if (s.cur_cycle == latency - 1) & s.send_out[0].rdy:
-          s.cur_cycle <<= 0
-      elif s.cur_cycle == latency - 1:
-        s.cur_cycle <<= s.cur_cycle
-      elif s.do_div:
-        s.cur_cycle <<= s.cur_cycle + 1
-      elif (s.recv_all_val & (s.recv_opt.msg.operation == OPT_DIV)):
-        s.cur_cycle <<= 1
-      else:
+    def count_cycles():
+      if s.reset | s.clear:
         s.cur_cycle <<= 0
+      elif s.recv_all_val:
+        if s.cur_cycle != last_cycle:
+          s.cur_cycle <<= s.cur_cycle + 1
+        elif s.send_out[0].rdy:
+          s.cur_cycle <<= 0
 
     @update
     def comb_logic():
@@ -82,39 +79,43 @@ class ExclusiveDivRTL(Fu):
         if s.recv_opt.msg.fu_in[1] != 0:
           s.in1 @= zext(s.recv_opt.msg.fu_in[1] - 1, FuInType)
 
-      if s.recv_opt.val:
-        if (s.recv_opt.msg.operation == OPT_DIV) | (s.recv_opt.msg.operation == OPT_REM):
-          s.div.dividend @= s.recv_in[s.in0_idx].msg.payload
-          s.div.divisor @= s.recv_in[s.in1_idx].msg.payload
-          if s.recv_opt.msg.operation == OPT_DIV:
-            s.send_out[0].msg.payload @= s.div.quotient
-          else:
-            s.send_out[0].msg.payload @= s.div.remainder
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= (latency - 1 == s.cur_cycle)
-          s.recv_in[s.in0_idx].rdy @= s.send_out[0].val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.send_out[0].val & s.send_out[0].rdy
-          s.do_div @= 1
-          s.recv_opt.rdy @= s.send_out[0].val & s.send_out[0].rdy
+      # Other FUs' controls still mark vector boundaries. A division marks
+      # its boundary only once, when the result is accepted.
+      s.vector_step @= s.recv_opt.val
+      # Other operations share the PE inputs. Keep the divider idle for them.
+      s.div.dividend @= 0
+      s.div.divisor @= 0
+      op = s.recv_opt.msg.operation
+      if s.recv_opt.val & ((op == OPT_DIV) | (op == OPT_REM) | (op == OPT_DIV_CONST)):
+        s.div.dividend @= s.recv_in[s.in0_idx].msg.payload
+        s.div.divisor @= s.recv_in[s.in1_idx].msg.payload
+        divisor_valid = s.recv_in[s.in1_idx].val
+        divisor_pred = s.recv_in[s.in1_idx].msg.predicate
+        if op == OPT_DIV_CONST:
+          s.div.divisor @= s.recv_const.msg.payload
+          divisor_valid = s.recv_const.val
+          divisor_pred = s.recv_const.msg.predicate
+
+        s.recv_all_val @= s.recv_in[s.in0_idx].val & divisor_valid
+        s.send_out[0].msg.payload @= s.div.remainder if op == OPT_REM else s.div.quotient
+        s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & divisor_pred & s.reached_vector_factor
+        s.send_out[0].val @= s.recv_all_val & (s.cur_cycle == last_cycle) & ~s.clear & ~s.reset
+        fire = s.send_out[0].val & s.send_out[0].rdy
+        s.vector_step @= fire
+        s.recv_opt.rdy @= fire
+        s.recv_in[s.in0_idx].rdy @= fire
+        if op == OPT_DIV_CONST:
+          s.recv_const.rdy @= fire
         else:
-          for j in range(num_outports):
-            s.send_out[j].val @= b1(0)
-          s.recv_opt.rdy @= 0
-          s.recv_in[s.in0_idx].rdy @= 0
-          s.recv_in[s.in1_idx].rdy @= 0
-          s.do_div @= 0
-      else:
-        s.do_div @= 0
+          s.recv_in[s.in1_idx].rdy @= fire
 
 class Div( VerilogPlaceholder, Component ):
 
   # Constructor
-  def construct( s, WIDTH = 32, CYCLE = 8 ):
+  def construct( s, WIDTH = 32, CYCLE = 8, pipelined = True ):
 
     # Interface
+    s.advance = InPort(b1)
     s.dividend              = InPort ( WIDTH )
     s.divisor              = InPort ( WIDTH )
 
@@ -123,14 +124,16 @@ class Div( VerilogPlaceholder, Component ):
 
     # Configurations
     from os import path
-    srcdir = path.dirname(__file__) + path.sep
-
-    s.set_metadata( VerilogPlaceholderPass.src_file, srcdir + 'division.v' )
-    s.set_metadata( VerilogPlaceholderPass.top_module, 'pipeline_division' )
-    s.set_metadata( VerilogPlaceholderPass.v_include, [ srcdir ] )
-    # s.set_metadata( VerilogPlaceholderPass.v_libs, [
-    #   srcdir + 'division.v',
-    # ])
+    if pipelined:
+      module = 'pipeline_division'
+      filename = 'division.v'
+    else:
+      s.first = InPort(b1)
+      module = 'iterative_division'
+      filename = 'iterative_division.v'
+    s.set_metadata( VerilogPlaceholderPass.params, {'WIDTH': WIDTH, 'CYCLE': CYCLE} )
+    s.set_metadata( VerilogPlaceholderPass.src_file, path.join(path.dirname(__file__), filename) )
+    s.set_metadata( VerilogPlaceholderPass.top_module, module )
     s.set_metadata( VerilogPlaceholderPass.has_clk, True )
     s.set_metadata( VerilogPlaceholderPass.has_reset, True )
 
