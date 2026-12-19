@@ -7,8 +7,11 @@ accelerator RTL to the Multi-CGRA inter-CGRA NoC (`InterCgraPktType`).
 
 Inbound (NoC -> Accelerator, separated control & response queues to
 prevent head-of-line blocking when an accelerator is busy):
-  - CMD_ACCEL_CFG_WRITE -> send_cfg_write (reg_addr=data_addr, data=data)
-  - CMD_ACCEL_LAUNCH    -> send_launch (b1(1))
+  - CMD_CONFIG          -> send_cfg_write (reg_addr=data_addr, data=data)
+  - CMD_LAUNCH          -> send_launch (b1(1))
+  CMD_CONFIG / CMD_LAUNCH are the same opcodes CGRA nodes use; the payload
+  meaning is defined by the destination node (see lib/cmd_type.py). On an
+  accelerator node, CMD_CONFIG carries a CSR write rather than a ctrl word.
   - CMD_LOAD_RESPONSE   -> send_mem_rd_resp (addr=data_addr, data=data)
 
 Outbound (Accelerator -> NoC, arbitrated via XbarRTL):
@@ -39,8 +42,8 @@ Out of scope for this shell (integration responsibilities):
     a memory controller, or the CPU queue. Packets carry no job identity,
     so the integration must quiesce the node before reusing it.
   - Configuration-phase pacing: the ctrl_in_q pacing contract below also
-    applies before CMD_ACCEL_LAUNCH if the accelerator may issue memory
-    reads while still accepting CFG_WRITEs.
+    applies before CMD_LAUNCH if the accelerator may issue memory
+    reads while still accepting CMD_CONFIG CSR writes.
 
 Author : Cheng Tan
 """
@@ -52,7 +55,7 @@ from pymtl3_net.xbar.XbarRTL import XbarRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.basic.val_rdy.queues import NormalQueueRTL
-from ..lib.cmd_type import (CMD_ACCEL_CFG_WRITE, CMD_ACCEL_LAUNCH,
+from ..lib.cmd_type import (CMD_CONFIG, CMD_LAUNCH,
                             CMD_COMPLETE, CMD_LOAD_REQUEST,
                             CMD_LOAD_RESPONSE, CMD_STORE_REQUEST)
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
@@ -177,13 +180,13 @@ class NoCAccelWrapperRTL(Component):
     #---------------------------------------------------------------------
     # Buffering & Arbitration
     # Separate control and load-response ingress queues prevent a blocked
-    # CFG_WRITE / LAUNCH from stalling in-flight CMD_LOAD_RESPONSE packets.
+    # CMD_CONFIG / CMD_LAUNCH from stalling in-flight CMD_LOAD_RESPONSE packets.
     # Producer contract: pymtl3-net exposes a single val/rdy ejection port
     # per node without per-VC ready wires. A host job batch consists of
-    # zero or more CMD_ACCEL_CFG_WRITE packets followed by one terminal
-    # CMD_ACCEL_LAUNCH. After sending CMD_ACCEL_LAUNCH and before receiving
+    # zero or more CMD_CONFIG packets followed by one terminal
+    # CMD_LAUNCH. After sending CMD_LAUNCH and before receiving
     # CMD_COMPLETE, the host must keep total in-flight/unconsumed control
-    # packets (CMD_ACCEL_CFG_WRITE + CMD_ACCEL_LAUNCH combined) strictly
+    # packets (CMD_CONFIG + CMD_LAUNCH combined) strictly
     # <= ctrl_in_q depth (2) (typically 0 by waiting for CMD_COMPLETE
     # before starting the next batch), matching ControllerRTL's contract.
     #---------------------------------------------------------------------
@@ -215,8 +218,8 @@ class NoCAccelWrapperRTL(Component):
 
       if s.recv_from_inter_cgra_noc.val:
         cmd = s.recv_from_inter_cgra_noc.msg.payload.cmd
-        if (cmd == CmdType(CMD_ACCEL_CFG_WRITE)) | \
-           (cmd == CmdType(CMD_ACCEL_LAUNCH)):
+        if (cmd == CmdType(CMD_CONFIG)) | \
+           (cmd == CmdType(CMD_LAUNCH)):
           s.ctrl_in_q.recv.val           @= 1
           s.recv_from_inter_cgra_noc.rdy @= s.ctrl_in_q.recv.rdy
         elif cmd == CmdType(CMD_LOAD_RESPONSE):
@@ -240,12 +243,12 @@ class NoCAccelWrapperRTL(Component):
       if s.ctrl_in_q.send.val:
         pkt = s.ctrl_in_q.send.msg
         cmd = pkt.payload.cmd
-        if cmd == CmdType(CMD_ACCEL_CFG_WRITE):
+        if cmd == CmdType(CMD_CONFIG):
           s.send_cfg_write.val @= 1
           s.send_cfg_write.msg @= AccelCfgWriteType(pkt.payload.data_addr,
                                                     pkt.payload.data)
           s.ctrl_in_q.send.rdy @= s.send_cfg_write.rdy
-        elif cmd == CmdType(CMD_ACCEL_LAUNCH):
+        elif cmd == CmdType(CMD_LAUNCH):
           s.send_launch.val    @= 1
           s.send_launch.msg    @= b1(1)
           s.ctrl_in_q.send.rdy @= s.send_launch.rdy
