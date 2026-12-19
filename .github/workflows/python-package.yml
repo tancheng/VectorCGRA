@@ -80,6 +80,8 @@ jobs:
         source ${HOME}/venv/bin/activate
         # CtrlMemDynamicRTL
         pytest ../mem/ctrl/test/CtrlMemDynamicRTL_test.py -xvs
+        # FlexibleFuRTL & FuOutMuxRTL translation.
+        pytest ../fu/flexible/test/FuOutMuxRTL_test.py ../fu/flexible/test/FlexibleFuRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Tile translation.
         pytest ../tile/test/TileRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Controller
