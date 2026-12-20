@@ -75,13 +75,16 @@ class LoopControlRTL( Fu ):
     s.loop_initialized_reg = Wire( b1 )
     s.out0_accepted        = Wire( b1 )
     s.out1_accepted        = Wire( b1 )
+    s.vf_held              = Wire( b1 )
+    s.held_reached_vf      = Wire( b1 )
 
     # Combinational datapath & handshake signals
 
-    s.inputs_valid = Wire( b1 )
-    s.next_index   = Wire( PayloadType )
-    s.loop_valid   = Wire( PredicateType )
-    s.fire         = Wire( b1 )
+    s.inputs_valid   = Wire( b1 )
+    s.eff_reached_vf = Wire( b1 )
+    s.next_index     = Wire( PayloadType )
+    s.loop_valid     = Wire( PredicateType )
+    s.fire           = Wire( b1 )
 
     #---------------------------------------------------------------------
     # Operand index decode
@@ -126,6 +129,11 @@ class LoopControlRTL( Fu ):
       s.loop_valid @= PredicateType(0)
       s.next_index @= PayloadType(0)
 
+      if s.vf_held:
+        s.eff_reached_vf @= s.held_reached_vf
+      else:
+        s.eff_reached_vf @= s.reached_vector_factor
+
       s.inputs_valid @= (
         s.recv_opt.val &
         ( s.recv_opt.msg.operation == OPT_LOOP_CONTROL ) &
@@ -155,12 +163,12 @@ class LoopControlRTL( Fu ):
 
         # Output 0: current loop index with predicate
         s.send_out[0].msg.payload   @= output_idx
-        s.send_out[0].msg.predicate @= s.loop_valid & s.reached_vector_factor
+        s.send_out[0].msg.predicate @= s.loop_valid & s.eff_reached_vf
         s.send_out[0].val           @= ~s.out0_accepted
 
         # Output 1: loop_valid boolean predicate
         s.send_out[1].msg.payload   @= zext( s.loop_valid, PayloadType )
-        s.send_out[1].msg.predicate @= s.reached_vector_factor
+        s.send_out[1].msg.predicate @= s.eff_reached_vf
         s.send_out[1].val           @= ~s.out1_accepted
 
     #---------------------------------------------------------------------
@@ -195,12 +203,19 @@ class LoopControlRTL( Fu ):
         s.loop_initialized_reg <<= b1(0)
         s.out0_accepted        <<= b1(0)
         s.out1_accepted        <<= b1(0)
+        s.vf_held              <<= b1(0)
+        s.held_reached_vf      <<= b1(0)
       elif s.fire:
         s.current_index        <<= s.next_index
         s.loop_initialized_reg <<= b1(1)
         s.out0_accepted        <<= b1(0)
         s.out1_accepted        <<= b1(0)
+        s.vf_held              <<= b1(0)
+        s.held_reached_vf      <<= b1(0)
       elif s.inputs_valid:
+        if ~s.vf_held:
+          s.vf_held         <<= b1(1)
+          s.held_reached_vf <<= s.reached_vector_factor
         if s.send_out[0].rdy:
           s.out0_accepted <<= b1(1)
         if s.send_out[1].rdy:

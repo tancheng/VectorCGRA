@@ -305,3 +305,70 @@ def test_loop_control_val_independent_of_rdy( cmdline_opts ):
   dut.clear @= b1(0)
   dut.sim_eval_combinational()
   assert dut.send_out[0].msg.payload == Bits32( 10 )
+
+def test_loop_control_holds_vector_pred_across_stall( cmdline_opts ):
+  DataType, CtrlType, IntraCgraPktType, pick_reg = mk_loop_control_types()
+  dut = LoopControlRTL( IntraCgraPktType, 4, 2, vector_factor_power = 0 )
+  dut.elaborate()
+  dut.set_metadata(
+    VerilogVerilatorImportPass.vl_Wno_list,
+    [ 'UNSIGNED', 'WIDTH', 'WIDTHCONCAT' ],
+  )
+  dut = config_model_with_cmdline_opts( dut, cmdline_opts, duts = [] )
+  dut.apply( DefaultPassGroup() )
+  dut.sim_reset()
+
+  # Control requests vector_factor_power=1 (2 steps) with is_last_ctrl=1.
+  # On cycle 0, reached_vector_factor is 0; Fu's vector counter ticks on
+  # recv_opt.val so reached_vector_factor becomes 1 on cycle 1.
+  vf_opt = CtrlType(
+    OPT_LOOP_CONTROL, pick_reg, vector_factor_power = 1, is_last_ctrl = 1
+  )
+
+  dut.recv_in[0].val  @= b1(1)
+  dut.recv_in[0].msg  @= DataType( 1, 1 )
+  dut.recv_in[1].val  @= b1(1)
+  dut.recv_in[1].msg  @= DataType( 0, 1 )
+  dut.recv_in[2].val  @= b1(1)
+  dut.recv_in[2].msg  @= DataType( 5, 1 )
+  dut.recv_in[3].val  @= b1(1)
+  dut.recv_in[3].msg  @= DataType( 1, 1 )
+  dut.recv_opt.val    @= b1(1)
+  dut.recv_opt.msg    @= vf_opt
+  dut.clear           @= b1(0)
+
+  # Cycle 0: accept output 1 only, stall output 0.
+  dut.send_out[0].rdy @= b1(0)
+  dut.send_out[1].rdy @= b1(1)
+  dut.sim_eval_combinational()
+  assert dut.send_out[0].val           == b1(1)
+  assert dut.send_out[1].val           == b1(1)
+  assert dut.send_out[0].msg.predicate == b1(0)
+  assert dut.send_out[1].msg.predicate == b1(0)
+  assert dut.recv_opt.rdy              == b1(0)
+  dut.sim_tick()
+
+  # Cycle 1: output 0 is still pending; its predicate MUST remain 0
+  # (matching output 1) even though live reached_vector_factor is now 1.
+  dut.send_out[0].rdy @= b1(0)
+  dut.send_out[1].rdy @= b1(0)
+  dut.sim_eval_combinational()
+  assert dut.send_out[0].val           == b1(1)
+  assert dut.send_out[1].val           == b1(0)
+  assert dut.send_out[0].msg.payload   == Bits32( 0 )
+  assert dut.send_out[0].msg.predicate == b1(0)
+
+  # Accept output 0 to complete iteration 0.
+  dut.send_out[0].rdy @= b1(1)
+  dut.sim_eval_combinational()
+  assert dut.send_out[0].msg.predicate == b1(0)
+  assert dut.recv_opt.rdy              == b1(1)
+  dut.sim_tick()
+
+  # Next iteration uses live reached_vector_factor and advances index.
+  dut.send_out[0].rdy @= b1(1)
+  dut.send_out[1].rdy @= b1(1)
+  dut.sim_eval_combinational()
+  assert dut.send_out[0].val         == b1(1)
+  assert dut.send_out[1].val         == b1(1)
+  assert dut.send_out[0].msg.payload == Bits32( 1 )
