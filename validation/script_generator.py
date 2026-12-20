@@ -60,7 +60,7 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from lib.opt_type import *
-from lib.cmd_type import CMD_CONFIG_GEP_STRIDE, CMD_GLOBAL_REDUCE_COUNT
+from lib.cmd_type import CMD_CONFIG_GEP_STRIDE, CMD_GLOBAL_REDUCE_COUNT, CMD_STORE_REQUEST
 
 # Global configuration for register cluster size (number of registers per cluster).
 # This can be overridden by ScriptFactory initialization.
@@ -336,8 +336,8 @@ class InstructionSignals:
                 # find all the const
                 for index, src_operand in enumerate(src_operands):
                     if _type(src_operand) == 'IMM':
-                        # include the real timestep for future sorting
-                        const_operands.append((src_operand, operation["time_step"]))
+                        # include real timestep and ctrl_addr for ctrl_addr-indexed const memory
+                        const_operands.append((src_operand, operation["time_step"], self.ctrl_addr))
                         # delete it from the src_operands since it is implicit in vectorCGRA
                         del src_operands[index]
 
@@ -850,7 +850,8 @@ class TileSignals:
         for idx, const_operand in enumerate(consts):
             const_pkt = self.IntraCgraPktType(0, self.id_, 
                                               payload = self.CgraPayloadType(self.CMD_CONST_,
-                                                                             data = self.DataType(self.const_value_of(const_operand[0]), 1)))
+                                                                             data = self.DataType(self.const_value_of(const_operand[0]), 1),
+                                                                             ctrl_addr = self.CtrlAddrType(const_operand[2])))
             all_signals.append(const_pkt)
             
         # make the pre-configuration
@@ -1047,14 +1048,56 @@ class ScriptFactory:
             
         return pkts
 
-    def makeGlobalReduceCountPkts(self, num_cgras):
+    def makeShardPkts(self, shard_id, arrays, base_addr,
+                      cgra_id = 0, cgra_x = 0, cgra_y = 0):
+        """Places one shard of a kernel whose arrays Neura divided into shards.
+
+        The shard_info of the YAML lists the kernel arguments that are arrays
+        divided into shards. arrays maps each of them to its whole contents,
+        e.g. {"arg0": [...], "arg1": [...]}; shard shard_id is block shard_id
+        of every array. base_addr is where this shard starts in the data
+        memory of the CGRA that holds it.
+
+        Returns (preload_pkts, arg_values): the packets that store the shard,
+        and the argument addresses for makeVectorCGRAPkts.
+        """
+        info = self.yaml_struct['shard_info']
+        num_elements = info['elements_per_shard']
+        num_lanes = info['vector_lanes']
+        lane_nbits = self.DataType.get_field_type('payload').nbits // num_lanes
+        # Keeps a negative value inside its own lane.
+        lane_mask = (1 << lane_nbits) - 1
+        # One data word holds one vector while the kernel indexes by element,
+        # so vector k of an array is at its base + num_lanes * k. Starting
+        # the arguments one address apart interleaves the arrays.
+        arg_values = {name: base_addr + i
+                      for i, name in enumerate(info['sharded_args'])}
+        pkts = []
+        for name in info['sharded_args']:
+            block = arrays[name][shard_id * num_elements :
+                                 (shard_id + 1) * num_elements]
+            for k in range(0, num_elements, num_lanes):
+                word = sum((value & lane_mask) << (lane * lane_nbits)
+                           for lane, value in enumerate(block[k : k + num_lanes]))
+                pkts.append(
+                    #                     src, dst, src_cgra, dst_cgra, src_x, src_y, dst_x,  dst_y
+                    self.IntraCgraPktType(0,   0,   0,        cgra_id,  0,     0,     cgra_x, cgra_y,
+                                          payload = self.CgraPayloadType(CMD_STORE_REQUEST,
+                                                                         data = self.DataType(word, 1),
+                                                                         data_addr = arg_values[name] + k)))
+        return pkts, arg_values
+
+    def makeGlobalReduceCountPkts(self, num_partials = None):
         """Makes one packet per global reduction in the kernel, telling the
-        global reduce unit how many CGRAs contribute a partial to it. The
-        partials are collected on CGRA 0, so that is where the packets go.
+        global reduce unit how many partials to collect for it. By default
+        that is one per shard of the YAML's shard_info. The partials are
+        collected on CGRA 0, so that is where the packets go.
 
         Send these before launching any tile: the reduce unit has to know the
         count before the first partial reaches it.
         """
+        if num_partials is None:
+            num_partials = self.yaml_struct['shard_info']['num_shards']
         reduce_ids = sorted({operation['reduce_id']
                              for core in self.yaml_struct['array_config']['cores']
                              for entry in core['entries']
@@ -1063,7 +1106,7 @@ class ScriptFactory:
                              if 'reduce_id' in operation})
         return [self.IntraCgraPktType(0, 0,
                                       payload = self.CgraPayloadType(CMD_GLOBAL_REDUCE_COUNT,
-                                                                     data = self.DataType(num_cgras, 1),
+                                                                     data = self.DataType(num_partials, 1),
                                                                      reduce_id = reduce_id))
                 for reduce_id in reduce_ids]
     

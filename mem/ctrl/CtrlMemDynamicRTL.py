@@ -29,6 +29,8 @@ class CtrlMemDynamicRTL(Component):
                 total_ctrl_steps = 4):
 
     CgraPayloadType = IntraCgraPktType.get_field_type(kAttrPayload)
+    DataType = CgraPayloadType.get_field_type(kAttrData)
+    PayloadType = DataType.get_field_type(kAttrPayload)
     CtrlType = CgraPayloadType.get_field_type(kAttrCtrl)
     IntraPktTileIdType = IntraCgraPktType.get_field_type(kAttrSrc)
     # The total_ctrl_steps indicates the number of steps the ctrl
@@ -273,6 +275,8 @@ class CtrlMemDynamicRTL(Component):
         s.reg_file.raddr[0] <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, CtrlAddrType)
       elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_TERMINATE):
         s.times <<= TimeType(0)
+        for i in range(ctrl_mem_size):
+          s.prologue_count_reg_fu[i] <<= 0
       else:
         if s.recv_pkt_from_controller_queue.send.val & \
            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_FU):
@@ -324,6 +328,13 @@ class CtrlMemDynamicRTL(Component):
            (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR):
           temp_fu_crossbar_in = s.recv_pkt_from_controller_queue.send.msg.payload.ctrl.fu_xbar_outport[0]
           s.prologue_count_reg_fu_crossbar[s.recv_pkt_from_controller_queue.send.msg.payload.ctrl_addr][trunc(temp_fu_crossbar_in, FuOutPortType)] <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, PrologueCountType)
+        elif s.recv_pkt_from_controller_queue.send.val & \
+           (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_TERMINATE):
+          for addr in range(ctrl_mem_size):
+            for i in range(num_routing_xbar_inports):
+              s.prologue_count_reg_routing_crossbar[addr][i] <<= 0
+            for i in range(num_fu_outports):
+              s.prologue_count_reg_fu_crossbar[addr][i] <<= 0
 
     @update_ff
     def update_ctrl_count_per_iter():
@@ -343,12 +354,20 @@ class CtrlMemDynamicRTL(Component):
     def update_upper_bound():
       s.ctrl_count_upper_bound @= zext(s.ctrl_count_lower_bound, UpperBoundType) + zext(s.ctrl_count_per_iter_val, UpperBoundType)
 
-    @update_ff
-    def update_total_ctrl_steps():
-      if s.reset:
-        s.total_ctrl_steps_val <<= TimeType(total_ctrl_steps)
-      elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT):
-        s.total_ctrl_steps_val <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, TimeType)
+    if PayloadType.nbits < TimeType.nbits:
+      @update_ff
+      def update_total_ctrl_steps_zext():
+        if s.reset:
+          s.total_ctrl_steps_val <<= TimeType(total_ctrl_steps)
+        elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT):
+          s.total_ctrl_steps_val <<= zext(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, TimeType)
+    else:
+      @update_ff
+      def update_total_ctrl_steps_trunc():
+        if s.reset:
+          s.total_ctrl_steps_val <<= TimeType(total_ctrl_steps)
+        elif s.recv_pkt_from_controller_queue.send.val & (s.recv_pkt_from_controller_queue.send.msg.payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT):
+          s.total_ctrl_steps_val <<= trunc(s.recv_pkt_from_controller_queue.send.msg.payload.data.payload, TimeType)
 
   def line_trace(s):
     config_mem_str  = "|".join([str(data) for data in s.reg_file.regs])

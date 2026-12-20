@@ -41,7 +41,8 @@ class RingMultiCtrlMemDynamicRTL(Component):
                           num_fu_outports, num_tile_inports,
                           num_tile_outports, 1, num_tiles, ctrl_count_per_iter,
                           total_ctrl_steps) for terminal_id in range(s.num_tiles)]
-    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, num_tiles + 1, 1)
+    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
+    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, num_tiles + 1, chl_lat = 0)
 
     # Connections
     for i in range(s.num_tiles):

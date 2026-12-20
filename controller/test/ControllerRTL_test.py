@@ -15,6 +15,7 @@ from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.messages import *
 from ...lib.opt_type import *
+from ...lib.util.data_struct_attr import kAttrDmaTag
 
 
 #-------------------------------------------------------------------------
@@ -316,3 +317,87 @@ def test_global_reduce_mul(cmdline_opts):
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
 
+
+#-------------------------------------------------------------------------
+# DMA done vs. NoC packets colliding on send_to_cpu_pkt_queue
+#-------------------------------------------------------------------------
+
+class DmaCollisionTestHarness(Component):
+  '''Drives dma_done and NoC packets that target the CPU in the same
+  cycle; every one of them must reach send_to_cpu_pkt.'''
+
+  def construct(s, from_noc_pkts, dma_done_msgs, expected_cpu_pkts):
+    DmaDoneType = mk_dma_done(mk_dma_cmd().get_field_type(kAttrDmaTag).nbits)
+
+    s.src_from_noc  = TestSrcRTL(InterCgraPktType, from_noc_pkts)
+    s.src_dma_done  = TestSrcRTL(DmaDoneType, dma_done_msgs)
+    cmp_fn = lambda a, b : a.payload.cmd == b.payload.cmd and \
+                           a.payload.data == b.payload.data
+    s.sink_to_cpu   = TestSinkRTL(IntraCgraPktType, expected_cpu_pkts,
+                                  cmp_fn = cmp_fn)
+
+    s.dut = ControllerRTL(InterCgraPktType,
+                          num_cgra_rows,
+                          num_cgra_columns,
+                          num_tiles,
+                          controller2addr_map,
+                          idTo2d_map,
+                          has_dma_ports = True)
+
+    s.dut.cgra_id //= cgra_id
+    s.src_from_noc.send //= s.dut.recv_from_inter_cgra_noc
+    s.src_dma_done.send //= s.dut.dma_done
+    s.dut.send_to_cpu_pkt //= s.sink_to_cpu.recv
+
+    # Everything else is quiescent.
+    for ifc in [s.dut.recv_from_tile_load_request_pkt,
+                s.dut.recv_from_tile_load_response_pkt,
+                s.dut.recv_from_tile_store_request_pkt,
+                s.dut.recv_from_cpu_pkt,
+                s.dut.recv_from_ctrl_ring_pkt,
+                s.dut.recv_from_im2col_pkt,
+                s.dut.recv_from_dma_spm_wr_req,
+                s.dut.recv_from_dma_spm_rd_req,
+                s.dut.recv_from_sram_load_response]:
+      ifc.val //= 0
+      ifc.msg //= ifc.msg.get_type()()
+    for ifc in [s.dut.send_to_inter_cgra_noc,
+                s.dut.send_to_ctrl_ring_pkt,
+                s.dut.send_to_im2col_engine_pkt,
+                s.dut.send_to_sram_load_request_from_noc,
+                s.dut.send_to_tile_load_response,
+                s.dut.send_to_sram_store_request_from_noc,
+                s.dut.dma_cmd,
+                s.dut.send_to_dma_spm_rd_resp,
+                s.dut.send_to_sram_store_request_from_dma,
+                s.dut.send_to_sram_load_request_from_dma]:
+      ifc.rdy //= 0
+
+  def done(s):
+    return s.src_from_noc.done() and s.src_dma_done.done() and \
+           s.sink_to_cpu.done()
+
+  def line_trace(s):
+    return s.dut.line_trace()
+
+def test_dma_done_does_not_drop_noc_cpu_pkts(cmdline_opts):
+  DmaDoneType = mk_dma_done(mk_dma_cmd().get_field_type(kAttrDmaTag).nbits)
+  # Both NoC packets target the CPU queue; the first one arrives in the
+  # same cycle as dma_done, the second one right after.
+  from_noc = [
+      InterCgraPktType(1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+                       CgraPayloadType(CMD_COMPLETE, data = DataType(7, 1))),
+      InterCgraPktType(2, 0, 2, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+                       CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(42, 1),
+                                       data_addr = 3)),
+  ]
+  dma_done = [DmaDoneType(5)]
+  expected = [
+      IntraCgraPktType(payload = CgraPayloadType(CMD_DMA_DONE, data = DataType(5, 1))),
+      IntraCgraPktType(payload = CgraPayloadType(CMD_COMPLETE, data = DataType(7, 1))),
+      IntraCgraPktType(payload = CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(42, 1))),
+  ]
+  th = DmaCollisionTestHarness(from_noc, dma_done, expected)
+  th.elaborate()
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)
