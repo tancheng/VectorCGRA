@@ -212,8 +212,8 @@ class CgraTemplateRTL(Component):
     s.controller.recv_from_im2col_pkt.val      //= 0
     s.controller.recv_from_im2col_pkt.msg      //= CtrlPktType()
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    # The last argument of 1 is for the latency per hop.
-    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, 1)
+    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
+    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, chl_lat = 0)
 
     # Address lower and upper bound.
     s.address_lower = InPort(DataAddrType)
