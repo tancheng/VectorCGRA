@@ -142,21 +142,12 @@ jobs:
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Install dependencies for mflowgen
+    - name: Install Yosys
       run: |
         wget https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-11-29/oss-cad-suite-linux-x64-20261129.tgz
         tar -C ${HOME} -xzf oss-cad-suite-linux-x64-20261129.tgz
         export PATH="${HOME}/oss-cad-suite/bin:$PATH"
         yosys -V
-        # mflowgen reads the PyMTL3 SystemVerilog with the yosys-slang frontend.
-        yosys -m slang -p "help read_slang" > /dev/null
-
-    - name: Build for mflowgen
-      run: |
-        mkdir -p ${{github.workspace}}/tools && cd ${{github.workspace}}/tools
-        git clone https://github.com/tancheng/mflowgen.git
-        cd mflowgen
-        pip install -e .
 
     - name: Translate designs for synthesis and SV tb
       run: |
@@ -176,14 +167,10 @@ jobs:
         start_time=$(date +%s)
         export PATH="${HOME}/oss-cad-suite/bin:$PATH"
         cd build
-        cp CgraTemplateRTL__pickled.v ${{github.workspace}}/tools/mflowgen/designs/cgra/rtl/outputs/design.v
-        cd ${{github.workspace}}/tools/mflowgen
-        mkdir -p build && cd build
-        mflowgen run --design ../designs/cgra
-        make 2
-        make 3
-        # Fail if mflowgen fell back to read_verilog instead of read_slang.
-        grep -q "synth_slang.ys" 3-open-yosys-synthesis/synth.log
+        # NanGate 45nm standard cells (FreePDK45), as used by mflowgen's freepdk-45nm ADK.
+        wget -q https://raw.githubusercontent.com/tancheng/mflowgen/1ffa473fb802e8a78855cffd4769eabb86fbf4b1/adks/freepdk-45nm/pkgs/base/stdcells.lib
+        # Reads the PyMTL3 SystemVerilog directly with the yosys-slang frontend.
+        yosys -m slang -s ../.github/synth/synth.ys -l synth.log
         end_time=$(date +%s)
         duration=$((end_time - start_time))
         echo "Synthesis step duration: $duration seconds"

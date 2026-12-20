@@ -1,0 +1,18 @@
+# Synthesizes CgraTemplateRTL onto the NanGate 45nm (FreePDK45) cells to
+# report cell count and area in CI. Run from build/ after translation.
+
+read_slang -D SYNTHESIS --keep-hierarchy --compat=vcs --ignore-assertions --top CgraTemplateRTL CgraTemplateRTL__pickled.v
+setattr -unset init
+
+synth -top CgraTemplateRTL
+flatten
+setundef -zero
+
+# 2 ns clock target for abc.
+dfflibmap -liberty stdcells.lib
+abc -liberty stdcells.lib -D 2000 -constr ../.github/synth/constraints.tcl
+hilomap -hicell LOGIC1_X1 Z
+hilomap -locell LOGIC0_X1 Z
+insbuf -buf BUF_X1 A Z
+
+tee -o stats.txt stat -liberty stdcells.lib
