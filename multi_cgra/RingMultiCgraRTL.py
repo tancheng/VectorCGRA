@@ -76,8 +76,8 @@ class RingMultiCgraRTL(Component):
                       "Mesh", controller2addr_map, idTo2d_map)
               for cgra_id in range(s.num_cgras)]
 
-    # Latency is 1.
-    s.ring = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, 1)
+    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
+    s.ring = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, chl_lat = 0)
 
     # Connections
     for i in range(s.num_cgras):
