@@ -705,3 +705,49 @@ def test_im2col_cmd_fork_and_preload( cmdline_opts ):
   th.elaborate()
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )
+
+
+#-------------------------------------------------------------------------
+# Test 7: Unwired ctrl-ring ports (mirrors CgraRTL has_ctrl_ring = False)
+#-------------------------------------------------------------------------
+
+class UnwiredCtrlRingHarness( Component ):
+
+  def construct( s ):
+    s.dut = ControllerRTL( InterCgraPktType,
+                           num_cgra_rows, num_cgra_columns,
+                           num_tiles, controller2addr_map, idTo2d_map )
+    s.dut.cgra_id //= 0
+    s.dut.recv_from_cpu_pkt.val                //= 0
+    s.dut.recv_from_cpu_pkt.msg                //= IntraCgraPktType()
+    s.dut.send_to_cpu_pkt.rdy                  //= 1
+    s.dut.recv_from_inter_cgra_noc.val         //= 0
+    s.dut.recv_from_inter_cgra_noc.msg         //= InterCgraPktType()
+    s.dut.send_to_inter_cgra_noc.rdy           //= 1
+    s.dut.recv_from_tile_load_request_pkt.val  //= 0
+    s.dut.recv_from_tile_load_request_pkt.msg  //= InterCgraPktType()
+    s.dut.recv_from_tile_load_response_pkt.val //= 0
+    s.dut.recv_from_tile_load_response_pkt.msg //= InterCgraPktType()
+    s.dut.recv_from_tile_store_request_pkt.val //= 0
+    s.dut.recv_from_tile_store_request_pkt.msg //= InterCgraPktType()
+    s.dut.send_to_sram_load_request_from_noc.rdy  //= 1
+    s.dut.send_to_tile_load_response.rdy          //= 1
+    s.dut.send_to_sram_store_request_from_noc.rdy //= 1
+    s.dut.send_to_im2col_engine_pkt.rdy           //= 0
+    s.dut.recv_from_im2col_pkt.val                //= 0
+    s.dut.recv_from_im2col_pkt.msg                //= IntraCgraPktType()
+    # Intentionally leave recv_from_ctrl_ring_pkt and
+    # send_to_ctrl_ring_pkt unwired (as in CgraRTL has_ctrl_ring = False).
+
+  def done( s ):
+    return True
+
+  def line_trace( s ):
+    return s.dut.line_trace()
+
+
+def test_unwired_ctrl_ring_elaboration( cmdline_opts ):
+  th = UnwiredCtrlRingHarness()
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th, max_cycles = 5 )

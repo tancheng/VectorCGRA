@@ -252,14 +252,17 @@ class ControllerRTL( Component ):
         0, s.recv_from_tile_store_request_pkt_queue.send.msg )
 
     # Intra-CGRA control ring -> crossbar[kFromInterTileRingIdx].
-    s.crossbar.recv[kFromInterTileRingIdx].val //= (
-      s.recv_from_ctrl_ring_pkt.val )
+    # Drive val inside the forward @update block (rather than //=) so
+    # callers with has_ctrl_ring = False that leave
+    # recv_from_ctrl_ring_pkt unwired elaborate without NoWriterError.
     s.crossbar.recv[kFromInterTileRingIdx].rdy //= (
       s.recv_from_ctrl_ring_pkt.rdy )
 
     @update
-    def up_xbar_ring_msg():
+    def up_xbar_ring_fwd():
       ring_pkt = s.recv_from_ctrl_ring_pkt.msg
+      s.crossbar.recv[kFromInterTileRingIdx].val @= (
+        s.recv_from_ctrl_ring_pkt.val )
       s.crossbar.recv[kFromInterTileRingIdx].msg @= ControllerXbarPktType(
         0,
         InterCgraPktType(
