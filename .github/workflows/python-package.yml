@@ -142,22 +142,14 @@ jobs:
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Install dependencies for sv2v
-      run: stack upgrade
-    - name: Build for sv2v
-      run: |
-        mkdir -p ${{github.workspace}}/tools && cd ${{github.workspace}}/tools
-        git clone https://github.com/zachjs/sv2v.git
-        cd sv2v
-        git checkout 9bab0448e32504cef764692018914f0f2f314911
-        make
-
     - name: Install dependencies for mflowgen
       run: |
-        wget https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2024-09-20/oss-cad-suite-linux-x64-20240920.tgz
-        tar -C ${HOME} -xzf oss-cad-suite-linux-x64-20240920.tgz
+        wget https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-11-29/oss-cad-suite-linux-x64-20261129.tgz
+        tar -C ${HOME} -xzf oss-cad-suite-linux-x64-20261129.tgz
         export PATH="${HOME}/oss-cad-suite/bin:$PATH"
         yosys -V
+        # mflowgen reads the PyMTL3 SystemVerilog with the yosys-slang frontend.
+        yosys -m slang -p "help read_slang" > /dev/null
 
     - name: Build for mflowgen
       run: |
@@ -184,15 +176,14 @@ jobs:
         start_time=$(date +%s)
         export PATH="${HOME}/oss-cad-suite/bin:$PATH"
         cd build
-        cp CgraTemplateRTL__pickled.v design.v
-        export PATH="${{github.workspace}}/tools/sv2v/bin:$PATH"
-        ${{github.workspace}}/tools/sv2v/bin/sv2v design.v > design_sv2v.v
-        cp design_sv2v.v ${{github.workspace}}/tools/mflowgen/designs/cgra/rtl/outputs/design.v
+        cp CgraTemplateRTL__pickled.v ${{github.workspace}}/tools/mflowgen/designs/cgra/rtl/outputs/design.v
         cd ${{github.workspace}}/tools/mflowgen
         mkdir -p build && cd build
         mflowgen run --design ../designs/cgra
         make 2
         make 3
+        # Fail if mflowgen fell back to read_verilog instead of read_slang.
+        grep -q "synth_slang.ys" 3-open-yosys-synthesis/synth.log
         end_time=$(date +%s)
         duration=$((end_time - start_time))
         echo "Synthesis step duration: $duration seconds"
