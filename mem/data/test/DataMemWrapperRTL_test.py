@@ -157,3 +157,63 @@ def test_data_mem_wrapper( cmdline_opts, is_combinational ):
     th, cmdline_opts, duts = ['data_mem_wrapper']
   )
   run_sim( th )
+
+
+#-------------------------------------------------------------------------
+# test_data_mem_wrapper_non_pow2_bank
+#-------------------------------------------------------------------------
+
+@pytest.mark.parametrize( 'is_combinational', [ False, True ] )
+def test_data_mem_wrapper_non_pow2_bank( cmdline_opts, is_combinational ):
+  DataType               = mk_data( 16, 1 )
+  global_data_mem_size   = 16
+  per_bank_data_mem_size = 6
+  rd_tiles               = 2
+  wr_tiles               = 2
+  rd_banks               = 2
+  wr_banks               = 2
+  num_cgras              = 1
+  num_tiles              = 4
+
+  MemReadType = mk_mem_access_pkt(
+    DataType, rd_tiles, rd_banks, global_data_mem_size, num_cgras, num_tiles
+  )
+  MemWriteType = mk_mem_access_pkt(
+    DataType, wr_tiles, wr_banks, global_data_mem_size, num_cgras, num_tiles
+  )
+  MemResponseType = mk_mem_access_pkt(
+    DataType, rd_banks, rd_tiles, global_data_mem_size, num_cgras, num_tiles
+  )
+
+  # Global addr 8 maps to 8 % 6 = word 2 inside a 6-word bank.
+  mem_wr_request = [
+    MemWriteType( 0, 0, 8, DataType( 0x5a, 1 ), 0, 0, 0 ),
+  ]
+  mem_rd_request = [
+    MemReadType( 0, 1, 2, DataType( 0x0, 0 ), 0, 0, 0 ),
+    MemReadType( 0, 1, 2, DataType( 0x0, 0 ), 0, 0, 0 ),
+    MemReadType( 0, 1, 8, DataType( 0x0, 0 ), 0, 0, 0 ),
+  ]
+  mem_response = [
+    MemResponseType( 1, 0, 2, DataType( 0x0,  0 ), 0, 0, 0 ),
+    MemResponseType( 1, 0, 2, DataType( 0x5a, 1 ), 0, 0, 0 ),
+    MemResponseType( 1, 0, 8, DataType( 0x5a, 1 ), 0, 0, 0 ),
+  ]
+
+  th = TestHarness(
+    DataType,
+    MemReadType,
+    MemWriteType,
+    MemResponseType,
+    global_data_mem_size,
+    per_bank_data_mem_size,
+    mem_rd_request,
+    mem_wr_request,
+    mem_response,
+    is_combinational = is_combinational,
+  )
+  th.elaborate()
+  th = config_model_with_cmdline_opts(
+    th, cmdline_opts, duts = ['data_mem_wrapper']
+  )
+  run_sim( th )

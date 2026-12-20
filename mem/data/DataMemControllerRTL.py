@@ -308,15 +308,24 @@ class DataMemControllerRTL( Component ):
     if has_dma_ports:
       dma_rd_idx = num_xbar_in_rd_ports - 1
 
-      s.rd_dma_dec = AddrBankDecoderRTL(
+      s.rd_dma_dec  = AddrBankDecoderRTL(
         AddrType, XbarOutRdType, per_bank_addr_nbits, num_banks_per_cgra
       )
-      s.rd_dma_msg = Wire( MemReadPktType )
+      s.rd_dma_addr = Wire( AddrType )
+      s.rd_dma_msg  = Wire( MemReadPktType )
       if DmaSpmAddrType.nbits == global_addr_nbits:
-        s.rd_dma_dec.addr //= s.recv_from_controller_spm_rd_req.msg.addr
-      else:
-        s.rd_dma_dec.addr //= \
+        s.rd_dma_addr //= s.recv_from_controller_spm_rd_req.msg.addr
+      elif DmaSpmAddrType.nbits > global_addr_nbits:
+        s.rd_dma_addr //= \
           s.recv_from_controller_spm_rd_req.msg.addr[0:global_addr_nbits]
+      else:
+        pad_nbits = global_addr_nbits - DmaSpmAddrType.nbits
+        s.rd_dma_addr[0:DmaSpmAddrType.nbits] //= \
+          s.recv_from_controller_spm_rd_req.msg.addr
+        s.rd_dma_addr[DmaSpmAddrType.nbits:global_addr_nbits] //= \
+          mk_bits( pad_nbits )(0)
+
+      s.rd_dma_dec.addr          //= s.rd_dma_addr
       s.rd_dma_dec.address_lower //= s.address_lower
       s.rd_dma_dec.address_upper //= s.address_upper
 
@@ -331,9 +340,7 @@ class DataMemControllerRTL( Component ):
         s.rd_dma_msg          @= MemReadPktType()
         s.rd_dma_msg.src      @= XbarInRdType( dma_rd_idx )
         s.rd_dma_msg.dst      @= s.rd_dma_dec.out_port
-        s.rd_dma_msg.addr     @= trunc(
-          s.recv_from_controller_spm_rd_req.msg.addr, AddrType
-        )
+        s.rd_dma_msg.addr     @= s.rd_dma_addr
         s.rd_dma_msg.src_cgra @= s.cgra_id
     else:
       s.recv_from_controller_spm_rd_req.rdy //= b1(0)
@@ -397,15 +404,24 @@ class DataMemControllerRTL( Component ):
     if has_dma_ports:
       dma_wr_idx = num_xbar_in_wr_ports - 1
 
-      s.wr_dma_dec = AddrBankDecoderRTL(
+      s.wr_dma_dec  = AddrBankDecoderRTL(
         AddrType, XbarOutWrType, per_bank_addr_nbits, num_banks_per_cgra
       )
-      s.wr_dma_msg = Wire( MemWritePktType )
+      s.wr_dma_addr = Wire( AddrType )
+      s.wr_dma_msg  = Wire( MemWritePktType )
       if DmaSpmAddrType.nbits == global_addr_nbits:
-        s.wr_dma_dec.addr //= s.recv_from_controller_spm_wr_req.msg.addr
-      else:
-        s.wr_dma_dec.addr //= \
+        s.wr_dma_addr //= s.recv_from_controller_spm_wr_req.msg.addr
+      elif DmaSpmAddrType.nbits > global_addr_nbits:
+        s.wr_dma_addr //= \
           s.recv_from_controller_spm_wr_req.msg.addr[0:global_addr_nbits]
+      else:
+        pad_nbits = global_addr_nbits - DmaSpmAddrType.nbits
+        s.wr_dma_addr[0:DmaSpmAddrType.nbits] //= \
+          s.recv_from_controller_spm_wr_req.msg.addr
+        s.wr_dma_addr[DmaSpmAddrType.nbits:global_addr_nbits] //= \
+          mk_bits( pad_nbits )(0)
+
+      s.wr_dma_dec.addr          //= s.wr_dma_addr
       s.wr_dma_dec.address_lower //= s.address_lower
       s.wr_dma_dec.address_upper //= s.address_upper
 
@@ -420,9 +436,7 @@ class DataMemControllerRTL( Component ):
         s.wr_dma_msg                @= MemWritePktType()
         s.wr_dma_msg.src            @= XbarInWrType( dma_wr_idx )
         s.wr_dma_msg.dst            @= s.wr_dma_dec.out_port
-        s.wr_dma_msg.addr           @= trunc(
-          s.recv_from_controller_spm_wr_req.msg.addr, AddrType
-        )
+        s.wr_dma_msg.addr           @= s.wr_dma_addr
         s.wr_dma_msg.data           @= DataType()
         s.wr_dma_msg.data.payload   @= zext(
           s.recv_from_controller_spm_wr_req.msg.data, PayloadType

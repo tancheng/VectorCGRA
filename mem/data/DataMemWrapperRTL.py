@@ -37,8 +37,11 @@ class DataMemWrapperRTL( Component ):
 
     # Local parameters
 
+    assert per_bank_data_mem_size >= 1
     per_bank_addr_nbits = clog2( per_bank_data_mem_size )
-    assert ( 1 << per_bank_addr_nbits ) == per_bank_data_mem_size
+    is_pow2 = (
+      ( per_bank_data_mem_size & ( per_bank_data_mem_size - 1 ) ) == 0
+    )
     PerBankAddrType = mk_bits( max( 1, per_bank_addr_nbits ) )
 
     # Interface
@@ -66,35 +69,67 @@ class DataMemWrapperRTL( Component ):
     s.channel_rd.send.rdy //= s.send.rdy
     s.channel_wr.send.rdy //= b1(1)
 
-    # Read-port address decode (power-of-2 bit-slice via trunc)
+    # Read-port address decode (bit-slice for pow2, modulo otherwise)
 
-    @update
-    def up_rd_mem():
-      if s.channel_rd.send.val:
-        if per_bank_data_mem_size > 1:
+    if per_bank_data_mem_size == 1:
+      s.memory.raddr[0] //= PerBankAddrType(0)
+    elif is_pow2:
+      @update
+      def up_rd_mem_pow2():
+        if s.channel_rd.send.val:
           s.memory.raddr[0] @= trunc( s.channel_rd.send.msg.addr,
                                       PerBankAddrType )
         else:
           s.memory.raddr[0] @= PerBankAddrType(0)
-      else:
-        s.memory.raddr[0] @= PerBankAddrType(0)
+    else:
+      @update
+      def up_rd_mem_mod():
+        if s.channel_rd.send.val:
+          s.memory.raddr[0] @= trunc(
+            s.channel_rd.send.msg.addr % per_bank_data_mem_size,
+            PerBankAddrType,
+          )
+        else:
+          s.memory.raddr[0] @= PerBankAddrType(0)
 
     # Write-port address, data, and enable
 
-    @update
-    def up_wr_mem():
-      if s.channel_wr.send.val:
-        s.memory.wen[0]   @= b1(1)
-        if per_bank_data_mem_size > 1:
+    if per_bank_data_mem_size == 1:
+      @update
+      def up_wr_mem_1():
+        s.memory.waddr[0] @= PerBankAddrType(0)
+        if s.channel_wr.send.val:
+          s.memory.wen[0]   @= b1(1)
+          s.memory.wdata[0] @= s.channel_wr.send.msg.data
+        else:
+          s.memory.wen[0]   @= b1(0)
+          s.memory.wdata[0] @= DataType()
+    elif is_pow2:
+      @update
+      def up_wr_mem_pow2():
+        if s.channel_wr.send.val:
+          s.memory.wen[0]   @= b1(1)
           s.memory.waddr[0] @= trunc( s.channel_wr.send.msg.addr,
                                       PerBankAddrType )
+          s.memory.wdata[0] @= s.channel_wr.send.msg.data
         else:
+          s.memory.wen[0]   @= b1(0)
           s.memory.waddr[0] @= PerBankAddrType(0)
-        s.memory.wdata[0] @= s.channel_wr.send.msg.data
-      else:
-        s.memory.wen[0]   @= b1(0)
-        s.memory.waddr[0] @= PerBankAddrType(0)
-        s.memory.wdata[0] @= DataType()
+          s.memory.wdata[0] @= DataType()
+    else:
+      @update
+      def up_wr_mem_mod():
+        if s.channel_wr.send.val:
+          s.memory.wen[0]   @= b1(1)
+          s.memory.waddr[0] @= trunc(
+            s.channel_wr.send.msg.addr % per_bank_data_mem_size,
+            PerBankAddrType,
+          )
+          s.memory.wdata[0] @= s.channel_wr.send.msg.data
+        else:
+          s.memory.wen[0]   @= b1(0)
+          s.memory.waddr[0] @= PerBankAddrType(0)
+          s.memory.wdata[0] @= DataType()
 
     # Compose response packet (swaps src/dst for response crossbar)
 

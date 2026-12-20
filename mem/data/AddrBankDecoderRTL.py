@@ -35,16 +35,29 @@ class AddrBankDecoderRTL( Component ):
     s.out_port      = OutPort( OutPortType )
 
     # Combinational address-range check and bank-index decode
+    # Use zext when OutPortType is wider than AddrType (e.g. 4 one-word
+    # banks: 2-bit global addr vs. 3-bit port index for remote port 4).
 
-    @update
-    def up_decode():
-      if ( s.addr >= s.address_lower ) & ( s.addr <= s.address_upper ):
-        s.out_port @= trunc(
-          ( s.addr - s.address_lower ) >> per_bank_addr_nbits,
-          OutPortType,
-        )
-      else:
-        s.out_port @= OutPortType( num_banks_per_cgra )
+    if OutPortType.nbits > AddrType.nbits:
+      @update
+      def up_decode_zext():
+        if ( s.addr >= s.address_lower ) & ( s.addr <= s.address_upper ):
+          s.out_port @= zext(
+            ( s.addr - s.address_lower ) >> per_bank_addr_nbits,
+            OutPortType,
+          )
+        else:
+          s.out_port @= OutPortType( num_banks_per_cgra )
+    else:
+      @update
+      def up_decode_trunc():
+        if ( s.addr >= s.address_lower ) & ( s.addr <= s.address_upper ):
+          s.out_port @= trunc(
+            ( s.addr - s.address_lower ) >> per_bank_addr_nbits,
+            OutPortType,
+          )
+        else:
+          s.out_port @= OutPortType( num_banks_per_cgra )
 
   def line_trace( s ):
     return f'{s.addr}->{s.out_port}'

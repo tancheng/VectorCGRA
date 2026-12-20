@@ -60,6 +60,16 @@ from ..AddrBankDecoderRTL import AddrBankDecoderRTL
         ( 32, 1 ),
       ],
     ),
+    # 4 one-word banks: 2-bit global addr, 3-bit output port (widening)
+    (
+      4, 1, 4, 0, 2,
+      [
+        ( 0, 0 ),
+        ( 1, 1 ),
+        ( 2, 2 ),
+        ( 3, 4 ),
+      ],
+    ),
   ],
 )
 def test_addr_bank_decoder( cmdline_opts,

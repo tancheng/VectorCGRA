@@ -35,7 +35,7 @@ def make_types( data_mem_size_global, ctrl_mem_size, num_tiles, num_rd_tiles ):
 
 
 def drive_defaults( dut, DataAddrType, DataType, NocPktType,
-                    num_rd_tiles, num_wr_tiles ):
+                    num_rd_tiles, num_wr_tiles, DmaCmdType = None ):
   for i in range( num_rd_tiles ):
     dut.recv_raddr[i].val @= 0
     dut.recv_raddr[i].msg @= DataAddrType(0)
@@ -57,7 +57,9 @@ def drive_defaults( dut, DataAddrType, DataType, NocPktType,
   dut.send_to_noc_load_response_pkt.rdy   @= 1
   dut.send_to_noc_store_pkt.rdy           @= 1
 
-  DmaSpmAddrType = mk_dma_cmd().get_field_type( kAttrSpmAddr )
+  if DmaCmdType is None:
+    DmaCmdType = mk_dma_cmd()
+  DmaSpmAddrType = DmaCmdType.get_field_type( kAttrSpmAddr )
   dut.recv_from_controller_spm_wr_req.val      @= 0
   dut.recv_from_controller_spm_wr_req.msg.addr @= DmaSpmAddrType(0)
   dut.recv_from_controller_spm_wr_req.msg.data @= 0
@@ -133,6 +135,79 @@ def test_dma_ports_write_then_read( cmdline_opts ):
       dut.recv_from_controller_spm_rd_req.val @= 0
     if dut.send_to_controller_spm_rd_resp.val:
       assert int( dut.send_to_controller_spm_rd_resp.msg.data ) == 0xaaaabbbb
+      seen_response = True
+      break
+    dut.sim_tick()
+
+  assert seen_response
+
+
+#-------------------------------------------------------------------------
+# test_dma_ports_narrow_spm_addr
+#-------------------------------------------------------------------------
+
+def test_dma_ports_narrow_spm_addr( cmdline_opts ):
+  # 64-word global memory (6-bit addr) with 4-bit DMA SPM address.
+  data_mem_size_global   = 64
+  data_mem_size_per_bank = 16
+  num_banks              = 4
+  num_rd_tiles           = 2
+  num_wr_tiles           = 2
+  num_tiles              = 4
+  ctrl_mem_size          = 16
+  DmaCmdType             = mk_dma_cmd( spm_addr_nbits = 4 )
+  DmaSpmAddrType         = DmaCmdType.get_field_type( kAttrSpmAddr )
+
+  DataType, DataAddrType, NocPktType = make_types(
+    data_mem_size_global, ctrl_mem_size, num_tiles, num_rd_tiles
+  )
+
+  dut = DataMemControllerRTL(
+    NocPktType,
+    data_mem_size_global,
+    data_mem_size_per_bank,
+    num_banks,
+    num_rd_tiles,
+    num_wr_tiles,
+    1,
+    1,
+    num_tiles,
+    True,
+    {0: [0, 0]},
+    has_dma_ports = True,
+    DmaCmdType    = DmaCmdType,
+  )
+  dut.elaborate()
+  dut = config_model_with_cmdline_opts( dut, cmdline_opts, duts = [] )
+  dut.apply( DefaultPassGroup() )
+  dut.sim_reset()
+  drive_defaults(
+    dut, DataAddrType, DataType, NocPktType,
+    num_rd_tiles, num_wr_tiles, DmaCmdType = DmaCmdType,
+  )
+
+  dut.recv_from_controller_spm_wr_req.val      @= 1
+  dut.recv_from_controller_spm_wr_req.msg.addr @= DmaSpmAddrType(5)
+  dut.recv_from_controller_spm_wr_req.msg.data @= 0x12345678
+  dut.recv_from_controller_spm_wr_req.msg.mask @= 0xf
+  dut.sim_eval_combinational()
+  assert dut.recv_from_controller_spm_wr_req.rdy
+  dut.sim_tick()
+  dut.recv_from_controller_spm_wr_req.val @= 0
+
+  dut.recv_from_controller_spm_rd_req.val      @= 1
+  dut.recv_from_controller_spm_rd_req.msg.addr @= DmaSpmAddrType(5)
+
+  seen_response = False
+  for _ in range(10):
+    dut.sim_eval_combinational()
+    if (
+      dut.recv_from_controller_spm_rd_req.val
+      & dut.recv_from_controller_spm_rd_req.rdy
+    ):
+      dut.recv_from_controller_spm_rd_req.val @= 0
+    if dut.send_to_controller_spm_rd_resp.val:
+      assert int( dut.send_to_controller_spm_rd_resp.msg.data ) == 0x12345678
       seen_response = True
       break
     dut.sim_tick()
