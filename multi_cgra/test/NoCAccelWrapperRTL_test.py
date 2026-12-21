@@ -9,8 +9,6 @@ Author : Cheng Tan
 """
 
 import os
-import shutil
-import subprocess
 
 import pytest
 from pymtl3 import *
@@ -27,6 +25,7 @@ from ...lib.cmd_type import (CMD_CONFIG, CMD_LAUNCH,
 from ...lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                              mk_accel_mem_wr_req, mk_cgra_payload, mk_ctrl,
                              mk_data, mk_inter_cgra_pkt)
+from ...lib.util.yosys_synth import synth_with_yosys_slang
 
 
 #-------------------------------------------------------------------------
@@ -283,7 +282,7 @@ def test_noc_accel_wrapper_single_spm_node(cmdline_opts):
 
 
 def test_noc_accel_wrapper_yosys_synth(tmp_path, cmdline_opts):
-  """Translates NoCAccelWrapperRTL to Verilog and synthesizes with sv2v + yosys."""
+  """Translates NoCAccelWrapperRTL to Verilog and synthesizes with yosys-slang."""
   _, _, _, _, _, PktType = mk_common_types()
   controller2addr_map = {
       0: [0, 31],
@@ -304,24 +303,7 @@ def test_noc_accel_wrapper_yosys_synth(tmp_path, cmdline_opts):
 
   assert sv_file.exists(), f"Expected translated Verilog at {sv_file}"
 
-  sv2v_bin  = shutil.which("sv2v")
-  yosys_bin = shutil.which("yosys")
-  if sv2v_bin is None or yosys_bin is None:
-    pytest.skip("sv2v or yosys not found on PATH; Verilog translation succeeded.")
-
-  v_file = tmp_path / "NoCAccelWrapperRTL_synth_sv2v.v"
-  with open(v_file, "w") as out_f:
-    subprocess.run([sv2v_bin, str(sv_file)], stdout = out_f, check = True)
-
-  yosys_script = (
-      f"read_verilog {v_file}; "
-      f"hierarchy -check -top NoCAccelWrapperRTL_synth; "
-      f"synth -top NoCAccelWrapperRTL_synth; "
-      f"stat"
-  )
-  res = subprocess.run([yosys_bin, "-p", yosys_script],
-                       capture_output = True, text = True, check = True)
-  assert "cells" in res.stdout
+  synth_with_yosys_slang(sv_file, "NoCAccelWrapperRTL_synth")
 
 
 def test_noc_accel_wrapper_invalid_addr_map():
