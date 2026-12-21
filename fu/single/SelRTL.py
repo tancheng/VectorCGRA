@@ -72,6 +72,7 @@ class SelRTL(Component):
     s.recv_all_val = Wire(1)
     s.vector_factor_power = Wire(VectorFactorPowerType)
     s.vector_factor_counter = Wire(VectorFactorType)
+    s.next_vector_count = Wire(VectorFactorType)
     s.reached_vector_factor = Wire(1)
 
     s.vector_factor_power //= vector_factor_power
@@ -144,27 +145,16 @@ class SelRTL(Component):
 
     @update
     def update_reached_vector_factor():
-      s.reached_vector_factor @= 0
-      if s.recv_opt.val & (s.vector_factor_counter + \
-                           (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType)) >= \
-                           (VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType))):
-        s.reached_vector_factor @= 1
+      s.next_vector_count @= s.vector_factor_counter + (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType))
+      target = VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType)
+      s.reached_vector_factor @= s.recv_opt.val & (s.next_vector_count >= target)
 
     @update_ff
     def update_vector_factor_counter():
       if s.reset:
         s.vector_factor_counter <<= 0
-      else:
-        if s.recv_opt.val:
-          if s.recv_opt.msg.is_last_ctrl & \
-             (s.vector_factor_counter + \
-              (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType)) < \
-             (VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType))):
-            s.vector_factor_counter <<= s.vector_factor_counter + \
-                                        (VectorFactorType(1) << zext(s.vector_factor_power, \
-                                                                     VectorFactorType))
-          elif s.recv_opt.msg.is_last_ctrl & s.reached_vector_factor:
-            s.vector_factor_counter <<= 0
+      elif s.recv_opt.val & s.recv_opt.msg.is_last_ctrl:
+        s.vector_factor_counter <<= VectorFactorType(0) if s.reached_vector_factor else s.next_vector_count
 
 
   def line_trace(s):
