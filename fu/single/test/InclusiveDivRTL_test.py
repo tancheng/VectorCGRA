@@ -90,3 +90,43 @@ def test_mul():
                    src_in0, src_in1, src_const, src_opt,
                    sink_out)
   run_sim(th)
+
+
+@pytest.mark.parametrize("width", [8, 32])
+@pytest.mark.parametrize("start, end", [
+  (OPT_DIV_INCLUSIVE_START, OPT_DIV_INCLUSIVE_END),
+  (OPT_REM_INCLUSIVE_START, OPT_REM_INCLUSIVE_END),
+])
+def test_inclusive_stalls(width, start, end, cmdline_opts):
+  Data = mk_data(width, 1)
+  Ctrl = mk_ctrl(2, 1)
+  Payload = mk_cgra_payload(Data, b3, Ctrl, b3)
+  Packet = mk_intra_cgra_pkt(1, 1, 1, Payload)
+  dut = InclusiveDivRTL(Packet, 2, 1, latency=3)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.recv_in[1].msg @= Data(3, 1)
+  dut.recv_in[1].val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_opt.val @= 1
+
+  def transfer(op, value, expected):
+    dut.recv_opt.msg @= Ctrl(op, [b2(1), b2(2)], vector_factor_power=1, is_last_ctrl=1)
+    dut.recv_in[0].msg @= Data(value, 1)
+    for ready in (0, 0, 1):
+      dut.send_out[0].rdy @= ready
+      dut.sim_eval_combinational()
+      handshake = (dut.recv_opt.rdy, dut.recv_in[0].rdy, dut.recv_in[1].rdy, dut.send_out[0].val)
+      if tuple(map(int, handshake)) != (ready, ready, 0, 1):
+        pytest.fail(f"Unexpected handshake for {op} with ready={ready}: {handshake}")
+      if dut.send_out[0].msg != expected:
+        pytest.fail(f"Expected {expected} for {op}, got {dut.send_out[0].msg}")
+      dut.sim_tick()
+
+  # Keep two distinct results in flight while both START and END stall.
+  first = (1 << width) - 2
+  transfer(start, first, Data(0, 0))
+  transfer(start, 9, Data(0, 1))
+  transfer(end, 0, Data(first // 3 if end == OPT_DIV_INCLUSIVE_END else first % 3, 0))
+  transfer(end, 0, Data(3 if end == OPT_DIV_INCLUSIVE_END else 0, 1))
