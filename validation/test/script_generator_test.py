@@ -21,7 +21,7 @@ kNumFuInports = 4
 kNumRegs = 8
 
 
-def make_factory(tmp_path, operations, num_tile_ports):
+def make_factory(tmp_path, operations, num_tile_ports, port_maps = None):
   program = {'array_config': {'columns': 1, 'rows': 1, 'compiled_ii': 1, 'cores': [{
       'column': 0, 'row': 0, 'core_id': 0,
       'entries': [{'instructions': [{'index_per_ii': 0, 'operations': [
@@ -59,7 +59,8 @@ def make_factory(tmp_path, operations, num_tile_ports):
       CtrlAddrType = CtrlAddrType,
       DataAddrType = DataAddrType,
       num_registers_per_reg_bank = kNumRegs,
-      num_tile_ports = num_tile_ports)
+      num_tile_ports = num_tile_ports,
+      port_maps = port_maps)
 
 
 def config_ctrl(factory):
@@ -97,6 +98,35 @@ def test_kingmesh_diagonal_ports(tmp_path):
   assert fu_xbar[PORT_INDEX_SOUTHWEST] == 1
   assert fu_xbar[8] == 1
   assert sum(fu_xbar) == 2
+
+
+def test_skip_link_ports_use_port_map(tmp_path):
+  # A mesh corner tile whose skip links X2Y0 / X0Y2 sit on the free
+  # diagonal slots (ParamCGRA.finalizeLinks fills this map).
+  port_maps = {(0, 0): {'X2Y0': PORT_INDEX_NORTHEAST,
+                        'X0Y2': PORT_INDEX_NORTHWEST}}
+  ops = [
+      {'opcode': 'DATA_MOV', 'src_operands': [port('X0Y2')],
+       'dst_operands': [port('X2Y0')]},
+      {'opcode': 'ADD', 'src_operands': [port('x2y0'), port('$8')],
+       'dst_operands': [port('X0Y2')]},
+  ]
+  ctrl = config_ctrl(make_factory(tmp_path, ops, num_tile_ports = 8,
+                                  port_maps = port_maps))
+  routing = [int(x) for x in ctrl.routing_xbar_outport]
+  fu_xbar = [int(x) for x in ctrl.fu_xbar_outport]
+  assert routing[PORT_INDEX_NORTHEAST] == PORT_INDEX_NORTHWEST + 1
+  assert routing[8] == PORT_INDEX_NORTHEAST + 1
+  assert fu_xbar[PORT_INDEX_NORTHWEST] == 1
+  assert sum(fu_xbar) == 1
+
+
+def test_skip_port_missing_from_architecture(tmp_path):
+  ops = [{'opcode': 'DATA_MOV', 'src_operands': [port('X3Y0')],
+          'dst_operands': [port('EAST')]}]
+  with pytest.raises(ValueError, match = 'non-adjacent'):
+    config_ctrl(make_factory(tmp_path, ops, num_tile_ports = 8,
+                             port_maps = {(0, 0): {'X2Y0': 4}}))
 
 
 def test_mesh_rejects_diagonal_port(tmp_path):
