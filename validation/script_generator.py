@@ -61,6 +61,10 @@ if project_root not in sys.path:
 
 from lib.opt_type import *
 from lib.cmd_type import CMD_CONFIG_GEP_STRIDE, CMD_GLOBAL_REDUCE_COUNT
+from lib.util.common import (PORT_INDEX_NORTH, PORT_INDEX_SOUTH,
+                             PORT_INDEX_WEST, PORT_INDEX_EAST,
+                             PORT_INDEX_NORTHWEST, PORT_INDEX_NORTHEAST,
+                             PORT_INDEX_SOUTHEAST, PORT_INDEX_SOUTHWEST)
 
 # Global configuration for register cluster size (number of registers per cluster).
 # This can be overridden by ScriptFactory initialization.
@@ -156,17 +160,27 @@ def _type(Operand):
     else:
         return 'IMM'
     
-def direction_to_idx(direction):
-    if direction == 'NORTH':
-        return 0
-    elif direction == 'SOUTH':
-        return 1
-    elif direction == 'WEST':
-        return 2
-    elif direction == 'EAST':
-        return 3
-    else:
-        raise ValueError("Invalid direction: ", direction)
+# Tile port index of each direction. A Mesh tile has the first 4 ports and
+# a KingMesh tile all 8.
+PORT_INDEX_OF = {
+    'NORTH': PORT_INDEX_NORTH,
+    'SOUTH': PORT_INDEX_SOUTH,
+    'WEST': PORT_INDEX_WEST,
+    'EAST': PORT_INDEX_EAST,
+    'NORTHWEST': PORT_INDEX_NORTHWEST,
+    'NORTHEAST': PORT_INDEX_NORTHEAST,
+    'SOUTHEAST': PORT_INDEX_SOUTHEAST,
+    'SOUTHWEST': PORT_INDEX_SOUTHWEST,
+}
+
+def direction_to_idx(direction, num_tile_ports=4):
+    idx = PORT_INDEX_OF.get(direction.upper())
+    if idx is None:
+        raise ValueError(f"Invalid direction: {direction}")
+    if idx >= num_tile_ports:
+        raise ValueError(f"Direction {direction} needs a tile with {idx + 1}+ ports "
+                         f"(e.g. KingMesh), but tiles have {num_tile_ports}")
+    return idx
 
 def _is_take_up_fu_operation(operation):
     if operation['opcode'] == 'MOV' or operation['opcode'] == 'DATA_MOV' or operation['opcode'] == 'CTRL_MOV':
@@ -238,7 +252,8 @@ class InstructionSignals:
                  B1Type,
                  B2Type,
                  RegIdxType,
-                 CtrlAddrType):
+                 CtrlAddrType,
+                 num_tile_ports=4):
         # types
         self.IntraCgraPktType = IntraCgraPktType
         self.CgraPayloadType = CgraPayloadType
@@ -258,9 +273,13 @@ class InstructionSignals:
         self.OpCode = opcode_in_EIR
         self.ctrl_addr = ctrl_addr
         
-        # States
-        self.TileInParams = [-1, -1, -1, -1, -1, -1, -1, -1]
-        self.FuOutParams = [-1, -1, -1, -1, -1, -1, -1, -1]
+        # Routing/FU crossbar outports: the tile ports first, then the four
+        # register-cluster (FU inport) lanes. In routing_xbar_outport, values
+        # 1..num_tile_ports pick a tile inport and num_tile_ports+1.. pick a
+        # register cluster.
+        self.num_tile_ports = num_tile_ports
+        self.TileInParams = [-1] * (num_tile_ports + 4)
+        self.FuOutParams = [-1] * (num_tile_ports + 4)
         self.read_reg_towards_fu = [-1, -1, -1, -1]
         self.read_reg_towards_xbar = [-1, -1, -1, -1]
         self.read_reg_retain = [0, 0, 0, 0]
@@ -367,18 +386,11 @@ class InstructionSignals:
                         
                         for index, dst_operand in enumerate(dst_operands):
                             if _type(dst_operand) == 'PORT':
-                                if dst_operand['operand'] == 'NORTH':
-                                    port_out_xbar_idx = 0
-                                elif dst_operand['operand'] == 'SOUTH':
-                                    port_out_xbar_idx = 1
-                                elif dst_operand['operand'] == 'WEST':
-                                    port_out_xbar_idx = 2
-                                elif dst_operand['operand'] == 'EAST':
-                                    port_out_xbar_idx = 3
+                                port_out_xbar_idx = direction_to_idx(dst_operand['operand'], self.num_tile_ports)
                                 if self.TileInParams[port_out_xbar_idx] != -1:
                                     # another source want to send to the direction
                                     raise ValueError(f"Collision in writing to port {dst_operand} in FuOutParams (REG->PORT), when translate the operation {operation} to VectorCGRA")
-                                self.TileInParams[port_out_xbar_idx] = cluster_no + 4 # directly route from the register cluster to the port, no need to shuffle to FU first
+                                self.TileInParams[port_out_xbar_idx] = cluster_no + self.num_tile_ports # directly route from the register cluster to the port, no need to shuffle to FU first
                                 self.read_reg_towards_xbar[cluster_no - 1] = 1
                                 self.read_towards_reg_idx[cluster_no - 1] = intra_index
                                 self.operand_from[cluster_no - 1] = OPR_FROM_REGISTER
@@ -387,33 +399,27 @@ class InstructionSignals:
                         continue
 
                     elif _type(src_operand) == 'PORT':
-                        src_direction_idx = direction_to_idx(src_operand['operand'])
+                        src_direction_idx = direction_to_idx(src_operand['operand'], self.num_tile_ports)
 
                         for index, dst_operand in enumerate(dst_operands):
                             if _type(dst_operand) == 'REG':
                                 cluster_no = _reg_cluster_no_of(dst_operand)
                                 intra_index = _reg_cluster_intra_index_of(dst_operand)
                                 # set the TileInParams
-                                if self.TileInParams[cluster_no + 4 - 1] != -1 and self.TileInParams[cluster_no + 4 - 1] != src_direction_idx + 1:
+                                lane_idx = self.num_tile_ports + cluster_no - 1
+                                if self.TileInParams[lane_idx] != -1 and self.TileInParams[lane_idx] != src_direction_idx + 1:
                                     raise ValueError(f"Collision when reading from port in TileInParams, when translate the operation {operation} to VectorCGRA")
-                                self.TileInParams[cluster_no + 4 - 1] = src_direction_idx + 1
+                                self.TileInParams[lane_idx] = src_direction_idx + 1
 
                                 if self.write_to_reg_idx[cluster_no - 1] != -1 and self.write_to_reg_idx[cluster_no - 1] != intra_index:
                                     raise ValueError(f"Collision when writing to register in write_to_reg_idx, when translate the operation {operation} to VectorCGRA")
                                 self.write_to_reg[cluster_no - 1] = FROM_PORT
                                 self.write_to_reg_idx[cluster_no - 1] = intra_index
                             elif _type(dst_operand) == 'PORT':
-                                if dst_operand['operand'] == 'NORTH':
-                                    port_out_xbar_idx = 0
-                                elif dst_operand['operand'] == 'SOUTH':
-                                    port_out_xbar_idx = 1
-                                elif dst_operand['operand'] == 'WEST':
-                                    port_out_xbar_idx = 2
-                                elif dst_operand['operand'] == 'EAST':
-                                    port_out_xbar_idx = 3
+                                port_out_xbar_idx = direction_to_idx(dst_operand['operand'], self.num_tile_ports)
                                 if self.TileInParams[port_out_xbar_idx] != -1 and self.TileInParams[port_out_xbar_idx] != src_direction_idx + 1:
                                     raise ValueError(f"Collision in writing to port {dst_operand} in FuOutParams, when translate the operation {operation} to VectorCGRA")
-                                self.TileInParams[port_out_xbar_idx] = src_direction_idx + 1 # 1,2,3,4 for N,S,W,E
+                                self.TileInParams[port_out_xbar_idx] = src_direction_idx + 1 # tile inport index + 1
                             else:
                                 raise ValueError(f"Unsupported type of dst operand {dst_operand}, when translate the operation {operation} to VectorCGRA")
                         continue
@@ -451,21 +457,15 @@ class InstructionSignals:
                             raise ValueError(f"Collision when reading from register in shuffle_fu_operand_input_index, when translate the operation {operation} to VectorCGRA")
                         self.shuffle_fu_operand_input_index[index] = cluster_no # shuffle the data to the correct inport of the FU from the register
                     if _type(src_operand) == 'PORT':
-                        if src_operand['operand'] == 'NORTH':
-                            port_in_xbar_idx = 1
-                        elif src_operand['operand'] == 'SOUTH':
-                            port_in_xbar_idx = 2
-                        elif src_operand['operand'] == 'WEST':
-                            port_in_xbar_idx = 3
-                        elif src_operand['operand'] == 'EAST':
-                            port_in_xbar_idx = 4
-                            
+                        port_in_xbar_idx = direction_to_idx(src_operand['operand'], self.num_tile_ports) + 1
+
                         # find an available lane
                         lane = -1
                         for i in range(4):
-                            ok = self.operand_from[i] == -1 and self.TileInParams[i + 4] == -1 # The lane is completely empty
-                            ok = ok or (self.operand_from[i] == OPR_FROM_PORT and self.TileInParams[i + 4] == port_in_xbar_idx) # The lane is already used by the same port, can be reused
-                            ok = ok or (self.operand_from[i] == -1 and self.TileInParams[i + 4] == port_in_xbar_idx) # The lane is used by the same port to register 
+                            lane_idx = self.num_tile_ports + i
+                            ok = self.operand_from[i] == -1 and self.TileInParams[lane_idx] == -1 # The lane is completely empty
+                            ok = ok or (self.operand_from[i] == OPR_FROM_PORT and self.TileInParams[lane_idx] == port_in_xbar_idx) # The lane is already used by the same port, can be reused
+                            ok = ok or (self.operand_from[i] == -1 and self.TileInParams[lane_idx] == port_in_xbar_idx) # The lane is used by the same port to register 
                             if ok:
                                 lane = i
                                 break
@@ -473,7 +473,7 @@ class InstructionSignals:
                             raise ValueError(f"No available lane found when reading from port {src_operand} in TileInParams, when translate the operation {operation} to VectorCGRA")
                         else:
                             print(f"Lane {lane} available for port source {src_operand}")
-                        self.TileInParams[lane + 4] = port_in_xbar_idx
+                        self.TileInParams[self.num_tile_ports + lane] = port_in_xbar_idx
                         self.operand_from[lane] = OPR_FROM_PORT
                         # shuffle to the given fu input index
                         if self.shuffle_fu_operand_input_index[index] != -1:
@@ -497,18 +497,12 @@ class InstructionSignals:
                             raise ValueError(f"Collision when writing to register in write_to_reg_idx, when translate the operation {operation} to VectorCGRA, cluster {cluster_no - 1} originally has intra index {self.write_to_reg_idx[cluster_no - 1]}, but now want to set intra index {intra_index}")
                         self.write_to_reg[cluster_no - 1] = FROM_FU
                         self.write_to_reg_idx[cluster_no - 1] = intra_index
-                        if self.FuOutParams[cluster_no + 3] != -1:
+                        reg_out_idx = self.num_tile_ports + cluster_no - 1
+                        if self.FuOutParams[reg_out_idx] != -1:
                             raise ValueError(f"Collision in writing result to register, when translate the operation {operation} to VectorCGRA")
-                        self.FuOutParams[cluster_no + 3] = 1
+                        self.FuOutParams[reg_out_idx] = 1
                     elif _type(dst_operand) == 'PORT':
-                        if dst_operand['operand'] == 'NORTH':
-                            port_out_xbar_idx = 0
-                        elif dst_operand['operand'] == 'SOUTH':
-                            port_out_xbar_idx = 1
-                        elif dst_operand['operand'] == 'WEST':
-                            port_out_xbar_idx = 2
-                        elif dst_operand['operand'] == 'EAST':
-                            port_out_xbar_idx = 3
+                        port_out_xbar_idx = direction_to_idx(dst_operand['operand'], self.num_tile_ports)
                         if self.FuOutParams[port_out_xbar_idx] != -1:
                             raise ValueError(f"Collision in writing to port {dst_operand} in FuOutParams, when translate the operation {operation} to VectorCGRA")
                         print(f">>> FuOutParams[{port_out_xbar_idx}] = {index + 1}")
@@ -617,7 +611,9 @@ class TileSignals:
                 RegIdxType,
                 CtrlAddrType,
                 DataAddrType,
-                arg_values):
+                arg_values,
+                num_tile_ports=4):
+        self.num_tile_ports = num_tile_ports
         self.CtrlType = CtrlType
         self.IntraCgraPktType = IntraCgraPktType
         self.CgraPayloadType = CgraPayloadType
@@ -708,12 +704,12 @@ class TileSignals:
     def makePrologueRoutingCrossbarPackets(self, timestep, routing_xbar_idx, prologue_count=1):
         return self.IntraCgraPktType(0, self.id_, 
                                      payload = self.CgraPayloadType(self.CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR_, ctrl_addr = self.CtrlAddrType(timestep % self.ii),
-                                                                     ctrl = self.CtrlType(routing_xbar_outport = [self.TileInType(routing_xbar_idx)] + [self.TileInType(0)] * 7),
+                                                                     ctrl = self.CtrlType(routing_xbar_outport = [self.TileInType(routing_xbar_idx)] + [self.TileInType(0)] * (self.num_tile_ports + 3)),
                                                                      data = self.DataType(prologue_count, 1)))
     def makePrologueFUCrossbarPackets(self, timestep, prologue_count=1):
         return self.IntraCgraPktType(0, self.id_, 
                                      payload = self.CgraPayloadType(self.CMD_CONFIG_PROLOGUE_FU_CROSSBAR_, ctrl_addr = self.CtrlAddrType(timestep % self.ii),
-                                                                     ctrl = self.CtrlType(fu_xbar_outport = [self.FuOutType(0)] * 8),
+                                                                     ctrl = self.CtrlType(fu_xbar_outport = [self.FuOutType(0)] * (self.num_tile_ports + 4)),
                                                                      # WARN:by now, only support one result for each operation
                                                                      data = self.DataType(prologue_count, 1)))
     @staticmethod
@@ -799,9 +795,9 @@ class TileSignals:
                 if cycles > 0:
                     if port_name.startswith('R'):
                         cluster_no = int(port_name[1:])
-                        routing_xbar_idx = cluster_no + 4 - 1# the mapping from reg cluster to routing xbar index in TileInParams
+                        routing_xbar_idx = self.num_tile_ports + cluster_no - 1 # the mapping from reg cluster to routing xbar index in TileInParams
                     else:
-                        routing_xbar_idx = direction_to_idx(port_name)
+                        routing_xbar_idx = direction_to_idx(port_name, self.num_tile_ports)
                     prologue_signals.append(self.makePrologueRoutingCrossbarPackets(instruction['index_per_ii'], routing_xbar_idx + 1, cycles))
             
             #print(prologue_signals)
@@ -810,7 +806,7 @@ class TileSignals:
                 if operation['opcode'] == 'PHI_CONST' or operation['opcode'] == "PHI_START":
                     # only src1 will be prologued once, and only if it is a port, it needs a routing crossbar prologue
                     if _type(operation['src_operands'][1]) == 'PORT':
-                        routing_xbar_idx = direction_to_idx(operation['src_operands'][1]['operand'])
+                        routing_xbar_idx = direction_to_idx(operation['src_operands'][1]['operand'], self.num_tile_ports)
                         if operation['src_operands'][1]['operand'] in prologued_ports:
                             old_prologue_cycles = prologued_ports[operation['src_operands'][1]['operand']]
                             prologue_signals.append(self.makePrologueRoutingCrossbarPackets(operation['time_step'], routing_xbar_idx + 1, old_prologue_cycles + 1))
@@ -835,7 +831,8 @@ class TileSignals:
                 B1Type = self.B1Type,
                 B2Type = self.B2Type,
                 RegIdxType = self.RegIdxType,
-                CtrlAddrType = self.CtrlAddrType)
+                CtrlAddrType = self.CtrlAddrType,
+                num_tile_ports = self.num_tile_ports)
             all_instruction_signals.append(instruction_signals)
             
             const = instruction_signals.buildCtrlPkt()
@@ -892,8 +889,8 @@ class TileSignals:
                             payload = self.CgraPayloadType(self.CMD_CONFIG_, ctrl_addr = self.CtrlAddrType(timestep),
                                                       ctrl = self.CtrlType(OPT_NAH,
                                                                       [self.FuInType(i) for i in range(1, 5)],
-                                                                      [self.TileInType(0)] * 8,
-                                                                      [self.FuOutType(0)] * 8)))  
+                                                                      [self.TileInType(0)] * (self.num_tile_ports + 4),
+                                                                      [self.FuOutType(0)] * (self.num_tile_ports + 4))))  
                 filled_main_signals.append(NAH_SIGNAL)
             else:
                 filled_main_signals.append(main_signals[idx]) # WARN: generated signals must be in order
@@ -953,7 +950,8 @@ class ScriptFactory:
                  RegIdxType,
                  CtrlAddrType,
                  DataAddrType,
-                 num_registers_per_reg_bank=None):
+                 num_registers_per_reg_bank=None,
+                 num_tile_ports=4):
         # Allow overriding the default register cluster size.
         global REG_CLUSTER_SIZE
         if num_registers_per_reg_bank is not None:
@@ -974,6 +972,8 @@ class ScriptFactory:
                                              legacy_timestep // ii)
                         operation.setdefault('time_step', legacy_timestep)
         self.path = path
+        # 4 for Mesh tiles, 8 for KingMesh tiles (adds the diagonal ports).
+        self.num_tile_ports = num_tile_ports
         self.CtrlType = CtrlType
         self.IntraCgraPktType = IntraCgraPktType
         self.CgraPayloadType = CgraPayloadType
@@ -1044,6 +1044,7 @@ class ScriptFactory:
                 CtrlAddrType = self.CtrlAddrType,
                 DataAddrType = self.DataAddrType,
                 arg_values = arg_values or {},
+                num_tile_ports = self.num_tile_ports,
                 )
             tile_signals = tile_signals.makeTileSignals()
             pkts[(x, y)] = tile_signals
