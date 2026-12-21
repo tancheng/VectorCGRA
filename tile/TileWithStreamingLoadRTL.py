@@ -162,18 +162,10 @@ class TileWithStreamingLoadRTL(Component):
         s.fu_crossbar.prologue_count_inport[addr][i] //= \
             s.ctrl_mem.prologue_count_outport_fu_crossbar[addr][i]
 
-    for i in range(len(FuList)):
-      if FuList[i] == StreamingMemUnitRTL:
-        s.to_mem_raddr //= s.element.to_mem_raddr[i]
-        s.from_mem_rdata //= s.element.from_mem_rdata[i]
-        s.to_mem_waddr //= s.element.to_mem_waddr[i]
-        s.to_mem_wdata //= s.element.to_mem_wdata[i]
-      else:
-        s.element.to_mem_raddr[i].rdy //= 0
-        s.element.from_mem_rdata[i].val //= 0
-        s.element.from_mem_rdata[i].msg //= DataType()
-        s.element.to_mem_waddr[i].rdy //= 0
-        s.element.to_mem_wdata[i].rdy //= 0
+    s.to_mem_raddr //= s.element.to_mem_raddr
+    s.from_mem_rdata //= s.element.from_mem_rdata
+    s.to_mem_waddr //= s.element.to_mem_waddr
+    s.to_mem_wdata //= s.element.to_mem_wdata
 
     # Connections on the `routing_crossbar`.
     # The data from other tiles should be connected to the
@@ -224,8 +216,7 @@ class TileWithStreamingLoadRTL(Component):
 
     # Clear ports are only useful during context switching.
     # We connect to 0 to make sure they have drivers.
-    for i in range(len(FuList)):
-      s.element.clear[i] //= 0
+    s.element.clear //= 0
     s.fu_crossbar.clear //= 0
     s.register_cluster.clear //= 0
     s.routing_crossbar.clear //= 0

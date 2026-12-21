@@ -1,6 +1,4 @@
-# Neura output for the dot product kernel over 64 elements, vectorized by 8 and
-# rewritten by --shard-vector-loops to run 4 lanes wide on each of 2 shards
-# (4x4 CGRA).
+# Neura output for test/e2e/allreduce/allreduce_kernel.cpp (4x4, vectorized by 4).
 array_config:
   columns: 4
   rows: 4
@@ -150,30 +148,6 @@ array_config:
       entries:
         - entry_id: "entry0"
           instructions:
-            - index_per_ii: 0
-              operations:
-                - opcode: "DATA_MOV"
-                  id: 290000
-                  time_step: 5
-                  invalid_iterations: 1
-                  src_operands:
-                    - operand: "EAST"
-                      color: "RED"
-                  dst_operands:
-                    - operand: "NORTH"
-                      color: "RED"
-            - index_per_ii: 1
-              operations:
-                - opcode: "DATA_MOV"
-                  id: 360000
-                  time_step: 6
-                  invalid_iterations: 1
-                  src_operands:
-                    - operand: "EAST"
-                      color: "RED"
-                  dst_operands:
-                    - operand: "NORTH"
-                      color: "RED"
             - index_per_ii: 3
               operations:
                 - opcode: "GRANT_ONCE"
@@ -220,7 +194,7 @@ array_config:
                     - operand: "WEST"
                       color: "RED"
                   dst_operands:
-                    - operand: "WEST"
+                    - operand: "NORTH"
                       color: "RED"
                     - operand: "$0"
                       color: "RED"
@@ -282,7 +256,7 @@ array_config:
                   dst_operands:
                     - operand: "SOUTH"
                       color: "RED"
-                    - operand: "WEST"
+                    - operand: "NORTH"
                       color: "RED"
     - column: 0
       row: 2
@@ -297,7 +271,7 @@ array_config:
                   time_step: 6
                   invalid_iterations: 1
                   src_operands:
-                    - operand: "SOUTH"
+                    - operand: "EAST"
                       color: "RED"
                   dst_operands:
                     - operand: "$8"
@@ -309,7 +283,7 @@ array_config:
                   time_step: 7
                   invalid_iterations: 1
                   src_operands:
-                    - operand: "SOUTH"
+                    - operand: "EAST"
                       color: "RED"
                   dst_operands:
                     - operand: "$0"
@@ -334,6 +308,30 @@ array_config:
       entries:
         - entry_id: "entry0"
           instructions:
+            - index_per_ii: 0
+              operations:
+                - opcode: "DATA_MOV"
+                  id: 290000
+                  time_step: 5
+                  invalid_iterations: 1
+                  src_operands:
+                    - operand: "SOUTH"
+                      color: "RED"
+                  dst_operands:
+                    - operand: "WEST"
+                      color: "RED"
+            - index_per_ii: 1
+              operations:
+                - opcode: "DATA_MOV"
+                  id: 360000
+                  time_step: 6
+                  invalid_iterations: 1
+                  src_operands:
+                    - operand: "SOUTH"
+                      color: "RED"
+                  dst_operands:
+                    - operand: "WEST"
+                      color: "RED"
             - index_per_ii: 2
               operations:
                 - opcode: "VECTOR.REDUCE.ADD.GLOBAL"
@@ -356,8 +354,3 @@ array_config:
                   src_operands:
                     - operand: "$0"
                       color: "RED"
-shard_info:
-  num_shards: 2
-  elements_per_shard: 32
-  vector_lanes: 4
-  sharded_args: ["arg0", "arg1"]

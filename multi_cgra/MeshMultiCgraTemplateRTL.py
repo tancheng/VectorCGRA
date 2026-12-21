@@ -97,7 +97,8 @@ class MeshMultiCgraTemplateRTL(Component):
             s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
         elif s.num_cgras >= 2:
           RingPos = mk_ring_pos(s.num_cgras)
-          s.mesh = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, 1)
+          # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
+          s.mesh = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, chl_lat = 0)
           for i in range(s.num_cgras):
             s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
             s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc

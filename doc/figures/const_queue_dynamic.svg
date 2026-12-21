@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="0 0 657 288" width="657" height="288" role="img">
+  <title>ConstQueueDynamicRTL Microarchitecture</title>
+  <desc>Hardware schematic of ConstQueueDynamicRTL showing structural RegisterFile datapath, write control with wr_cur feedback, dual-mode address muxes, decoupled forward send_const.val, and underflow-safe rd_cur retirement.</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="1" spacingy="1" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+    <marker id="arrow_4588d6_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#4588d6"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="0" y="0" width="657" height="288" fill="#ffffff" stroke="none"/>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="const_q_outer" data-kind="container">
+    <rect x="112" y="8" width="430" height="250" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 10,46 L 126,46" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 126,68 L 10,68" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 10,98 L 294,98" fill="none" stroke="#000000" stroke-width="1.05" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 10,166 L 228,166 L 228,54 L 248,54" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 228,66 L 216,66" fill="none" stroke="#4588d6" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <circle cx="228" cy="66" r="1.8" fill="#4588d6"/>
+    <path d="M 10,183 L 248,183" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 234,183 L 234,156 L 412,156 L 412,76 L 422,76" fill="none" stroke="#4588d6" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <circle cx="234" cy="183" r="1.8" fill="#4588d6"/>
+    <path d="M 10,232 L 402,232 L 402,164 L 422,164" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 10,250 L 477,250 L 477,236" fill="none" stroke="#4588d6" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 171,250 L 171,156" fill="none" stroke="#4588d6" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <circle cx="171" cy="250" r="1.8" fill="#4588d6"/>
+    <path d="M 216,40 L 294,40" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 148,74 L 148,114" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 188,114 L 188,74" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 206,74 L 206,84 L 256,84 L 256,73.5" fill="none" stroke="#4588d6" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 264,61 L 294,61" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 216,124 L 238,124 L 238,68 L 248,68" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 238,124 L 238,136 L 394,136 L 394,87 L 422,87" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="238" cy="124" r="1.8" fill="#000000"/>
+    <path d="M 216,146 L 256,146 L 256,176.5" fill="none" stroke="#4588d6" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 394,136 L 394,204 L 422,204" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="394" cy="136" r="1.8" fill="#000000"/>
+    <path d="M 264,189 L 278,189 L 278,112 L 294,112" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 489,168 L 489,194" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 448,194 L 448,168" fill="none" stroke="#000000" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 422,218 L 224,218 L 224,196 L 248,196" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 384,218 L 384,98 L 422,98" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="384" cy="218" r="1.8" fill="#000000"/>
+    <path d="M 376,50 L 648,50" fill="none" stroke="#000000" stroke-width="1.05" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 532,87 L 648,87" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 537,87 L 537,142 L 532,142" fill="none" stroke="#000000" stroke-width="0.9" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="537" cy="87" r="1.8" fill="#000000"/>
+    <path d="M 648,158 L 532,158" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="wr_ctrl" data-kind="node">
+    <rect x="126" y="36" width="90" height="38" fill="#f7f3cc" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="171" y="52.55" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">Write Ctrl</text>
+  <text x="171" y="64.38" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">not_full · wr_en</text>
+    <g id="wr_regs" data-kind="node">
+    <rect x="126" y="114" width="90" height="42" fill="#ccf59f" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="171" y="132.65" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.8" fill="#000000" text-anchor="middle">wr_cur · idx_mode</text>
+  <text x="171" y="144.02" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.8" fill="#000000" text-anchor="middle">slot_valid[N]</text>
+    <polyline points="126.5,145 132.5,149.0 126.5,153" fill="none" stroke="#2b5400" stroke-width="0.95" stroke-linejoin="miter"/>
+    <g id="waddr_mux" data-kind="mux">
+    <polygon points="248,46 264,51 264,71 248,76" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-linejoin="miter"/>
+  </g>
+    <g id="reg_file" data-kind="node">
+    <rect x="294" y="36" width="82" height="84" fill="#e8f6ff" stroke="#004455" stroke-width="1.15"/>
+  </g>
+    <text x="335" y="75.45" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">RegisterFile</text>
+  <text x="335" y="87.49" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">1R1W · N×Data</text>
+    <g id="raddr_mux" data-kind="mux">
+    <polygon points="248,174 264,179 264,199 248,204" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-linejoin="miter"/>
+  </g>
+    <g id="send_val" data-kind="node">
+    <rect x="422" y="68" width="110" height="38" fill="#f7f3cc" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="477" y="84.55" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">Send Val</text>
+  <text x="477" y="96.38" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">slot_val / rd&lt;wr</text>
+    <g id="rd_ctrl" data-kind="node">
+    <rect x="422" y="130" width="110" height="38" fill="#f7f3cc" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="477" y="146.55" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">Rd Retire</text>
+  <text x="477" y="158.38" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">(val&amp;rdy) · proc</text>
+    <g id="rd_regs" data-kind="node">
+    <rect x="422" y="194" width="110" height="42" fill="#ccf59f" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="477" y="212.6" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">rd_cur · pending</text>
+  <text x="477" y="224.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">(rd+1) &lt; wr</text>
+    <polyline points="422.5,225 428.5,229.0 422.5,233" fill="none" stroke="#2b5400" stroke-width="0.95" stroke-linejoin="miter"/>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="118" y="20.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">ConstQueueDynamicRTL</text>
+    <text x="10" y="41.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">recv_const.val</text>
+    <text x="10" y="63.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">recv_const.rdy</text>
+    <text x="10" y="93.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">recv_const.msg</text>
+    <text x="270" y="92.93" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.2" fill="#000000" text-anchor="middle">//= wdata</text>
+    <text x="10" y="161.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#4588d6" text-anchor="start">recv_const_addr</text>
+    <text x="10" y="178.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#4588d6" text-anchor="start">ctrl_addr_inport</text>
+    <text x="10" y="227.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#4588d6" text-anchor="start">ctrl_proceed</text>
+    <text x="10" y="245.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#4588d6" text-anchor="start">clear</text>
+    <text x="256" y="35.03" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">wen</text>
+    <text x="144" y="88.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.4" fill="#000000" text-anchor="end">wr_en</text>
+    <text x="184" y="88.13" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.2" fill="#000000" text-anchor="end">wr_cur</text>
+    <text x="263" y="80.09" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#4588d6" text-anchor="start">idx_wr</text>
+    <text x="279" y="56.03" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">waddr</text>
+    <text x="334" y="130.93" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.2" fill="#000000" text-anchor="middle">wr_cur · slot_val</text>
+    <text x="260" y="167.99" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.8" fill="#4588d6" text-anchor="start">idx</text>
+    <text x="283" y="151.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">raddr</text>
+    <text x="494" y="185.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.4" fill="#000000" text-anchor="start">retire · hs</text>
+    <text x="443" y="185.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.4" fill="#000000" text-anchor="end">pend</text>
+    <text x="318" y="213.03" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">rd_cur</text>
+    <text x="476" y="45.13" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.8" fill="#000000" text-anchor="middle">//= rdata</text>
+    <text x="646" y="45.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">send_const.msg</text>
+    <text x="646" y="82.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">send_const.val</text>
+    <text x="646" y="153.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">send_const.rdy</text>
+    <text x="328" y="277.47" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.2" fill="#000000" text-anchor="middle">Dual-mode ConstQueueDynamicRTL: structural RegisterFile datapath, decoupled val, and underflow-safe retire</text>
+  </g>
+</svg>
