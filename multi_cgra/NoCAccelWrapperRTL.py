@@ -49,22 +49,19 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
+from pymtl3.stdlib.stream.ifcs import RecvIfcRTL, SendIfcRTL
+from pymtl3.stdlib.stream.queues import NormalQueueRTL
 from pymtl3_net.channel.ChannelRTL import ChannelRTL
 from pymtl3_net.xbar.XbarRTL import XbarRTL
 
-from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
-from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
-from ..lib.basic.val_rdy.queues import NormalQueueRTL
 from ..lib.cmd_type import (CMD_CONFIG, CMD_LAUNCH,
                             CMD_COMPLETE, CMD_LOAD_REQUEST,
                             CMD_LOAD_RESPONSE, CMD_STORE_REQUEST)
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type,
                             mk_controller_noc_xbar_pkt)
-from ..lib.util.data_struct_attr import (kAttrCmd, kAttrCtrl, kAttrCtrlAddr,
-                                         kAttrData, kAttrDataAddr,
-                                         kAttrPayload, kAttrReduceId,
-                                         kAttrVcId)
+from ..lib.util.data_struct_attr import (kAttrCmd, kAttrData, kAttrDataAddr,
+                                         kAttrPayload, kAttrVcId)
 
 
 class NoCAccelWrapperRTL(Component):
@@ -82,9 +79,6 @@ class NoCAccelWrapperRTL(Component):
     CmdType         = CgraPayloadType.get_field_type(kAttrCmd)
     DataType        = CgraPayloadType.get_field_type(kAttrData)
     DataAddrType    = CgraPayloadType.get_field_type(kAttrDataAddr)
-    CtrlType        = CgraPayloadType.get_field_type(kAttrCtrl)
-    CtrlAddrType    = CgraPayloadType.get_field_type(kAttrCtrlAddr)
-    ReduceIdType    = CgraPayloadType.get_field_type(kAttrReduceId)
     VcIdType        = InterCgraPktType.get_field_type(kAttrVcId)
     CgraIdType      = mk_cgra_id_type(multi_cgra_columns, multi_cgra_rows)
 
@@ -164,21 +158,8 @@ class NoCAccelWrapperRTL(Component):
       s.idTo2d_x_lut[node_idx] //= XType(xy[0])
       s.idTo2d_y_lut[node_idx] //= YType(xy[1])
 
-    s.rd_dst_id = Wire(CgraIdType)
-    s.wr_dst_id = Wire(CgraIdType)
-    s.zero_data = Wire(DataType)
-    s.zero_ctrl = Wire(CtrlType)
-    s.zero_data //= DataType()
-    s.zero_ctrl //= CtrlType()
-
-    # Tracks stores accepted at recv_mem_wr_req until they exit
-    # send_to_inter_cgra_noc (across both wr_req_q and XbarRTL's internal
-    # input FIFO), ensuring CMD_COMPLETE never overtakes a buffered store.
-    PendingStoreCntType = mk_bits(4)
-    s.pending_stores = Wire(PendingStoreCntType)
-
     #---------------------------------------------------------------------
-    # Buffering & Arbitration
+    # Buffering
     # Separate control and load-response ingress queues prevent a blocked
     # CMD_CONFIG / CMD_LAUNCH from stalling in-flight CMD_LOAD_RESPONSE packets.
     # Producer contract: pymtl3-net exposes a single val/rdy ejection port
@@ -193,9 +174,9 @@ class NoCAccelWrapperRTL(Component):
     s.ctrl_in_q = NormalQueueRTL(InterCgraPktType, num_entries = 2)
     s.resp_in_q = NormalQueueRTL(AccelMemRdRespType, num_entries = 2)
 
-    s.rd_req_q   = ChannelRTL(DataAddrType, latency = 1)
-    s.wr_req_q   = ChannelRTL(AccelMemWrReqType, latency = 1)
-    s.done_q     = ChannelRTL(b1, latency = 1)
+    s.rd_req_q = ChannelRTL(DataAddrType, latency = 1)
+    s.wr_req_q = ChannelRTL(AccelMemWrReqType, latency = 1)
+    s.done_q   = ChannelRTL(b1, latency = 1)
 
     s.rd_req_q.recv //= s.recv_mem_rd_req
     s.wr_req_q.recv //= s.recv_mem_wr_req
@@ -204,62 +185,89 @@ class NoCAccelWrapperRTL(Component):
     s.xbar = XbarRTL(XbarPktType, kNumXbarIn, 1)
 
     #---------------------------------------------------------------------
-    # Inbound NoC Ingress Demux & Decode
+    # Plane 1: NoC ingress demux (decode + forward + backward)
+    # Forward val/msg never read any rdy; backward rdy never feeds val.
     #---------------------------------------------------------------------
-    @update
-    def demux_inbound_noc():
-      s.recv_from_inter_cgra_noc.rdy @= 0
-      s.ctrl_in_q.recv.val           @= 0
-      s.ctrl_in_q.recv.msg           @= s.recv_from_inter_cgra_noc.msg
-      s.resp_in_q.recv.val           @= 0
-      s.resp_in_q.recv.msg           @= AccelMemRdRespType(
-          s.recv_from_inter_cgra_noc.msg.payload.data_addr,
-          s.recv_from_inter_cgra_noc.msg.payload.data)
+    s.in_is_ctrl = Wire(b1)
+    s.in_is_resp = Wire(b1)
 
-      if s.recv_from_inter_cgra_noc.val:
-        cmd = s.recv_from_inter_cgra_noc.msg.payload.cmd
-        if (cmd == CmdType(CMD_CONFIG)) | \
-           (cmd == CmdType(CMD_LAUNCH)):
-          s.ctrl_in_q.recv.val           @= 1
-          s.recv_from_inter_cgra_noc.rdy @= s.ctrl_in_q.recv.rdy
-        elif cmd == CmdType(CMD_LOAD_RESPONSE):
-          s.resp_in_q.recv.val           @= 1
-          s.recv_from_inter_cgra_noc.rdy @= s.resp_in_q.recv.rdy
-        else:
-          # Drain unrecognized commands so the NoC cannot deadlock.
-          s.recv_from_inter_cgra_noc.rdy @= 1
+    @update
+    def up_noc_ingress_decode():
+      cmd = s.recv_from_inter_cgra_noc.msg.payload.cmd
+      s.in_is_ctrl @= (cmd == CmdType(CMD_CONFIG)) | (cmd == CmdType(CMD_LAUNCH))
+      s.in_is_resp @= (cmd == CmdType(CMD_LOAD_RESPONSE))
+
+    s.ctrl_in_q.recv.msg      //= s.recv_from_inter_cgra_noc.msg
+    s.resp_in_q.recv.msg.addr //= s.recv_from_inter_cgra_noc.msg.payload.data_addr
+    s.resp_in_q.recv.msg.data //= s.recv_from_inter_cgra_noc.msg.payload.data
+
+    @update
+    def up_noc_ingress_fwd():
+      s.ctrl_in_q.recv.val @= s.recv_from_inter_cgra_noc.val & s.in_is_ctrl
+      s.resp_in_q.recv.val @= s.recv_from_inter_cgra_noc.val & s.in_is_resp
+
+    @update
+    def up_noc_ingress_rdy():
+      # Unrecognized commands are drained so the NoC cannot deadlock.
+      s.recv_from_inter_cgra_noc.rdy @= (
+          (s.in_is_ctrl & s.ctrl_in_q.recv.rdy) |
+          (s.in_is_resp & s.resp_in_q.recv.rdy) |
+          (~s.in_is_ctrl & ~s.in_is_resp))
 
     # Load-response path is completely independent of control backpressure.
     s.resp_in_q.send //= s.send_mem_rd_resp
 
-    @update
-    def decode_inbound_ctrl():
-      s.ctrl_in_q.send.rdy @= 0
-      s.send_cfg_write.val @= 0
-      s.send_cfg_write.msg @= AccelCfgWriteType(DataAddrType(0), s.zero_data)
-      s.send_launch.val    @= 0
-      s.send_launch.msg    @= b1(0)
+    #---------------------------------------------------------------------
+    # Plane 2: Control decode (CMD_CONFIG -> CSR write, CMD_LAUNCH -> launch)
+    #---------------------------------------------------------------------
+    s.ctrl_is_cfg    = Wire(b1)
+    s.ctrl_is_launch = Wire(b1)
 
-      if s.ctrl_in_q.send.val:
-        pkt = s.ctrl_in_q.send.msg
-        cmd = pkt.payload.cmd
-        if cmd == CmdType(CMD_CONFIG):
-          s.send_cfg_write.val @= 1
-          s.send_cfg_write.msg @= AccelCfgWriteType(pkt.payload.data_addr,
-                                                    pkt.payload.data)
-          s.ctrl_in_q.send.rdy @= s.send_cfg_write.rdy
-        elif cmd == CmdType(CMD_LAUNCH):
-          s.send_launch.val    @= 1
-          s.send_launch.msg    @= b1(1)
-          s.ctrl_in_q.send.rdy @= s.send_launch.rdy
-        else:
-          s.ctrl_in_q.send.rdy @= 1
+    @update
+    def up_ctrl_decode():
+      cmd = s.ctrl_in_q.send.msg.payload.cmd
+      s.ctrl_is_cfg    @= (cmd == CmdType(CMD_CONFIG))
+      s.ctrl_is_launch @= (cmd == CmdType(CMD_LAUNCH))
+
+    s.send_cfg_write.msg.reg_addr //= s.ctrl_in_q.send.msg.payload.data_addr
+    s.send_cfg_write.msg.data     //= s.ctrl_in_q.send.msg.payload.data
+    s.send_launch.msg             //= b1(1)
+
+    @update
+    def up_ctrl_fwd():
+      s.send_cfg_write.val @= s.ctrl_in_q.send.val & s.ctrl_is_cfg
+      s.send_launch.val    @= s.ctrl_in_q.send.val & s.ctrl_is_launch
+
+    @update
+    def up_ctrl_rdy():
+      s.ctrl_in_q.send.rdy @= (
+          (s.ctrl_is_cfg    & s.send_cfg_write.rdy) |
+          (s.ctrl_is_launch & s.send_launch.rdy) |
+          (~s.ctrl_is_cfg & ~s.ctrl_is_launch))
 
     #---------------------------------------------------------------------
-    # Outbound Address Lookup & Packet Encoding
+    # Plane 3: Egress packet encoding (one pure-forward block per port)
+    # Every packet starts from an all-zero InterCgraPktType and only the
+    # fields that matter are overridden by name.
     #---------------------------------------------------------------------
+    s.zero_noc_pkt = Wire(InterCgraPktType)
+    s.zero_noc_pkt //= InterCgraPktType()
+
+    s.src_x     = Wire(XType)
+    s.src_y     = Wire(YType)
+    s.rd_dst_id = Wire(CgraIdType)
+    s.wr_dst_id = Wire(CgraIdType)
+    s.ld_pkt    = Wire(InterCgraPktType)
+    s.st_pkt    = Wire(InterCgraPktType)
+    s.done_pkt  = Wire(InterCgraPktType)
+
     @update
-    def lookup_mem_dst():
+    def up_src_xy():
+      s.src_x @= s.idTo2d_x_lut[s.node_id]
+      s.src_y @= s.idTo2d_y_lut[s.node_id]
+
+    @update
+    def up_mem_dst():
       if num_addr_entries == 1:
         s.rd_dst_id @= s.addr2controller_lut[0]
         s.wr_dst_id @= s.addr2controller_lut[0]
@@ -269,107 +277,106 @@ class NoCAccelWrapperRTL(Component):
         s.wr_dst_id @= s.addr2controller_lut[
             trunc(s.wr_req_q.send.msg.addr >> addr_offset_nbits, AddrLutIdxType)]
 
+    # Port 0: remote SPM load request (VC 1, address-routed).
     @update
-    def encode_outbound_noc():
-      src_x = s.idTo2d_x_lut[s.node_id]
-      src_y = s.idTo2d_y_lut[s.node_id]
+    def up_ld_pkt():
+      s.ld_pkt                   @= s.zero_noc_pkt
+      s.ld_pkt.src               @= s.node_id
+      s.ld_pkt.dst               @= s.rd_dst_id
+      s.ld_pkt.src_x             @= s.src_x
+      s.ld_pkt.src_y             @= s.src_y
+      s.ld_pkt.dst_x             @= s.idTo2d_x_lut[s.rd_dst_id]
+      s.ld_pkt.dst_y             @= s.idTo2d_y_lut[s.rd_dst_id]
+      s.ld_pkt.vc_id             @= kVcReq
+      s.ld_pkt.payload.cmd       @= CmdType(CMD_LOAD_REQUEST)
+      s.ld_pkt.payload.data_addr @= s.rd_req_q.send.msg
 
-      # Port 0: Remote SPM Load Request (VC 1).
-      s.xbar.recv[kLoadReqIdx].val @= s.rd_req_q.send.val
-      s.rd_req_q.send.rdy          @= s.xbar.recv[kLoadReqIdx].rdy
-      s.xbar.recv[kLoadReqIdx].msg @= XbarPktType(
-          0,
-          InterCgraPktType(
-              s.node_id,
-              s.rd_dst_id,
-              src_x,
-              src_y,
-              s.idTo2d_x_lut[s.rd_dst_id],
-              s.idTo2d_y_lut[s.rd_dst_id],
-              0,
-              0,
-              0,
-              0,
-              kVcReq,
-              CgraPayloadType(
-                  CmdType(CMD_LOAD_REQUEST),
-                  s.zero_data,
-                  s.rd_req_q.send.msg,
-                  s.zero_ctrl,
-                  CtrlAddrType(0),
-                  ReduceIdType(0))))
+    # Port 1: remote SPM store request (VC 1, address-routed).
+    @update
+    def up_st_pkt():
+      s.st_pkt                   @= s.zero_noc_pkt
+      s.st_pkt.src               @= s.node_id
+      s.st_pkt.dst               @= s.wr_dst_id
+      s.st_pkt.src_x             @= s.src_x
+      s.st_pkt.src_y             @= s.src_y
+      s.st_pkt.dst_x             @= s.idTo2d_x_lut[s.wr_dst_id]
+      s.st_pkt.dst_y             @= s.idTo2d_y_lut[s.wr_dst_id]
+      s.st_pkt.vc_id             @= kVcReq
+      s.st_pkt.payload.cmd       @= CmdType(CMD_STORE_REQUEST)
+      s.st_pkt.payload.data      @= s.wr_req_q.send.msg.data
+      s.st_pkt.payload.data_addr @= s.wr_req_q.send.msg.addr
 
-      # Port 1: Remote SPM Store Request (VC 1).
-      s.xbar.recv[kStoreReqIdx].val @= s.wr_req_q.send.val
-      s.wr_req_q.send.rdy           @= s.xbar.recv[kStoreReqIdx].rdy
-      s.xbar.recv[kStoreReqIdx].msg @= XbarPktType(
-          0,
-          InterCgraPktType(
-              s.node_id,
-              s.wr_dst_id,
-              src_x,
-              src_y,
-              s.idTo2d_x_lut[s.wr_dst_id],
-              s.idTo2d_y_lut[s.wr_dst_id],
-              0,
-              0,
-              0,
-              0,
-              kVcReq,
-              CgraPayloadType(
-                  CmdType(CMD_STORE_REQUEST),
-                  s.wr_req_q.send.msg.data,
-                  s.wr_req_q.send.msg.addr,
-                  s.zero_ctrl,
-                  CtrlAddrType(0),
-                  ReduceIdType(0))))
+    # Port 2: completion notification to the CPU node (VC 0).
+    @update
+    def up_done_pkt():
+      s.done_pkt             @= s.zero_noc_pkt
+      s.done_pkt.src         @= s.node_id
+      s.done_pkt.dst         @= CgraIdType(cpu_node_id)
+      s.done_pkt.src_x       @= s.src_x
+      s.done_pkt.src_y       @= s.src_y
+      s.done_pkt.dst_x       @= s.idTo2d_x_lut[cpu_node_id]
+      s.done_pkt.dst_y       @= s.idTo2d_y_lut[cpu_node_id]
+      s.done_pkt.vc_id       @= kVcCtrl
+      s.done_pkt.payload.cmd @= CmdType(CMD_COMPLETE)
 
-      # Port 2: Completion Notification to CPU node (VC 0).
-      # Hold CMD_COMPLETE until every store accepted at recv_mem_wr_req has
-      # exited send_to_inter_cgra_noc (including XbarRTL's internal FIFO).
-      # This is an injection-level guarantee, not destination commit (see
-      # the module docstring).
-      s.xbar.recv[kCompleteIdx].val @= s.done_q.send.val & (s.pending_stores == PendingStoreCntType(0))
-      s.done_q.send.rdy             @= s.xbar.recv[kCompleteIdx].rdy & (s.pending_stores == PendingStoreCntType(0))
-      s.xbar.recv[kCompleteIdx].msg @= XbarPktType(
-          0,
-          InterCgraPktType(
-              s.node_id,
-              CgraIdType(cpu_node_id),
-              src_x,
-              src_y,
-              s.idTo2d_x_lut[cpu_node_id],
-              s.idTo2d_y_lut[cpu_node_id],
-              0,
-              0,
-              0,
-              0,
-              kVcCtrl,
-              CgraPayloadType(
-                  CmdType(CMD_COMPLETE),
-                  s.zero_data,
-                  DataAddrType(0),
-                  s.zero_ctrl,
-                  CtrlAddrType(0),
-                  ReduceIdType(0))))
+    #---------------------------------------------------------------------
+    # Plane 4: Egress arbitration (structural //= into XbarRTL)
+    #---------------------------------------------------------------------
+    for i in range(kNumXbarIn):
+      s.xbar.recv[i].msg.dst //= 0
 
-      # Outbound crossbar -> Inter-CGRA NoC.
-      s.send_to_inter_cgra_noc.val @= s.xbar.send[0].val
-      s.xbar.send[0].rdy           @= s.send_to_inter_cgra_noc.rdy
-      s.send_to_inter_cgra_noc.msg @= s.xbar.send[0].msg.inter_cgra_pkt
+    s.xbar.recv[kLoadReqIdx].msg.inter_cgra_pkt  //= s.ld_pkt
+    s.xbar.recv[kLoadReqIdx].val                 //= s.rd_req_q.send.val
+    s.rd_req_q.send.rdy                          //= s.xbar.recv[kLoadReqIdx].rdy
+
+    s.xbar.recv[kStoreReqIdx].msg.inter_cgra_pkt //= s.st_pkt
+    s.xbar.recv[kStoreReqIdx].val                //= s.wr_req_q.send.val
+    s.wr_req_q.send.rdy                          //= s.xbar.recv[kStoreReqIdx].rdy
+
+    s.xbar.recv[kCompleteIdx].msg.inter_cgra_pkt //= s.done_pkt
+
+    s.send_to_inter_cgra_noc.val //= s.xbar.send[0].val
+    s.xbar.send[0].rdy           //= s.send_to_inter_cgra_noc.rdy
+    s.send_to_inter_cgra_noc.msg //= s.xbar.send[0].msg.inter_cgra_pkt
+
+    #---------------------------------------------------------------------
+    # Plane 5: Store-drain gate for CMD_COMPLETE
+    # pending_stores counts stores accepted at recv_mem_wr_req that have
+    # not yet exited send_to_inter_cgra_noc (across wr_req_q and XbarRTL's
+    # internal input FIFO). CMD_COMPLETE is held until it reaches zero, so
+    # it never overtakes a buffered store. This is an injection-level
+    # guarantee, not destination commit (see the module docstring).
+    #---------------------------------------------------------------------
+    PendingStoreCntType = mk_bits(4)
+    s.pending_stores    = Wire(PendingStoreCntType)
+    s.no_pending_stores = Wire(b1)
+    s.wr_enq            = Wire(b1)
+    s.wr_deq            = Wire(b1)
+
+    @update
+    def up_store_events():
+      s.wr_enq @= s.recv_mem_wr_req.val & s.recv_mem_wr_req.rdy
+      s.wr_deq @= (s.send_to_inter_cgra_noc.val & s.send_to_inter_cgra_noc.rdy &
+                   (s.send_to_inter_cgra_noc.msg.payload.cmd ==
+                    CmdType(CMD_STORE_REQUEST)))
+      s.no_pending_stores @= (s.pending_stores == PendingStoreCntType(0))
+
+    @update
+    def up_complete_fwd():
+      s.xbar.recv[kCompleteIdx].val @= s.done_q.send.val & s.no_pending_stores
+
+    @update
+    def up_complete_rdy():
+      s.done_q.send.rdy @= s.xbar.recv[kCompleteIdx].rdy & s.no_pending_stores
 
     @update_ff
-    def track_pending_stores():
+    def up_pending_stores():
       if s.reset:
         s.pending_stores <<= PendingStoreCntType(0)
-      else:
-        wr_enq = s.recv_mem_wr_req.val & s.recv_mem_wr_req.rdy
-        wr_deq = (s.send_to_inter_cgra_noc.val & s.send_to_inter_cgra_noc.rdy &
-                  (s.send_to_inter_cgra_noc.msg.payload.cmd == CmdType(CMD_STORE_REQUEST)))
-        if wr_enq & (~wr_deq):
-          s.pending_stores <<= s.pending_stores + PendingStoreCntType(1)
-        elif (~wr_enq) & wr_deq:
-          s.pending_stores <<= s.pending_stores - PendingStoreCntType(1)
+      elif s.wr_enq & ~s.wr_deq:
+        s.pending_stores <<= s.pending_stores + PendingStoreCntType(1)
+      elif ~s.wr_enq & s.wr_deq:
+        s.pending_stores <<= s.pending_stores - PendingStoreCntType(1)
 
   def line_trace(s):
     return (f"noc_in:{s.recv_from_inter_cgra_noc} | "
