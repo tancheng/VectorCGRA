@@ -25,10 +25,9 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
+from pymtl3.stdlib.stream.ifcs import RecvIfcRTL, SendIfcRTL
 
 from .NoCAccelWrapperRTL import NoCAccelWrapperRTL
-from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
-from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type)
 from ..lib.util.data_struct_attr import (kAttrData, kAttrDataAddr,
@@ -84,6 +83,15 @@ class Im2colCoreRTL(Component):
     s.zero_data = Wire(DataType)
     s.zero_data //= DataType()
 
+    # CSR write decode (combinational, so the FSM block stays pure <<=).
+    s.cfg_wr_addr = Wire(DataAddrType)
+    s.cfg_wr_val  = Wire(DataAddrType)
+    s.cfg_wr_addr //= s.recv_cfg_write.msg.reg_addr
+
+    @update
+    def comb_cfg_wr_val():
+      s.cfg_wr_val @= trunc(s.recv_cfg_write.msg.data.payload, DataAddrType)
+
     @update
     def comb_addr_and_outputs():
       s.in_y    @= (s.oy << s.cfg_log2_stride) + s.ky
@@ -122,22 +130,20 @@ class Im2colCoreRTL(Component):
         s.rd_data         <<= s.zero_data
       elif s.state == S_IDLE:
         if s.recv_cfg_write.val & s.recv_cfg_write.rdy:
-          reg_addr = s.recv_cfg_write.msg.reg_addr
-          val      = trunc(s.recv_cfg_write.msg.data.payload, DataAddrType)
-          if reg_addr == DataAddrType(0):
-            s.cfg_H           <<= val
-          elif reg_addr == DataAddrType(1):
-            s.cfg_W           <<= val
-          elif reg_addr == DataAddrType(2):
-            s.cfg_kH          <<= val
-          elif reg_addr == DataAddrType(3):
-            s.cfg_kW          <<= val
-          elif reg_addr == DataAddrType(4):
-            s.cfg_log2_stride <<= val
-          elif reg_addr == DataAddrType(5):
-            s.cfg_src_base    <<= val
-          elif reg_addr == DataAddrType(6):
-            s.cfg_dst_base    <<= val
+          if s.cfg_wr_addr == DataAddrType(0):
+            s.cfg_H           <<= s.cfg_wr_val
+          elif s.cfg_wr_addr == DataAddrType(1):
+            s.cfg_W           <<= s.cfg_wr_val
+          elif s.cfg_wr_addr == DataAddrType(2):
+            s.cfg_kH          <<= s.cfg_wr_val
+          elif s.cfg_wr_addr == DataAddrType(3):
+            s.cfg_kW          <<= s.cfg_wr_val
+          elif s.cfg_wr_addr == DataAddrType(4):
+            s.cfg_log2_stride <<= s.cfg_wr_val
+          elif s.cfg_wr_addr == DataAddrType(5):
+            s.cfg_src_base    <<= s.cfg_wr_val
+          elif s.cfg_wr_addr == DataAddrType(6):
+            s.cfg_dst_base    <<= s.cfg_wr_val
         elif s.recv_launch.val & s.recv_launch.rdy:
           s.cfg_Hout <<= ((s.cfg_H - s.cfg_kH) >> s.cfg_log2_stride) + DataAddrType(1)
           s.cfg_Wout <<= ((s.cfg_W - s.cfg_kW) >> s.cfg_log2_stride) + DataAddrType(1)
