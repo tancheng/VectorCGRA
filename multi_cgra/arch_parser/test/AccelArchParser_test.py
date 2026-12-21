@@ -10,8 +10,6 @@ Author : Cheng Tan
 """
 
 import os
-import shutil
-import subprocess
 
 import pytest
 from pymtl3 import *
@@ -27,6 +25,7 @@ from ....fu.single.NahRTL import NahRTL
 from ....lib.messages import (mk_cgra_payload, mk_ctrl, mk_data,
                               mk_inter_cgra_pkt)
 from ....lib.util.common import PORT_INDEX_EAST
+from ....lib.util.yosys_synth import synth_with_yosys_slang
 
 
 YAML_PATH = os.path.join(os.path.dirname(__file__), "arch_hetero_accel.yaml")
@@ -103,7 +102,7 @@ def test_build_mesh_from_yaml_with_accel_node():
 
 
 def test_yaml_resolved_accel_node_yosys_synth(tmp_path, cmdline_opts):
-  """Synthesizes the YAML-resolved accelerator node with sv2v + Yosys."""
+  """Synthesizes the YAML-resolved accelerator node with yosys-slang."""
   parser = ArchParser(YAML_PATH)
   factory = parser.build_node_factories()[1]
 
@@ -126,21 +125,4 @@ def test_yaml_resolved_accel_node_yosys_synth(tmp_path, cmdline_opts):
 
   assert sv_file.exists(), f"Expected translated Verilog at {sv_file}"
 
-  sv2v_bin  = shutil.which("sv2v")
-  yosys_bin = shutil.which("yosys")
-  if sv2v_bin is None or yosys_bin is None:
-    pytest.skip("sv2v or yosys not found on PATH; Verilog translation succeeded.")
-
-  v_file = tmp_path / "YamlAccelNode_synth_sv2v.v"
-  with open(v_file, "w") as out_f:
-    subprocess.run([sv2v_bin, str(sv_file)], stdout = out_f, check = True)
-
-  yosys_script = (
-      f"read_verilog {v_file}; "
-      f"hierarchy -check -top YamlAccelNode_synth; "
-      f"synth -top YamlAccelNode_synth; "
-      f"stat"
-  )
-  res = subprocess.run([yosys_bin, "-p", yosys_script],
-                       capture_output = True, text = True, check = True)
-  assert "cells" in res.stdout
+  synth_with_yosys_slang(sv_file, "YamlAccelNode_synth")
