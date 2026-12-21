@@ -10,8 +10,6 @@ and Yosys synthesis.
 Author : Cheng Tan
 """
 
-import shutil
-import subprocess
 
 import pytest
 from pymtl3 import *
@@ -26,6 +24,7 @@ from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.cmd_type import CMD_CONFIG, CMD_STREAM_DATA
 from ...lib.messages import (mk_accel_mem_wr_req, mk_cgra_payload, mk_ctrl,
                              mk_data, mk_inter_cgra_pkt)
+from ...lib.util.yosys_synth import synth_with_yosys_slang
 
 
 class StreamTwoNodeHarness(Component):
@@ -153,21 +152,4 @@ def test_noc_accel_stream_wrapper_yosys_synth(tmp_path, cmdline_opts):
 
   assert sv_file.exists(), f"Expected translated Verilog at {sv_file}"
 
-  sv2v_bin  = shutil.which("sv2v")
-  yosys_bin = shutil.which("yosys")
-  if sv2v_bin is None or yosys_bin is None:
-    pytest.skip("sv2v or yosys not found on PATH; Verilog translation succeeded.")
-
-  v_file = tmp_path / "NoCAccelWrapperStreamRTL_synth_sv2v.v"
-  with open(v_file, "w") as out_f:
-    subprocess.run([sv2v_bin, str(sv_file)], stdout = out_f, check = True)
-
-  yosys_script = (
-      f"read_verilog {v_file}; "
-      f"hierarchy -check -top NoCAccelWrapperStreamRTL_synth; "
-      f"synth -top NoCAccelWrapperStreamRTL_synth; "
-      f"stat"
-  )
-  res = subprocess.run([yosys_bin, "-p", yosys_script],
-                       capture_output = True, text = True, check = True)
-  assert "cells" in res.stdout
+  synth_with_yosys_slang(sv_file, "NoCAccelWrapperStreamRTL_synth")
