@@ -4,7 +4,7 @@ array_config:
   columns: 4
   rows: 4
   compiled_ii: 5
-  vectorization_factor: 8
+  sw_vectorization_factor: 8
   cores:
     - column: 0
       row: 0

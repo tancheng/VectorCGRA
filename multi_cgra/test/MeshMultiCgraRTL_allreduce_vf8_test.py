@@ -168,7 +168,7 @@ IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
 #     return partial;
 #   }
 #
-# clang vectorizes the loop by 8 (vectorization_factor in the YAML) and a
+# clang vectorizes the loop by 8 (sw_vectorization_factor in the YAML) and a
 # function unit has 4 lanes, so the kernel runs on 8 / 4 = 2 CGRAs. Both get
 # the same config; CGRA k gets array addresses k * 4 elements further on, so
 # in every iteration it handles elements k * 4 to k * 4 + 3 of the 8. The
@@ -179,7 +179,7 @@ kYamlPath = Path(__file__).resolve().parents[2] / "validation" / "test" / "allre
 with open(kYamlPath) as yaml_file:
   kYaml = yaml.safe_load(yaml_file)
 
-kVectorizationFactor = kYaml['array_config']['vectorization_factor']
+kVectorizationFactor = kYaml['array_config']['sw_vectorization_factor']
 kVectorLanes = 4
 kNumElements = 64
 kCtrlCountPerIter = kYaml['array_config']['compiled_ii']
