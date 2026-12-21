@@ -529,3 +529,67 @@ def test_noc_accel_wrapper_same_cycle_store_and_done(cmdline_opts):
     for num_prior_stores in [0, 2]:
       _run_same_cycle_store_and_done(cmdline_opts, stall_cycles,
                                      num_prior_stores)
+
+
+def test_noc_accel_wrapper_val_independent_of_rdy(cmdline_opts):
+  """Forward val/msg must not depend on downstream rdy (no val <- rdy path).
+
+  Checks both directions: the accelerator-facing send_cfg_write and the
+  NoC-facing send_to_inter_cgra_noc keep the same val/msg whether the
+  consumer is ready or not.
+  """
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+  AccelMemWrType = mk_accel_mem_wr_req(DataAddrType, DataType)
+
+  controller2addr_map = {0: [0, 31], 1: [32, 63], 2: [64, 95], 3: [96, 127]}
+  idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
+
+  dut = NoCAccelWrapperRTL(PktType, 2, 2, controller2addr_map, idTo2d_map)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+
+  dut.node_id                    @= 3
+  dut.send_cfg_write.rdy         @= 0
+  dut.send_launch.rdy            @= 0
+  dut.send_mem_rd_resp.rdy       @= 0
+  dut.send_to_inter_cgra_noc.rdy @= 0
+  dut.recv_mem_wr_req.val        @= 0
+  dut.recv_mem_wr_req.msg        @= AccelMemWrType(DataAddrType(0), DataType())
+  dut.recv_done.val              @= 0
+  dut.recv_done.msg              @= 0
+
+  # Enqueue one CMD_CONFIG (CSR[5] = 7) and one remote load request (addr 70).
+  dut.recv_from_inter_cgra_noc.val @= 1
+  dut.recv_from_inter_cgra_noc.msg @= PktType(
+      0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+      PayloadType(CMD_CONFIG, DataType(7, 1), 5, CtrlType(), 0, 0))
+  dut.recv_mem_rd_req.val @= 1
+  dut.recv_mem_rd_req.msg @= DataAddrType(70)
+  dut.sim_eval_combinational()
+  assert dut.recv_from_inter_cgra_noc.rdy == 1
+  assert dut.recv_mem_rd_req.rdy == 1
+  dut.sim_tick()
+  dut.recv_from_inter_cgra_noc.val @= 0
+  dut.recv_mem_rd_req.val          @= 0
+
+  # Let the load request reach the crossbar output.
+  for _ in range(4):
+    dut.sim_eval_combinational()
+    if dut.send_to_inter_cgra_noc.val:
+      break
+    dut.sim_tick()
+
+  for rdy in [0, 1, 0]:
+    dut.send_cfg_write.rdy         @= rdy
+    dut.send_to_inter_cgra_noc.rdy @= rdy
+    dut.sim_eval_combinational()
+    assert dut.send_cfg_write.val == 1
+    assert int(dut.send_cfg_write.msg.reg_addr) == 5
+    assert int(dut.send_cfg_write.msg.data.payload) == 7
+    assert dut.send_to_inter_cgra_noc.val == 1
+    assert dut.send_to_inter_cgra_noc.msg.payload.cmd == CMD_LOAD_REQUEST
+    assert int(dut.send_to_inter_cgra_noc.msg.payload.data_addr) == 70
+    assert int(dut.send_to_inter_cgra_noc.msg.dst) == 2
