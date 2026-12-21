@@ -25,7 +25,7 @@ def make_factory(tmp_path, operations, num_tile_ports, port_maps = None):
   program = {'array_config': {'columns': 1, 'rows': 1, 'compiled_ii': 1, 'cores': [{
       'column': 0, 'row': 0, 'core_id': 0,
       'entries': [{'instructions': [{'index_per_ii': 0, 'operations': [
-          dict(op, time_step = 0, invalid_iterations = 0) for op in operations]}]}]}]}}
+          dict(dict(time_step = 0, invalid_iterations = 0), **op) for op in operations]}]}]}]}}
   path = tmp_path / 'kernel.yaml'
   path.write_text(yaml.safe_dump(program))
 
@@ -119,6 +119,20 @@ def test_skip_link_ports_use_port_map(tmp_path):
   assert routing[8] == PORT_INDEX_NORTHEAST + 1
   assert fu_xbar[PORT_INDEX_NORTHWEST] == 1
   assert sum(fu_xbar) == 1
+
+
+def test_skip_port_prologue_is_case_insensitive(tmp_path):
+  # `X2Y0` and `x2y0` are the same input: conflicting prologue counts on it
+  # must be caught whatever the spelling.
+  port_maps = {(0, 0): {'X2Y0': PORT_INDEX_NORTHEAST}}
+  ops = [
+      {'opcode': 'DATA_MOV', 'src_operands': [port('X2Y0')],
+       'dst_operands': [port('EAST')], 'invalid_iterations': 0},
+      {'opcode': 'ADD', 'src_operands': [port('x2y0'), port('$8')],
+       'dst_operands': [port('$1')], 'invalid_iterations': 1},
+  ]
+  with pytest.raises(ValueError, match = 'consistently'):
+    config_ctrl(make_factory(tmp_path, ops, num_tile_ports = 8, port_maps = port_maps))
 
 
 def test_skip_port_missing_from_architecture(tmp_path):

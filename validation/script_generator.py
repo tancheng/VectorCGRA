@@ -698,11 +698,13 @@ class TileSignals:
                     
             for src_operand in operation['src_operands']:
                 if _type(src_operand) == 'PORT':
-                    if src_operand['operand'] in routing_xbar_ports_if_prologued:
-                        if routing_xbar_ports_if_prologued[src_operand['operand']] != invalid_cycle:
+                    # Port names are case-insensitive (see direction_to_idx).
+                    port = src_operand['operand'].upper()
+                    if port in routing_xbar_ports_if_prologued:
+                        if routing_xbar_ports_if_prologued[port] != invalid_cycle:
                             raise ValueError("Routing crossbar ports must be consistently either all ignore or not, panic in instruction ", instruction)
                     else:
-                        routing_xbar_ports_if_prologued[src_operand['operand']] = invalid_cycle
+                        routing_xbar_ports_if_prologued[port] = invalid_cycle
                         
         # check 3: all the time_steps are aligned with the index_per_ii
         for operation in instruction['operations']:

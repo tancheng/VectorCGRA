@@ -58,7 +58,9 @@ class ParamCGRA:
                     link.dstTile.dimX == dst_tile_x and link.dstTile.dimY == dst_tile_y):
                 if link.disabled != (not existence):
                     link.disabled = not existence
-                    link.validatePorts()
+                    # A skip link gets its ports in finalizeLinks().
+                    if link.srcPort is not None:
+                        link.validatePorts()
                 return
 
         # No link connects these tiles yet: creates one when it should exist.
@@ -124,13 +126,17 @@ class ParamCGRA:
             return (link.dstTile.dimX - link.srcTile.dimX,
                     link.dstTile.dimY - link.srcTile.dimY)
 
+        # A skip link that was added and then disabled never gets ports.
+        self.links = [l for l in self.links
+                      if not (l.disabled and l.srcPort is None and not l.isToMem() and not l.isFromMem())]
         skip_links = [l for l in self.links if is_tile_link(l) and l.srcPort is None]
+        # Disabled tiles stay in the fabric with their links, so they and
+        # their neighbors keep those ports.
         used = {}
         skip_offsets = {}
         for tile in self.tiles:
-            if not tile.disabled:
-                used[(tile.dimX, tile.dimY)] = set(self._reservedPorts(tile))
-                skip_offsets[(tile.dimX, tile.dimY)] = set()
+            used[(tile.dimX, tile.dimY)] = set(self._reservedPorts(tile))
+            skip_offsets[(tile.dimX, tile.dimY)] = set()
         for link in self.links:
             if is_tile_link(link) and link.srcPort is not None:
                 used[(link.srcTile.dimX, link.srcTile.dimY)].add(link.srcPort)

@@ -13,7 +13,8 @@ from ..ArchParser import ArchParser
 from ....lib.util.common import *
 
 
-def write_arch(tmp_path, rows, columns, link_overrides, base_topology = None):
+def write_arch(tmp_path, rows, columns, link_overrides, base_topology = None,
+               tile_overrides = None):
   cgra_defaults = {"rows": rows, "columns": columns, "configMemSize": 8}
   if base_topology is not None:
     cgra_defaults["base_topology"] = base_topology
@@ -23,6 +24,8 @@ def write_arch(tmp_path, rows, columns, link_overrides, base_topology = None):
     "tile_defaults": {"num_registers": 16, "fu_types": ["add", "mem"]},
     "link_overrides": link_overrides,
   }
+  if tile_overrides:
+    arch["tile_overrides"] = tile_overrides
   path = tmp_path / "arch.yaml"
   path.write_text(yaml.safe_dump(arch))
   return str(path)
@@ -113,3 +116,25 @@ def test_adjacent_link_override_uses_compass_ports(tmp_path):
 def test_link_to_missing_tile_is_rejected(tmp_path):
   with pytest.raises(ValueError, match = "does not exist"):
     ArchParser(write_arch(tmp_path, 3, 3, [link((0, 0), (5, 0))], "mesh")).parse_cgras()
+
+
+def test_disabled_tile_keeps_its_links_ports(tmp_path):
+  # A disabled tile stays in the fabric with its links: (1,0)'s E port
+  # towards the disabled (2,0) stays taken, so X2Y0 moves to a free index.
+  disabled = [{"cgra_x": 0, "cgra_y": 0, "tile_x": 2, "tile_y": 0,
+               "fu_types": ["add"], "existence": False}]
+  ArchParser(write_arch(tmp_path, 3, 3, [], "mesh", disabled)).parse_cgras()
+  cgra = ArchParser(write_arch(tmp_path, 3, 4, [link((1, 0), (3, 0)), link((3, 0), (1, 0))],
+                               "mesh", disabled)).parse_cgras()[0][0]
+  assert cgra.port_maps[(1, 0)]["X2Y0"] not in (PORT_INDEX_EAST, PORT_INDEX_WEST,
+                                                PORT_INDEX_NORTH, PORT_INDEX_SOUTH)
+
+
+def test_skip_link_added_then_removed(tmp_path):
+  overrides = [link((0, 0), (2, 0)), link((0, 0), (2, 0), False)]
+  cgra = ArchParser(write_arch(tmp_path, 3, 3, overrides, "mesh")).parse_cgras()[0][0]
+  assert ((0, 0), (2, 0)) not in tile_links(cgra)
+  assert all(l.srcPort is not None for l in cgra.links if not l.isToMem() and not l.isFromMem())
+  for tile in cgra.tiles:
+    assert None not in tile.invalidOutPorts and None not in tile.invalidInPorts
+  assert cgra.port_maps == {}
