@@ -52,7 +52,9 @@ python3 local_CI.py                           # mirrors CI locally (run from bui
   data was wrong.
 - CI (`.github/workflows/python-package.yml`) takes **~3.5–4.5 hours** per run
   and is the source of truth. It runs the full suite plus explicit
-  `--test-verilog --dump-vtb --dump-vcd` invocations, sv2v, and yosys synthesis.
+  `--test-verilog --dump-vtb --dump-vcd` invocations and yosys synthesis
+  (`.github/synth/synth.ys`: yosys-slang reads the PyMTL3 SystemVerilog
+  directly onto NanGate 45nm cells; no sv2v or mflowgen).
 
 ## PyMTL3 / RTLIR constraints (verified the hard way)
 
