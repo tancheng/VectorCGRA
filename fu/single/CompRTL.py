@@ -19,7 +19,6 @@ class CompRTL(Fu):
     super(CompRTL, s).construct(CtrlPktType, num_inports, num_outports, 1, vector_factor_power)
     
     num_entries = 2
-    s.const_one = s.DataType(1, 0)
     FuInType = mk_bits(clog2(num_inports + 1))
     CountType = mk_bits(clog2(num_entries + 1))
 
@@ -69,103 +68,31 @@ class CompRTL(Fu):
         if s.recv_opt.msg.fu_in[1] != FuInType(0):
           s.in1 @= s.recv_opt.msg.fu_in[1] - FuInType(1)
 
-      if s.recv_opt.val:
-        if (s.recv_opt.msg.operation == OPT_EQ) | (s.recv_opt.msg.operation == OPT_NE):
-          if (s.recv_opt.msg.operation == OPT_EQ) & \
-             (s.recv_in[s.in0_idx].msg.payload == s.recv_in[s.in1_idx].msg.payload):
-            s.send_out[0].msg @= s.const_one
-          elif (s.recv_opt.msg.operation == OPT_NE) & \
-               (s.recv_in[s.in0_idx].msg.payload != s.recv_in[s.in1_idx].msg.payload):
-            s.send_out[0].msg @= s.const_one
-          else:
-            s.send_out[0].msg @= s.const_zero
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif (s.recv_opt.msg.operation == OPT_EQ_CONST) | (s.recv_opt.msg.operation == OPT_NE_CONST):
-          if (s.recv_opt.msg.operation == OPT_EQ_CONST) & \
-             (s.recv_in[s.in0_idx].msg.payload == s.recv_const.msg.payload):
-            s.send_out[0].msg @= s.const_one
-          elif (s.recv_opt.msg.operation == OPT_NE_CONST) & \
-               (s.recv_in[s.in0_idx].msg.payload != s.recv_const.msg.payload):
-            s.send_out[0].msg @= s.const_one
-          else:
-            s.send_out[0].msg @= s.const_zero
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_const.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_LT:
-          if (s.recv_in[s.in0_idx].msg.payload ^ sign_flip) < (s.recv_in[s.in1_idx].msg.payload ^ sign_flip):
-            s.send_out[0].msg @= s.const_one
-          else:
-            s.send_out[0].msg @= s.const_zero
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_GTE_CONST:
-          if (s.recv_in[s.in0_idx].msg.payload ^ sign_flip) >= (s.recv_const.msg.payload ^ sign_flip):
-            s.send_out[0].msg @= s.const_one
-          else:
-            s.send_out[0].msg @= s.const_zero
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_const.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_GT_CONST:
-          if (s.recv_in[s.in0_idx].msg.payload ^ sign_flip) > (s.recv_const.msg.payload ^ sign_flip):
-            s.send_out[0].msg @= s.const_one
-          else:
-            s.send_out[0].msg @= s.const_zero
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_const.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_LT_CONST:
-          # Signed less-than: XOR MSB converts signed order to unsigned order
-          if (s.recv_in[s.in0_idx].msg.payload ^ sign_flip) < (s.recv_const.msg.payload ^ sign_flip):
-            s.send_out[0].msg @= s.const_one
-          else:
-            s.send_out[0].msg @= s.const_zero
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_const.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
+      op = s.recv_opt.msg.operation
+      use_const = (op == OPT_EQ_CONST) | (op == OPT_NE_CONST) | (op == OPT_LT_CONST) | (op == OPT_GTE_CONST) | (op == OPT_GT_CONST)
+      lhs = s.recv_in[s.in0_idx].msg
+      rhs = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
+      equal = lhs.payload == rhs.payload
+      less = (lhs.payload ^ sign_flip) < (rhs.payload ^ sign_flip)
+      if (op == OPT_LT) | (op == OPT_LT_CONST):
+        result = less
+      elif op == OPT_GTE_CONST:
+        result = ~less
+      elif op == OPT_GT_CONST:
+        result = ~(less | equal)
+      else:
+        result = equal ^ ((op == OPT_NE) | (op == OPT_NE_CONST))
+      rhs_valid = s.recv_const.val if use_const else s.recv_in[s.in1_idx].val
+      fire = b1(0)
+      if s.recv_opt.val & (use_const | (op == OPT_EQ) | (op == OPT_NE) | (op == OPT_LT)):
+        s.send_out[0].msg.payload @= zext(result, PayloadBitsType)
+        s.send_out[0].msg.predicate @= lhs.predicate & rhs.predicate & s.reached_vector_factor
+        s.recv_all_val @= s.recv_in[s.in0_idx].val & rhs_valid
+        s.send_out[0].val @= s.recv_all_val
+        fire = s.recv_all_val & s.send_out[0].rdy
+        s.recv_opt.rdy @= fire
+        s.recv_in[s.in0_idx].rdy @= fire
+        if use_const:
+          s.recv_const.rdy @= fire
         else:
-          for j in range(num_outports):
-            s.send_out[j].val @= b1(0)
-          s.recv_opt.rdy @= 0
-          s.recv_in[s.in0_idx].rdy @= 0
-          s.recv_in[s.in1_idx].rdy @= 0
+          s.recv_in[s.in1_idx].rdy @= fire

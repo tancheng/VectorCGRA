@@ -2,16 +2,14 @@
 ==========================================================================
 MeshMultiCgraRTL_allreduce_test.py
 ==========================================================================
-Test case for one kernel whose arrays are divided into shards, using the
-allreduce.yaml compiled kernel: every CGRA computes a partial dot product on
-its own shard of the data, and a global reduce sums the partials.
+Test case for one kernel replicated across CGRAs, using the allreduce.yaml
+compiled kernel: every CGRA computes a partial dot product on its own
+slice of the data, and a global reduce sums the partials.
 
   Date : Nov 10, 2026
 """
 
 from pathlib import Path
-
-import yaml
 
 from pymtl3.passes.backends.verilog import VerilogVerilatorImportPass
 from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
@@ -124,6 +122,8 @@ data_mem_size_global = per_cgra_data_size * num_cgras
 
 # One data word holds one vector: 4 lanes of 16 bits.
 data_nbits = 64
+kVectorFactor = 4
+kLaneNbits = data_nbits // kVectorFactor
 
 TileInType = mk_bits(clog2(num_tile_inports + num_fu_inports + 1))
 FuInType = mk_bits(clog2(num_fu_inports + 1))
@@ -160,46 +160,56 @@ IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
 #
 #   int kernel(int input[], int coefficient[]) {     // arg0, arg1
 #     int partial = 0;
-#     for (int i = 0; i < 64; ++i)
+#     for (int i = 0; i < 32; ++i)
 #       partial += input[i] * coefficient[i];
-#     return partial;
+#     return cgra_allreduce_add(partial);
 #   }
 #
-# clang vectorizes the loop by 8 and a function unit has 4 lanes, so Neura
-# divides the arrays into 2 shards. A shard is a contiguous block of 32
-# elements, and the same 4-lane kernel runs on each shard; the shard_info of
-# the YAML records this, and the script generator uses it to place each shard.
+# The compiled loop is vectorized by 4 and still indexes by element (i += 4),
+# while one data memory address holds a whole vector. So vector k of an
+# array lives at address base + 4 * k. Each array therefore spans 29
+# addresses, and the two arrays of one CGRA are interleaved one address
+# apart so that both fit in the CGRA's 32 addresses.
 
-kYamlPath = Path(__file__).resolve().parents[2] / "validation" / "test" / "allreduce.yaml"
-with open(kYamlPath) as yaml_file:
-  kYaml = yaml.safe_load(yaml_file)
-kShardInfo = kYaml['shard_info']
-
-kNumElements = kShardInfo['num_shards'] * kShardInfo['elements_per_shard']
-kCtrlCountPerIter = kYaml['array_config']['compiled_ii']
-# One loop iteration works on one vector of the shard.
-kIterationsPerShard = kShardInfo['elements_per_shard'] // kShardInfo['vector_lanes']
+kNumElements = 32          # ICMP_EQ #32
+kCtrlCountPerIter = 5      # compiled_ii: 5
 # A tile reports a plain COMPLETE once it has run this many ctrl steps, which
 # must not happen before the kernel returns. Tiles that are launched first
 # run ahead of the others until backpressure stops them, so the budget needs
 # slack on top of the ii * iterations that the return tile itself takes.
-kTotalCtrlSteps = kCtrlCountPerIter * kIterationsPerShard + 40
+kTotalCtrlSteps = kCtrlCountPerIter * (kNumElements // kVectorFactor) + 40
 kReturnTile = 9            # RETURN_VALUE is at core 9 (col 1, row 2).
 
-kInput = [i + 1 for i in range(kNumElements)]
-kCoefficient = [i % 5 + 1 for i in range(kNumElements)]
+#                    id, x, y
+kParticipatingCgras = [(0,  0, 0),
+                       (1,  1, 0)]
 
-# The test assigns shards to CGRAs statically: this table says which CGRA
-# gets which shard. Every CGRA runs the same kernel, with the loop index
-# going from 0 to elements_per_shard. A CGRA works on shard k, which is block k
-# of the arrays, because makeShardPkts stores that block in its data memory
-# and points arg0 and arg1 at it.
-#                  shard, CGRA id, x, y
-kShardPlacements = [(0,     0,       0, 0),
-                    (1,     1,       1, 0)]
+def input_of(cgra_id):
+  return [cgra_id * kNumElements + i + 1 for i in range(kNumElements)]
+
+def coefficient_of(cgra_id):
+  return [(i + cgra_id) % 5 + 1 for i in range(kNumElements)]
+
+def arg_values_of(cgra_id):
+  base = controller2addr_map[cgra_id][0]
+  return {"arg0": base, "arg1": base + 1}
+
+def mk_preload_pkts(cgra_id, cgra_x, cgra_y, base, elements):
+  pkts = []
+  for k in range(kNumElements // kVectorFactor):
+    lanes = elements[k * kVectorFactor : (k + 1) * kVectorFactor]
+    word = sum(value << (lane * kLaneNbits) for lane, value in enumerate(lanes))
+    pkts.append(
+        #                src, dst, src_cgra, dst_cgra, src_x, src_y, dst_x,  dst_y
+        IntraCgraPktType(0,   0,   0,        cgra_id,  0,     0,     cgra_x, cgra_y,
+                         payload = CgraPayloadType(CMD_STORE_REQUEST,
+                                                   data = DataType(word, 1),
+                                                   data_addr = base + kVectorFactor * k)))
+  return pkts
 
 def test_multi_CGRA_allreduce(cmdline_opts):
-  script_factory = ScriptFactory(path = kYamlPath,
+  yaml_path = Path(__file__).resolve().parents[2] / "validation" / "test" / "allreduce.yaml"
+  script_factory = ScriptFactory(path = yaml_path,
                                  CtrlType = CtrlType,
                                  IntraCgraPktType = IntraCgraPktType,
                                  CgraPayloadType = CgraPayloadType,
@@ -225,30 +235,26 @@ def test_multi_CGRA_allreduce(cmdline_opts):
                                  num_registers_per_reg_bank = num_registers_per_reg_bank)
 
   src_ctrl_pkt = []
-  arg_values_of = {}
-  for shard_id, cgra_id, cgra_x, cgra_y in kShardPlacements:
-    preload_pkts, arg_values_of[cgra_id] = \
-        script_factory.makeShardPkts(shard_id,
-                                     {"arg0": kInput, "arg1": kCoefficient},
-                                     controller2addr_map[cgra_id][0],
-                                     cgra_id, cgra_x, cgra_y)
-    src_ctrl_pkt.extend(preload_pkts)
+  expected_total = 0
+  for cgra_id, cgra_x, cgra_y in kParticipatingCgras:
+    arg_values = arg_values_of(cgra_id)
+    src_ctrl_pkt.extend(mk_preload_pkts(cgra_id, cgra_x, cgra_y, arg_values["arg0"], input_of(cgra_id)))
+    src_ctrl_pkt.extend(mk_preload_pkts(cgra_id, cgra_x, cgra_y, arg_values["arg1"], coefficient_of(cgra_id)))
+    expected_total += sum(a * b for a, b in zip(input_of(cgra_id), coefficient_of(cgra_id)))
 
-  src_ctrl_pkt.extend(script_factory.makeGlobalReduceCountPkts())
+  src_ctrl_pkt.extend(script_factory.makeGlobalReduceCountPkts(len(kParticipatingCgras)))
 
-  for _, cgra_id, cgra_x, cgra_y in kShardPlacements:
-    tile_pkts = script_factory.makeVectorCGRAPkts(arg_values_of[cgra_id], cgra_id, cgra_x, cgra_y)
+  for cgra_id, cgra_x, cgra_y in kParticipatingCgras:
+    tile_pkts = script_factory.makeVectorCGRAPkts(arg_values_of(cgra_id), cgra_id, cgra_x, cgra_y)
     for pkts in tile_pkts.values():
       src_ctrl_pkt.extend(pkts)
 
-  expected_total = sum(a * b for a, b in zip(kInput, kCoefficient))
-
-  # Every CGRA that holds a shard returns the same total.
+  # Every participating CGRA returns the same total.
   expected_sink_out_pkt = [
       #                src,         dst,       src_cgra, dst_cgra, src_x,  src_y,  dst_x, dst_y
       IntraCgraPktType(kReturnTile, num_tiles, cgra_id,  0,        cgra_x, cgra_y, 0,     0,
                        payload = CgraPayloadType(CMD_COMPLETE, DataType(expected_total, 1, 0, 0)))
-      for _, cgra_id, cgra_x, cgra_y in kShardPlacements]
+      for cgra_id, cgra_x, cgra_y in kParticipatingCgras]
 
   cmp_func = lambda a, b : a.payload.cmd == b.payload.cmd and \
                            a.payload.data == b.payload.data and \

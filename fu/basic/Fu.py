@@ -59,6 +59,7 @@ class Fu(Component):
 
     s.vector_factor_power = Wire(VectorFactorPowerType)
     s.vector_factor_counter = Wire(VectorFactorType)
+    s.next_vector_count = Wire(VectorFactorType)
     s.reached_vector_factor = Wire(1)
     s.latency = Wire(LatencyType)
 
@@ -91,11 +92,9 @@ class Fu(Component):
 
     @update
     def update_reached_vector_factor():
-      s.reached_vector_factor @= 0
-      if s.recv_opt.val & (s.vector_factor_counter + \
-                           (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType)) >= \
-                           (VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType))):
-        s.reached_vector_factor @= 1
+      s.next_vector_count @= s.vector_factor_counter + (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType))
+      target = VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType)
+      s.reached_vector_factor @= s.recv_opt.val & (s.next_vector_count >= target)
 
     @update_ff
     def update_vector_factor_counter():
@@ -104,12 +103,8 @@ class Fu(Component):
       else:
         if s.vector_step:
           if s.recv_opt.msg.is_last_ctrl & \
-             (s.vector_factor_counter + \
-              (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType)) < \
-              (VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType))):
-            s.vector_factor_counter <<= s.vector_factor_counter + \
-                                        (VectorFactorType(1) << zext(s.vector_factor_power, \
-                                                                     VectorFactorType))
+             ~s.reached_vector_factor:
+            s.vector_factor_counter <<= s.next_vector_count
           elif s.recv_opt.msg.is_last_ctrl & s.reached_vector_factor:
             s.vector_factor_counter <<= 0
 

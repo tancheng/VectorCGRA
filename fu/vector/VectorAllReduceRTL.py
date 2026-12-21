@@ -103,6 +103,11 @@ class VectorAllReduceRTL(Component):
       s.temp_result[i][0:sub_bw] //= s.in0_msg.payload[low:high]
       s.temp_result[i][sub_bw:data_bitwidth] //= 0
 
+    s.recv_const.rdy //= b1(0)
+    for j in range(1, num_outports):
+      s.send_out[j].val //= b1(0)
+      s.send_out[j].msg //= s.DataType()
+
     @update
     def update_operand_idx():
       # For pick input register
