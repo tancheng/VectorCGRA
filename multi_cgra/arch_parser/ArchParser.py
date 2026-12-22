@@ -3,6 +3,7 @@ from .MultiCgraParam import MultiCgraParam
 from ...lib.util.cgra.DataSPM import DataSPM
 from ...lib.util.cgra.Tile import Tile
 from .ParamCGRA import ParamCGRA
+from ...lib.util.common import MAX_TILE_PORTS
 from ...lib.util.cgra.cgra_helper import *
 import copy
 
@@ -142,6 +143,15 @@ class ArchParser:
 
         id2dataSPM = self.parse_dataSPM()
         ctrlMemSize = self.yaml_data["cgra_defaults"]["configMemSize"]
+        # Hardware limit on ports per tile. Neura and CGRA-Flow read the same
+        # field, so the compiler, the UI and the RTL check one number. The RTL
+        # has MAX_TILE_PORTS port slots per tile, so the limit cannot exceed it.
+        max_ports = self.yaml_data["cgra_defaults"].get("max_ports_per_tile",
+                                                       MAX_TILE_PORTS)
+        if not isinstance(max_ports, int) or not 1 <= max_ports <= MAX_TILE_PORTS:
+            raise ValueError(
+                f"cgra_defaults.max_ports_per_tile is {max_ports!r}, but VectorCGRA "
+                f"tiles support 1 to {MAX_TILE_PORTS} ports")
         id2ctrlMemSize_map = {id: ctrlMemSize for id in range(self.num_cgras)}
 
         cgras = []
@@ -157,6 +167,7 @@ class ArchParser:
                         id2validLinks[id],
                         id2dataSPM[id],
                         id2ctrlMemSize_map[id],
+                        max_ports = max_ports,
                     )
                 )
 
@@ -234,4 +245,5 @@ class ArchParser:
             simplest_cgra.dataSPM,
             simplest_cgra.configMemSize,
             simplest_cgra.port_maps,
+            simplest_cgra.max_ports,
         )

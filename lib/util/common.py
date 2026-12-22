@@ -19,9 +19,9 @@ PORT_INDEX_DIRECTION_COUNTS = 8
 
 # A tile has PORT_INDEX_DIRECTION_COUNTS data ports. Links between
 # non-adjacent tiles ("skip links") take ports their tile leaves unused, so the
-# number of distinct neighbor offsets a tile links to is capped at this value.
-# The same limit is enforced by Neura when it reads an architecture and by
-# CGRA-Flow when a design is exported.
+# number of distinct neighbor offsets a tile links to is capped. The cap comes
+# from the architecture file (cgra_defaults.max_ports_per_tile, which Neura and
+# CGRA-Flow read too); this is its default and its upper bound.
 MAX_TILE_PORTS = PORT_INDEX_DIRECTION_COUNTS
 
 # (dx, dy) offset of the neighbor each compass port faces (x right, y up).

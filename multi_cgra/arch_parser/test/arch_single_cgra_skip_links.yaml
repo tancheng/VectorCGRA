@@ -9,6 +9,8 @@ cgra_defaults:
   columns: 3
   configMemSize: 8
   base_topology: mesh
+  # Hardware limit on ports per tile (default 8, the most the RTL has).
+  max_ports_per_tile: 8
 
 tile_defaults:
   num_registers: 16

@@ -14,10 +14,12 @@ from ....lib.util.common import *
 
 
 def write_arch(tmp_path, rows, columns, link_overrides, base_topology = None,
-               tile_overrides = None):
+               tile_overrides = None, max_ports = None):
   cgra_defaults = {"rows": rows, "columns": columns, "configMemSize": 8}
   if base_topology is not None:
     cgra_defaults["base_topology"] = base_topology
+  if max_ports is not None:
+    cgra_defaults["max_ports_per_tile"] = max_ports
   arch = {
     "multi_cgra_defaults": {"rows": 1, "columns": 1},
     "cgra_defaults": cgra_defaults,
@@ -97,6 +99,31 @@ def test_port_limit_at_eight(tmp_path):
   with pytest.raises(ValueError, match = r"Tile \(0, 0\) needs 9 ports.*: "
                      r"WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y1 X2Y2 X3Y3"):
     ArchParser(write_arch(tmp_path, 4, 4, overrides, "mesh")).parse_cgras()
+
+
+def test_port_limit_from_arch_file(tmp_path):
+  # cgra_defaults.max_ports_per_tile lowers the limit: with 6 ports, the
+  # corner (E, N, reserved W/S) takes two skip links but not a third.
+  overrides = [link((0, 0), (2, 0)), link((0, 0), (0, 2))]
+  cgra = ArchParser(write_arch(tmp_path, 4, 4, overrides, "mesh",
+                               max_ports = 6)).parse_cgras()[0][0]
+  assert cgra.max_ports == 6
+  assert len(cgra.port_maps[(0, 0)]) == 2
+  assert ArchParser(write_arch(tmp_path, 4, 4, overrides, "mesh", max_ports = 6)
+                    ).get_simplest_cgra_param().max_ports == 6
+
+  overrides.append(link((0, 0), (2, 2)))
+  with pytest.raises(ValueError, match = r"Tile \(0, 0\) needs 7 ports, but a tile has 6"):
+    ArchParser(write_arch(tmp_path, 4, 4, overrides, "mesh",
+                          max_ports = 6)).parse_cgras()
+
+
+@pytest.mark.parametrize("max_ports", [0, 9, "8"])
+def test_port_limit_out_of_range(tmp_path, max_ports):
+  # The RTL has 8 port slots per tile.
+  with pytest.raises(ValueError, match = r"max_ports_per_tile is .* 1 to 8 ports"):
+    ArchParser(write_arch(tmp_path, 3, 3, [], "mesh",
+                          max_ports = max_ports)).parse_cgras()
 
 
 def test_king_mesh_interior_tile_is_full(tmp_path):

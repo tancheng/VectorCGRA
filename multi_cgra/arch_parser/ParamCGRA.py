@@ -7,13 +7,16 @@ from ...lib.util.common import (MAX_TILE_PORTS, OFFSET_TO_PORT_INDEX,
 
 class ParamCGRA:
     def __init__(self, rows, columns, tiles, links, dataSPM, configMemSize,
-                 port_maps = None):
+                 port_maps = None, max_ports = MAX_TILE_PORTS):
         self.rows = rows
         self.columns = columns
         self.tiles = tiles
         self.links = links
         self.dataSPM = dataSPM
         self.configMemSize = configMemSize
+        # Per-tile port limit from the architecture file
+        # (cgra_defaults.max_ports_per_tile); at most MAX_TILE_PORTS.
+        self.max_ports = max_ports
         # (tile_x, tile_y) -> {port name: port index} for the ports that skip
         # links (links between non-adjacent tiles) use. Compass ports keep
         # their fixed indices and are not listed. Filled by finalizeLinks().
@@ -111,7 +114,7 @@ class ParamCGRA:
         """
         Assigns ports to skip links and checks the per-tile port limit.
 
-        A tile has MAX_TILE_PORTS ports. Each neighbor offset it links to (in
+        A tile has self.max_ports ports. Each neighbor offset it links to (in
         either direction) takes one: adjacent neighbors use their compass port,
         and the cardinal ports facing the CGRA edge are reserved. A skip link of
         offset k * (compass direction) prefers that compass port if it is free;
@@ -151,10 +154,10 @@ class ParamCGRA:
         for coord in sorted(used):
             ports = used[coord]
             offsets = {PORT_INDEX_OFFSETS[p] for p in ports} | skip_offsets[coord]
-            if len(offsets) > MAX_TILE_PORTS:
+            if len(offsets) > self.max_ports:
                 names = " ".join(port_name(dx, dy) for dx, dy in sorted(offsets))
                 errors.append(f"Tile {coord} needs {len(offsets)} ports, but a tile has "
-                              f"{MAX_TILE_PORTS} (edge-facing cardinal ports are reserved): {names}")
+                              f"{self.max_ports} (edge-facing cardinal ports are reserved): {names}")
                 continue
             port_map = {}
             for dx, dy in sorted(skip_offsets[coord]):
