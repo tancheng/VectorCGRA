@@ -49,6 +49,7 @@ class DataMemWrapperRTL( Component ):
     s.recv_rd = RecvIfcRTL( MemReadType     )
     s.recv_wr = RecvIfcRTL( MemWriteType    )
     s.send    = SendIfcRTL( MemResponseType )
+    s.write_pending = OutPort( 1 )
 
     # Components
     # Keep 1R1W bank ports since multi-bank arbitration lives in the
@@ -68,6 +69,9 @@ class DataMemWrapperRTL( Component ):
     s.send.val            //= s.channel_rd.send.val
     s.channel_rd.send.rdy //= s.send.rdy
     s.channel_wr.send.rdy //= b1(1)
+
+    # High while an accepted write has not been written into the bank yet.
+    s.write_pending //= s.channel_wr.send.val
 
     # Read-port address decode (bit-slice for pow2, modulo otherwise)
 

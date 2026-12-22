@@ -194,6 +194,11 @@ class DataMemControllerRTL( Component ):
     s.address_lower = InPort( AddrType   )
     s.address_upper = InPort( AddrType   )
 
+    # High while any accepted (or offered) write has not reached a bank or
+    # left towards the NoC yet. The controller holds CMD_COMPLETE on it, so
+    # the CPU never reads the SPM before the kernel's last stores land.
+    s.write_pending = OutPort( 1 )
+
     # CGRA ID -> 2D coordinate lookup table (default 0 for unmapped IDs)
 
     s.idTo2d_x_lut = [ Wire( XType ) for _ in range( num_cgras ) ]
@@ -248,6 +253,16 @@ class DataMemControllerRTL( Component ):
       s.read_crossbar.send[i]  //= s.memory_wrapper[i].recv_rd
       s.write_crossbar.send[i] //= s.memory_wrapper[i].recv_wr
       s.memory_wrapper[i].send //= s.response_crossbar.recv[i]
+
+    # Every packet waiting in a write-crossbar input unit requests one of
+    # the outputs, so the outputs' val covers all queued writes.
+    @update
+    def up_write_pending():
+      s.write_pending @= 0
+      for i in range( num_xbar_out_wr_ports ):
+        s.write_pending @= s.write_pending | s.write_crossbar.send[i].val
+      for i in range( num_banks_per_cgra ):
+        s.write_pending @= s.write_pending | s.memory_wrapper[i].write_pending
 
     #---------------------------------------------------------------------
     # 1. Read request ingress (* -> read_crossbar.recv)

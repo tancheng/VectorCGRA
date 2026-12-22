@@ -751,3 +751,86 @@ def test_unwired_ctrl_ring_elaboration( cmdline_opts ):
   th.elaborate()
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th, max_cycles = 5 )
+
+
+#-------------------------------------------------------------------------
+# CMD_COMPLETE waits for pending data-memory writes
+#-------------------------------------------------------------------------
+
+class CompleteDrainHarness( Component ):
+
+  def construct( s, ring_in_pkts, exp_noc_out_pkts, pending_cycles ):
+    s.src_ring = TestSrcRTL( IntraCgraPktType, ring_in_pkts )
+    s.sink_noc = TestSinkRTL( InterCgraPktType, exp_noc_out_pkts )
+
+    s.dut = ControllerRTL( InterCgraPktType,
+                           num_cgra_rows,
+                           num_cgra_columns,
+                           num_tiles,
+                           controller2addr_map,
+                           idTo2d_map )
+
+    s.dut.cgra_id                //= cgra_id
+    s.src_ring.send              //= s.dut.recv_from_ctrl_ring_pkt
+    s.dut.send_to_inter_cgra_noc //= s.sink_noc.recv
+
+    _tie_off_unused( s.dut, {
+      'recv_from_ctrl_ring_pkt', 'send_to_inter_cgra_noc',
+    } )
+
+    # Stands in for DataMemControllerRTL.write_pending: high for the first
+    # pending_cycles cycles after reset.
+    s.cycle = Wire( 8 )
+
+    @update_ff
+    def count_cycles():
+      if s.reset:
+        s.cycle <<= 0
+      elif s.cycle < 255:
+        s.cycle <<= s.cycle + 1
+
+    @update
+    def drive_pending():
+      s.dut.mem_write_pending @= s.cycle < pending_cycles
+
+  def done( s ):
+    return s.src_ring.done() and s.sink_noc.done()
+
+  def line_trace( s ):
+    return s.dut.line_trace()
+
+
+def _complete_out_cycle( pending_cycles, cmdline_opts ):
+  ring_in_pkts = [
+    IntraCgraPktType(
+      3, 1, 0, 2, 0, 0, 2, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
+    ),
+  ]
+  exp_noc_out = [
+    InterCgraPktType(
+      0, 2, 0, 0, 2, 0, 3, 1, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
+    ),
+  ]
+  th = CompleteDrainHarness( ring_in_pkts, exp_noc_out, pending_cycles )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  th.apply( DefaultPassGroup() )
+  th.sim_reset()
+  for ncycles in range( 50 ):
+    out = th.dut.send_to_inter_cgra_noc
+    if out.val & out.rdy:
+      assert out.msg.payload.cmd == CMD_COMPLETE
+      return ncycles
+    th.sim_tick()
+  assert False, "CMD_COMPLETE never left the controller"
+
+
+def test_complete_waits_for_pending_writes( cmdline_opts ):
+  # Without pending writes COMPLETE goes out right away; with writes
+  # pending for 10 cycles it leaves only once they have landed.
+  free_cycle = _complete_out_cycle( 0, cmdline_opts )
+  held_cycle = _complete_out_cycle( 10, cmdline_opts )
+  assert free_cycle < 10
+  assert held_cycle >= 10
