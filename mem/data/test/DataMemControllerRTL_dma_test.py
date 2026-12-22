@@ -20,8 +20,9 @@ from ....lib.opt_type import *
 # Helper functions
 #-------------------------------------------------------------------------
 
-def make_types( data_mem_size_global, ctrl_mem_size, num_tiles, num_rd_tiles ):
-  DataType        = mk_data( 32, 1 )
+def make_types( data_mem_size_global, ctrl_mem_size, num_tiles, num_rd_tiles,
+                data_nbits = 32 ):
+  DataType        = mk_data( data_nbits, 1 )
   DataAddrType    = mk_bits( clog2( data_mem_size_global ) )
   CtrlAddrType    = mk_bits( clog2( ctrl_mem_size ) )
   CtrlType        = mk_ctrl( 4, 2, 4, 4, 16 )
@@ -78,6 +79,21 @@ def drive_defaults( dut, DataAddrType, DataType, NocPktType,
 #-------------------------------------------------------------------------
 
 def test_dma_ports_write_then_read( cmdline_opts ):
+  _dma_write_then_read( 32, 0xaaaabbbb, cmdline_opts )
+
+
+#-------------------------------------------------------------------------
+# test_dma_ports_narrow_datapath
+#-------------------------------------------------------------------------
+# A 16-bit datapath keeps the low 16 bits of a 32-bit DMA word, and a DMA
+# read returns them zero-extended. Run with --test-verilog to check that
+# the design also translates at this width.
+
+def test_dma_ports_narrow_datapath( cmdline_opts ):
+  _dma_write_then_read( 16, 0x0000bbbb, cmdline_opts )
+
+
+def _dma_write_then_read( data_nbits, expected_rdata, cmdline_opts ):
   data_mem_size_global   = 64
   data_mem_size_per_bank = 16
   num_banks              = 4
@@ -87,7 +103,7 @@ def test_dma_ports_write_then_read( cmdline_opts ):
   ctrl_mem_size          = 16
 
   DataType, DataAddrType, NocPktType = make_types(
-    data_mem_size_global, ctrl_mem_size, num_tiles, num_rd_tiles
+    data_mem_size_global, ctrl_mem_size, num_tiles, num_rd_tiles, data_nbits
   )
 
   dut = DataMemControllerRTL(
@@ -134,7 +150,7 @@ def test_dma_ports_write_then_read( cmdline_opts ):
     ):
       dut.recv_from_controller_spm_rd_req.val @= 0
     if dut.send_to_controller_spm_rd_resp.val:
-      assert int( dut.send_to_controller_spm_rd_resp.msg.data ) == 0xaaaabbbb
+      assert int( dut.send_to_controller_spm_rd_resp.msg.data ) == expected_rdata
       seen_response = True
       break
     dut.sim_tick()
