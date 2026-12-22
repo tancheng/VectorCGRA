@@ -136,6 +136,8 @@ yaml_to_VectorCGRA_map_const = {
     "MUL_ADD": OPT_MUL_CONST_ADD,
     "MUL": OPT_MUL_CONST,
     "VADD": OPT_VEC_ADD_CONST,
+    "LOAD": OPT_LD_CONST,
+    "STORE": OPT_STR_CONST,
     "SUB": OPT_SUB_CONST,
     "DIV": OPT_DIV_CONST,
     "REM": OPT_REM_CONST,
@@ -340,6 +342,13 @@ class InstructionSignals:
                     # PHI_CONST has its own opcode even though one operand is
                     # supplied by the constant queue.
                     has_const = False
+
+                if take_up_fu_operation['opcode'] == 'STORE' and has_const:
+                    if (len(src_operands) < 2 or
+                            _type(src_operands[0]) == 'IMM' or
+                            _type(src_operands[1]) != 'IMM'):
+                        raise ValueError(
+                            f"Constant STORE only supports a dynamic data operand and a constant address operand: {take_up_fu_operation}")
             
                 if has_const:
                     self.OpCode = yaml_to_VectorCGRA_map_const[self.operations[take_up_fu_operation_idx]['opcode']]
@@ -361,7 +370,8 @@ class InstructionSignals:
                 operation_opcode = operation['opcode']
                 try:
                     src_operands = operation['src_operands'].copy()
-                    if operation_opcode == 'STORE' and len(src_operands) >= 2:
+                    if (operation_opcode == 'STORE' and len(src_operands) >= 2
+                            and _type(src_operands[1]) != 'IMM'):
                         # HW expects address in0 and data in1, but YAML gives [data, addr]
                         src_operands[0], src_operands[1] = src_operands[1], src_operands[0]
                 except Exception as e:
@@ -371,13 +381,15 @@ class InstructionSignals:
                 except Exception as e:
                     dst_operands = []
 
-                # find all the const
-                for index, src_operand in enumerate(src_operands):
+                dynamic_operands = []
+                for src_operand in src_operands:
                     if _type(src_operand) == 'IMM':
                         # include real timestep and ctrl_addr for ctrl_addr-indexed const memory
                         const_operands.append((src_operand, operation["time_step"], self.ctrl_addr, operation_opcode))
-                        # delete it from the src_operands since it is implicit in vectorCGRA
-                        del src_operands[index]
+                    else:
+                        dynamic_operands.append(src_operand)
+                has_implicit_constant = len(dynamic_operands) != len(src_operands)
+                src_operands = dynamic_operands
 
                 # for not_take_up_fu_operation
                 if not _is_take_up_fu_operation(operation):
@@ -444,11 +456,14 @@ class InstructionSignals:
                 
                 # reorder the src operands since register has high priority (cause reg can't be shuffled but port can be shuffled)
                 # TODO: not complete, actually should also take dst into account
+                fu_indices = ([0, 2] if operation_opcode == 'MUL_ADD'
+                              and has_implicit_constant and len(src_operands) == 2
+                              else range(len(src_operands)))
                 reordered_src_operands = {}
-                for index, src_operand in enumerate(src_operands):
+                for index, src_operand in zip(fu_indices, src_operands):
                     if _type(src_operand) == 'REG':
                         reordered_src_operands[index] = src_operand
-                for index, src_operand in enumerate(src_operands):
+                for index, src_operand in zip(fu_indices, src_operands):
                     if not _type(src_operand) == 'REG':
                         reordered_src_operands[index] = src_operand
                 
@@ -478,7 +493,9 @@ class InstructionSignals:
 
                         # find an available lane
                         lane = -1
-                        for i in range(4):
+                        lanes = ([index] if operation_opcode == 'MUL_ADD'
+                                 and has_implicit_constant else range(4))
+                        for i in lanes:
                             lane_idx = self.num_tile_ports + i
                             ok = self.operand_from[i] == -1 and self.TileInParams[lane_idx] == -1 # The lane is completely empty
                             ok = ok or (self.operand_from[i] == OPR_FROM_PORT and self.TileInParams[lane_idx] == port_in_xbar_idx) # The lane is already used by the same port, can be reused
@@ -887,12 +904,17 @@ class TileSignals:
         consts.sort(key=lambda x: x[1])
         #print("\n\n\n\n\n\n\n\n\n\n\n\n\n")
         #print(consts)
-        for idx, const_operand in enumerate(consts):
-            const_pkt = self.IntraCgraPktType(0, self.id_, 
-                                              payload = self.CgraPayloadType(self.CMD_CONST_,
-                                                                             data = self.DataType(self.const_value_of(const_operand[0], const_operand[3]), 1),
-                                                                             ctrl_addr = self.CtrlAddrType(const_operand[2])))
-            all_signals.append(const_pkt)
+        for const_operand, _, ctrl_addr, opcode in consts:
+            values = const_operand.get('_constant_values')
+            if values is None:
+                values = [self.const_value_of(const_operand, opcode)]
+            for value in values:
+                all_signals.append(self.IntraCgraPktType(
+                    0, self.id_,
+                    payload=self.CgraPayloadType(
+                        self.CMD_CONST_,
+                        data=self.DataType(value, 1),
+                        ctrl_addr=self.CtrlAddrType(ctrl_addr))))
             
         # make the pre-configuration
         ii_pkt = self.IntraCgraPktType(0, self.id_, 
@@ -994,7 +1016,8 @@ class ScriptFactory:
                  num_registers_per_reg_bank=None,
                  num_tile_ports=4,
                  num_vector_lanes=4,
-                 port_maps=None):
+                 port_maps=None,
+                 kernel_inputs=None):
         # Allow overriding the default register cluster size.
         global REG_CLUSTER_SIZE
         if num_registers_per_reg_bank is not None:
@@ -1044,6 +1067,49 @@ class ScriptFactory:
         self.CtrlAddrType = CtrlAddrType
         self.DataAddrType = DataAddrType
         self.num_vector_lanes = num_vector_lanes
+        if kernel_inputs is not None:
+            self.bind_kernel_inputs(kernel_inputs)
+    
+    # Replace the argX in the yaml with the actual values 
+    # (e.g. SRAM base addresses or tensor values) provided in kernel_inputs.
+    def bind_kernel_inputs(self, kernel_inputs):
+        assert kernel_inputs is not None, "kernel_inputs must be provided for binding"
+        for core in self.yaml_struct['array_config']['cores']:
+            for entry in core['entries']:
+                for instruction in entry['instructions']:
+                    for operation in instruction['operations']:
+                        for operand in operation.get('src_operands', []):
+                            access = operand.get('access')
+                            if access is None:
+                                continue
+                            name = operand['operand']
+                            if (access not in ('address', 'value') or
+                                    not name.startswith('arg') or
+                                    not name[3:].isdigit()):
+                                raise ValueError("Invalid runtime operand binding")
+                            index = int(name[3:])
+                            if kernel_inputs is None or index >= len(kernel_inputs):
+                                raise ValueError(f"Missing runtime input {name}")
+                            binding = kernel_inputs[index]
+                            offsets = operand.get('offsets')
+                            values = binding['values']
+                            if (not isinstance(offsets, list) or not offsets or
+                                    any(type(o) is not int or o < 0 or o >= len(values)
+                                        for o in offsets)):
+                                raise ValueError(f"Invalid element offsets for {name}")
+                            if access == 'address':
+                                if self.ii != 1 or len(offsets) != self.loop_times:
+                                    raise ValueError("Address queues require II=1 and one offset per firing")
+                                resolved = [binding['base'] + offset for offset in offsets]
+                                if any(type(v) is not int or v < 0 or
+                                       v >= (1 << self.DataAddrType.nbits) for v in resolved):
+                                    raise ValueError(f"SRAM address out of range for {name}")
+                            else:
+                                if len(offsets) != 1:
+                                    raise ValueError("Stationary binding requires one element")
+                                resolved = [values[offsets[0]]]
+                            operand['operand'] = '#' + str(resolved[0])
+                            operand['_constant_values'] = resolved
     
     def makeVectorCGRAPkts(self, arg_values = None, cgra_id = 0, cgra_x = 0, cgra_y = 0):
         """Makes the packets that load the kernel onto one CGRA.
