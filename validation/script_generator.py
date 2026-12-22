@@ -130,6 +130,7 @@ yaml_to_VectorCGRA_map_const = {
     "ADD": OPT_ADD_CONST,
     "MUL_ADD": OPT_MUL_CONST_ADD,
     "MUL": OPT_MUL_CONST,
+    "VADD": OPT_VEC_ADD_CONST,
     "SUB": OPT_SUB_CONST,
     "DIV": OPT_DIV_CONST,
     "GEP": OPT_ADD_CONST, # By now, we just support 2 op GEP and it is equivalent to ADD (base + index)
@@ -337,7 +338,7 @@ class InstructionSignals:
                 for index, src_operand in enumerate(src_operands):
                     if _type(src_operand) == 'IMM':
                         # include real timestep and ctrl_addr for ctrl_addr-indexed const memory
-                        const_operands.append((src_operand, operation["time_step"], self.ctrl_addr))
+                        const_operands.append((src_operand, operation["time_step"], self.ctrl_addr, operation_opcode))
                         # delete it from the src_operands since it is implicit in vectorCGRA
                         del src_operands[index]
 
@@ -615,7 +616,8 @@ class TileSignals:
                 RegIdxType,
                 CtrlAddrType,
                 DataAddrType,
-                arg_values):
+                arg_values,
+                num_vector_lanes):
         self.CtrlType = CtrlType
         self.IntraCgraPktType = IntraCgraPktType
         self.CgraPayloadType = CgraPayloadType
@@ -626,6 +628,7 @@ class TileSignals:
         self.id_ = id_
         self.instructions = instructions
         self.arg_values = arg_values
+        self.num_vector_lanes = num_vector_lanes
         self.loop_times = loop_times
         self.ii = ii
         self.B1Type = B1Type
@@ -645,11 +648,27 @@ class TileSignals:
         
         self.CMD_LAUNCH_ = CMD_LAUNCH_input
 
-    def const_value_of(self, operand):
+    def pack_lanes(self, values):
+        lane_nbits = self.DataType.get_field_type('payload').nbits // self.num_vector_lanes
+        return sum((value & ((1 << lane_nbits) - 1)) << (lane * lane_nbits)
+                   for lane, value in enumerate(values))
+
+    def const_value_of(self, operand, opcode):
         impl = operand['operand']
+        if impl.startswith('#['):
+            # The kernel can be vectorized wider than a function unit. Every
+            # CGRA gets the first lanes, and index_offset moves a loop index
+            # to the elements of its CGRA.
+            return self.pack_lanes(yaml.safe_load(impl[1:])[:self.num_vector_lanes])
+        value = self.scalar_const_value_of(impl)
+        if opcode == 'VADD':
+            return self.pack_lanes([value] * self.num_vector_lanes)
+        return value
+
+    def scalar_const_value_of(self, impl):
         if impl.startswith('#'):
             return int(impl[1:])
-        if re.fullmatch(r'arg\d+', impl):
+        if re.fullmatch(r'arg\d+|index_offset', impl):
             if impl not in self.arg_values:
                 raise ValueError(f"Kernel argument {impl} used by tile {self.id_} has no value in arg_values {self.arg_values}")
             return self.arg_values[impl]
@@ -850,7 +869,7 @@ class TileSignals:
         for idx, const_operand in enumerate(consts):
             const_pkt = self.IntraCgraPktType(0, self.id_, 
                                               payload = self.CgraPayloadType(self.CMD_CONST_,
-                                                                             data = self.DataType(self.const_value_of(const_operand[0]), 1),
+                                                                             data = self.DataType(self.const_value_of(const_operand[0], const_operand[3]), 1),
                                                                              ctrl_addr = self.CtrlAddrType(const_operand[2])))
             all_signals.append(const_pkt)
             
@@ -951,7 +970,8 @@ class ScriptFactory:
                  RegIdxType,
                  CtrlAddrType,
                  DataAddrType,
-                 num_registers_per_reg_bank=None):
+                 num_registers_per_reg_bank=None,
+                 num_vector_lanes=4):
         # Allow overriding the default register cluster size.
         global REG_CLUSTER_SIZE
         if num_registers_per_reg_bank is not None:
@@ -994,12 +1014,14 @@ class ScriptFactory:
         self.RegIdxType = RegIdxType
         self.CtrlAddrType = CtrlAddrType
         self.DataAddrType = DataAddrType
+        self.num_vector_lanes = num_vector_lanes
     
     def makeVectorCGRAPkts(self, arg_values = None, cgra_id = 0, cgra_x = 0, cgra_y = 0):
         """Makes the packets that load the kernel onto one CGRA.
 
         arg_values binds the kernel arguments the YAML refers to by name,
-        e.g. {"arg0": 0, "arg1": 32}. For a kernel replicated across CGRAs,
+        e.g. {"arg0": 0, "arg1": 32}. index_offset is the first element of
+        every vector that this CGRA handles. For a kernel replicated across CGRAs,
         call this once per CGRA with that CGRA's id, coordinates and
         arg_values.
         """
@@ -1042,6 +1064,7 @@ class ScriptFactory:
                 CtrlAddrType = self.CtrlAddrType,
                 DataAddrType = self.DataAddrType,
                 arg_values = arg_values or {},
+                num_vector_lanes = self.num_vector_lanes,
                 )
             tile_signals = tile_signals.makeTileSignals()
             pkts[(x, y)] = tile_signals

@@ -2,12 +2,11 @@
 ==========================================================================
 MeshMultiCgraRTL_allreduce_vf8_test.py
 ==========================================================================
-Test case for a kernel vectorized wider than a function unit, using the
-allreduce_vf8.yaml kernel: the dot product is vectorized by 8 and a function
-unit has 4 lanes, so two CGRAs run the same kernel, each on 4 of the 8
-elements of every iteration, and a global reduce sums the partials. The
-arrays stay in the global address space and are not divided between the
-CGRAs.
+Test cases for kernels vectorized wider than a function unit. The kernels are
+vectorized by 8 and a function unit has 4 lanes, so two CGRAs run the same
+kernel, each on 4 of the 8 elements of every iteration, and a global reduce
+sums the partials. The arrays stay in the global address space and are not
+divided between the CGRAs.
 
   Date : Dec 20, 2026
 """
@@ -158,49 +157,49 @@ IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
                                      CgraPayloadType)
 
 #-------------------------------------------------------------------------
-# Kernel (compiled into allreduce_vf8.yaml)
+# Kernels
 #-------------------------------------------------------------------------
 #
-#   int kernel(int input[], int coefficient[]) {     // arg0, arg1
-#     int partial = 0;
-#     for (int i = 0; i < 64; ++i)
-#       partial += input[i] * coefficient[i];
-#     return partial;
-#   }
-#
-# clang vectorizes the loop by 8 (sw_vectorization_factor in the YAML) and a
-# function unit has 4 lanes, so the kernel runs on 8 / 4 = 2 CGRAs. Both get
-# the same config; CGRA k gets array addresses k * 4 elements further on, so
-# in every iteration it handles elements k * 4 to k * 4 + 3 of the 8. The
-# arrays stay where they are in the global address space, so a CGRA loads
-# from another CGRA's data memory when the address is there.
+# clang vectorizes the loops by 8 (sw_vectorization_factor in the YAML) and a
+# function unit has 4 lanes, so a kernel runs on 8 / 4 = 2 CGRAs. Both get the
+# same config and the same array addresses. The only difference is
+# index_offset, which the compiler adds to the loop index: it is k * 4 on
+# CGRA k, so in every iteration that CGRA handles elements k * 4 to k * 4 + 3
+# of the 8. The arrays stay where they are in the global address space, so a
+# CGRA loads from another CGRA's data memory when the address is there.
 
-kYamlPath = Path(__file__).resolve().parents[2] / "validation" / "test" / "allreduce_vf8.yaml"
-with open(kYamlPath) as yaml_file:
-  kYaml = yaml.safe_load(yaml_file)
-
-kVectorizationFactor = kYaml['array_config']['sw_vectorization_factor']
+kYamlDir = Path(__file__).resolve().parents[2] / "validation" / "test"
 kVectorLanes = 4
 kNumElements = 64
-kCtrlCountPerIter = kYaml['array_config']['compiled_ii']
-kIterations = kNumElements // kVectorizationFactor
-kTotalCtrlSteps = kCtrlCountPerIter * kIterations + 40
-kReturnTile = 9            # RETURN_VALUE is at core 9 (col 1, row 2).
-
-kInput = [i + 1 for i in range(kNumElements)]
-kCoefficient = [i % 5 + 1 for i in range(kNumElements)]
 
 #              CGRA id, x, y
 kCgras = [(0,       0, 0),
           (1,       1, 0)]
-assert len(kCgras) == kVectorizationFactor // kVectorLanes
 
 def cgra_of(addr):
   cgra_id = addr // per_cgra_data_size
   return cgra_id, cgra_id % num_cgra_columns, cgra_id // num_cgra_columns
 
-def test_multi_CGRA_allreduce_vf8(cmdline_opts):
-  script_factory = ScriptFactory(path = kYamlPath,
+def return_tile_of(array_config):
+  return next(int(core['core_id'])
+              for core in array_config['cores']
+              for entry in core['entries']
+              for instruction in entry['instructions']
+              for operation in instruction['operations']
+              if operation['opcode'] == 'RETURN_VALUE')
+
+# arrays maps each kernel argument to its base address and its values.
+def run_vf8_kernel(cmdline_opts, yaml_name, arrays, expected_total):
+  yaml_path = kYamlDir / yaml_name
+  with open(yaml_path) as yaml_file:
+    array_config = yaml.safe_load(yaml_file)['array_config']
+  vectorization_factor = array_config['sw_vectorization_factor']
+  assert len(kCgras) == vectorization_factor // kVectorLanes
+  ctrl_count_per_iter = array_config['compiled_ii']
+  total_ctrl_steps = ctrl_count_per_iter * (kNumElements // vectorization_factor) + 40
+  return_tile = return_tile_of(array_config)
+
+  script_factory = ScriptFactory(path = yaml_path,
                                  CtrlType = CtrlType,
                                  IntraCgraPktType = IntraCgraPktType,
                                  CgraPayloadType = CgraPayloadType,
@@ -208,8 +207,8 @@ def test_multi_CGRA_allreduce_vf8(cmdline_opts):
                                  FuOutType = FuOutType,
                                  CMD_CONFIG_input = CMD_CONFIG,
                                  FuInType = FuInType,
-                                 ii = kCtrlCountPerIter,
-                                 loop_times = kTotalCtrlSteps,
+                                 ii = ctrl_count_per_iter,
+                                 loop_times = total_ctrl_steps,
                                  CMD_CONST_input = CMD_CONST,
                                  CMD_CONFIG_COUNT_PER_ITER_input = CMD_CONFIG_COUNT_PER_ITER,
                                  CMD_CONFIG_TOTAL_CTRL_COUNT_input = CMD_CONFIG_TOTAL_CTRL_COUNT,
@@ -223,15 +222,14 @@ def test_multi_CGRA_allreduce_vf8(cmdline_opts):
                                  RegIdxType = RegIdxType,
                                  CtrlAddrType = CtrlAddrType,
                                  DataAddrType = DataAddrType,
-                                 num_registers_per_reg_bank = num_registers_per_reg_bank)
+                                 num_registers_per_reg_bank = num_registers_per_reg_bank,
+                                 num_vector_lanes = kVectorLanes)
 
   src_ctrl_pkt = []
   lane_nbits = data_nbits // kVectorLanes
   lane_mask = (1 << lane_nbits) - 1
   # One data word holds one vector while the kernel indexes by element, so
-  # vector k of an array is at its base + 4 * k. arg1 starts one address after
-  # arg0, which interleaves the two arrays.
-  arrays = {"arg0": (0, kInput), "arg1": (1, kCoefficient)}
+  # vector k of an array is at its base + 4 * k.
   for base, values in arrays.values():
     for k in range(0, kNumElements, kVectorLanes):
       word = sum((value & lane_mask) << (lane * lane_nbits)
@@ -247,17 +245,16 @@ def test_multi_CGRA_allreduce_vf8(cmdline_opts):
   src_ctrl_pkt.extend(script_factory.makeGlobalReduceCountPkts(len(kCgras)))
 
   for k, (cgra_id, cgra_x, cgra_y) in enumerate(kCgras):
-    arg_values = {name: base + k * kVectorLanes for name, (base, _) in arrays.items()}
+    arg_values = {name: base for name, (base, _) in arrays.items()}
+    arg_values["index_offset"] = k * kVectorLanes
     tile_pkts = script_factory.makeVectorCGRAPkts(arg_values, cgra_id, cgra_x, cgra_y)
     for pkts in tile_pkts.values():
       src_ctrl_pkt.extend(pkts)
 
-  expected_total = sum(a * b for a, b in zip(kInput, kCoefficient))
-
   # Every CGRA that runs the kernel returns the same total.
   expected_sink_out_pkt = [
       #                src,         dst,       src_cgra, dst_cgra, src_x,  src_y,  dst_x, dst_y
-      IntraCgraPktType(kReturnTile, num_tiles, cgra_id,  0,        cgra_x, cgra_y, 0,     0,
+      IntraCgraPktType(return_tile, num_tiles, cgra_id,  0,        cgra_x, cgra_y, 0,     0,
                        payload = CgraPayloadType(CMD_COMPLETE, DataType(expected_total, 1, 0, 0)))
       for cgra_id, cgra_x, cgra_y in kCgras]
 
@@ -272,7 +269,7 @@ def test_multi_CGRA_allreduce_vf8(cmdline_opts):
                    ctrl_mem_size, data_mem_size_global,
                    data_mem_size_per_bank, num_banks_per_cgra,
                    num_registers_per_reg_bank,
-                   src_ctrl_pkt, kCtrlCountPerIter, kTotalCtrlSteps,
+                   src_ctrl_pkt, ctrl_count_per_iter, total_ctrl_steps,
                    True, # mem_access_is_combinational
                    controller2addr_map, expected_sink_out_pkt, cmp_func)
 
@@ -282,3 +279,33 @@ def test_multi_CGRA_allreduce_vf8(cmdline_opts):
                        'ALWCOMBORDER'])
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th, max_cycles = 6000)
+
+#-------------------------------------------------------------------------
+# Test cases
+#-------------------------------------------------------------------------
+
+# int kernel(int input[], int coefficient[]) {     // arg0, arg1
+#   int partial = 0;
+#   for (int i = 0; i < 64; ++i)
+#     partial += input[i] * coefficient[i];
+#   return partial;
+# }
+def test_multi_CGRA_allreduce_vf8(cmdline_opts):
+  input_data = [i + 1 for i in range(kNumElements)]
+  coefficient = [i % 5 + 1 for i in range(kNumElements)]
+  # arg1 starts one address after arg0, which interleaves the two arrays.
+  run_vf8_kernel(cmdline_opts, "allreduce_vf8.yaml",
+                 {"arg0": (0, input_data), "arg1": (1, coefficient)},
+                 sum(a * b for a, b in zip(input_data, coefficient)))
+
+# int kernel(int x[]) {                            // arg0
+#   int sum = 0;
+#   for (int i = 0; i < 64; ++i)
+#     sum += i * x[i];
+#   return sum;
+# }
+def test_multi_CGRA_index_weighted_sum_vf8(cmdline_opts):
+  x = [i % 5 + 1 for i in range(kNumElements)]
+  run_vf8_kernel(cmdline_opts, "index_weighted_sum_vf8.yaml",
+                 {"arg0": (0, x)},
+                 sum(i * value for i, value in enumerate(x)))
