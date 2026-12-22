@@ -818,13 +818,18 @@ def _complete_out_cycle( pending_cycles, cmdline_opts ):
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   th.apply( DefaultPassGroup() )
   th.sim_reset()
+  out_cycle = None
   for ncycles in range( 50 ):
     out = th.dut.send_to_inter_cgra_noc
-    if out.val & out.rdy:
-      assert out.msg.payload.cmd == CMD_COMPLETE
-      return ncycles
+    if ( out_cycle is None ) and out.val & out.rdy:
+      out_cycle = ncycles
     th.sim_tick()
-  assert False, "CMD_COMPLETE never left the controller"
+    # The sink compares the packet with exp_noc_out on its tick.
+    if th.done():
+      break
+  assert out_cycle is not None, "CMD_COMPLETE never left the controller"
+  assert th.done()
+  return out_cycle
 
 
 def test_complete_waits_for_pending_writes( cmdline_opts ):

@@ -97,9 +97,9 @@ class ControllerRTL( Component ):
 
     # High while this CGRA's data memory still holds writes that have not
     # landed (DataMemControllerRTL.write_pending). A CMD_COMPLETE coming off
-    # the ctrl ring waits until it drops, and until the store requests this
-    # controller is still moving have left, so the CPU, which reads results
-    # right after COMPLETE, never sees stale data.
+    # the ctrl ring waits until it drops, and until no NoC store is still
+    # on its way into this SPM, so the CPU, which reads results right after
+    # COMPLETE, never sees stale data.
     s.mem_write_pending = InPort( 1 )
 
     # Dedicated bidirectional interface with an optional Im2col engine.
@@ -269,9 +269,12 @@ class ControllerRTL( Component ):
     @update
     def up_xbar_ring_fwd():
       ring_pkt = s.recv_from_ctrl_ring_pkt.msg
+      # Only writes into this CGRA's own SPM are tracked. Tile stores that
+      # reach recv_from_tile_store_request_pkt target another CGRA (the
+      # data memory forwards only out-of-range addresses), and nothing here
+      # can tell when they land there.
       s.hold_complete @= ( ring_pkt.payload.cmd == CMD_COMPLETE ) & (
         s.mem_write_pending |
-        s.recv_from_tile_store_request_pkt_queue.send.val |
         s.send_to_mem_store_request_queue.send.val )
       s.crossbar.recv[kFromInterTileRingIdx].val @= (
         s.recv_from_ctrl_ring_pkt.val & ~s.hold_complete )
