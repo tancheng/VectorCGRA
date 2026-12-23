@@ -65,6 +65,14 @@ kFromInterTileRingIdx    = 4
 kFromReduceUnitIdx       = 5
 kFromIm2colIdx           = 6
 
+# Inter-CGRA NoC virtual channel assignment (#397).
+# Class ordering is strictly acyclic (Ctrl / Req -> Resp -> sink) so
+# response delivery can never be blocked by saturated request buffers.
+NOC_NUM_VCS = 3
+kVcCtrl     = 0  # Control (CONFIG, CONST, LAUNCH, COMPLETE, REDUCE_REQ)
+kVcReq      = 1  # Memory requests (LOAD_REQUEST, STORE_REQUEST)
+kVcResp     = 2  # Responses (LOAD_RESPONSE, GLOBAL_REDUCE_*_RESPONSE)
+
 GLOBAL_REDUCE_MAX_COUNT = 4
 
 # Number of reductions the global reduce unit tracks at once; the ctrl

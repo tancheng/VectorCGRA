@@ -34,7 +34,8 @@ class CgraWithStreamingLoadRTL(Component):
                 FunctionUnit, FuList, cgra_topology,
                 controller2addr_map, idTo2d_map,
                 is_multi_cgra = True,
-                has_ctrl_ring = True):
+                has_ctrl_ring = True,
+                num_noc_vcs   = 1 ):
 
     # Derives all types from CgraPayloadType.
     DataType = CgraPayloadType.get_field_type(kAttrData)
@@ -80,8 +81,16 @@ class CgraWithStreamingLoadRTL(Component):
 
     # Interfaces
     s.recv_from_cpu_pkt = RecvIfcRTL(CtrlPktType)
-    s.recv_from_inter_cgra_noc = RecvIfcRTL(NocPktType)
-    s.send_to_inter_cgra_noc = SendIfcRTL(NocPktType)
+    if num_noc_vcs == 1:
+      s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
+      s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
+    else:
+      s.recv_from_inter_cgra_noc = [
+        RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+      ]
+      s.send_to_inter_cgra_noc   = [
+        SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+      ]
     s.send_to_cpu_pkt = SendIfcRTL(CtrlPktType)
 
     # Interfaces on the boundary of the CGRA.
@@ -117,7 +126,8 @@ class CgraWithStreamingLoadRTL(Component):
                                       idTo2d_map)
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
-                                  s.num_tiles, controller2addr_map, idTo2d_map)
+                                  s.num_tiles, controller2addr_map, idTo2d_map,
+                                  num_noc_vcs = num_noc_vcs)
     # Tie off the controller's im2col ports (no engine attached here).
     s.controller.send_to_im2col_engine_pkt.rdy //= 0
     s.controller.recv_from_im2col_pkt.val      //= 0
@@ -150,12 +160,29 @@ class CgraWithStreamingLoadRTL(Component):
     s.data_mem.send_to_noc_store_pkt //= s.controller.recv_from_tile_store_request_pkt
 
     if is_multi_cgra:
-      s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
-      s.send_to_inter_cgra_noc //= s.controller.send_to_inter_cgra_noc
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
+        s.send_to_inter_cgra_noc   //= s.controller.send_to_inter_cgra_noc
+      else:
+        for v in range( num_noc_vcs ):
+          s.recv_from_inter_cgra_noc[v] //= (
+            s.controller.recv_from_inter_cgra_noc[v]
+          )
+          s.send_to_inter_cgra_noc[v] //= (
+            s.controller.send_to_inter_cgra_noc[v]
+          )
     else:
-      s.bypass_queue = BypassQueueRTL(NocPktType, 1)
-      s.bypass_queue.send //= s.controller.recv_from_inter_cgra_noc
-      s.bypass_queue.recv //= s.controller.send_to_inter_cgra_noc
+      if num_noc_vcs == 1:
+        s.bypass_queue = BypassQueueRTL( NocPktType, 1 )
+        s.bypass_queue.send //= s.controller.recv_from_inter_cgra_noc
+        s.bypass_queue.recv //= s.controller.send_to_inter_cgra_noc
+      else:
+        s.bypass_queue = [
+          BypassQueueRTL( NocPktType, 1 ) for _ in range( num_noc_vcs )
+        ]
+        for v in range( num_noc_vcs ):
+          s.bypass_queue[v].send //= s.controller.recv_from_inter_cgra_noc[v]
+          s.bypass_queue[v].recv //= s.controller.send_to_inter_cgra_noc[v]
 
     # Connects the ctrl interface between CPU and controller.
     s.recv_from_cpu_pkt //= s.controller.recv_from_cpu_pkt

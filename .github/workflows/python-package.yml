@@ -96,6 +96,8 @@ jobs:
         pytest ../multi_cgra/test/RingMultiCgraRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Multi-cgra with mesh topology.
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_verilog_homo_2x2_4x4 -xvs --test-verilog --dump-vtb --dump-vcd
+        # Multi-cgra credit-based VC mesh deadlock & isolation (#397).
+        pytest ../multi_cgra/test/MeshMultiCgraRTL_vc_deadlock_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Const Queue
         pytest ../mem/const/test/ConstQueueDynamicRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Data Mem
@@ -164,6 +166,8 @@ jobs:
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_fir_vector_global_reduce_translation -xvs --test-verilog --dump-vtb --dump-vcd
         # Generate 2x2 Systolic-array .v file with explicit file & module names.
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_systolic_2x2_2x2_translation -xvs --test-verilog --dump-vtb --dump-vcd
+        # Generate 2x2 3-VC credit mesh .v file for yosys-slang synth smoke test (#397).
+        pytest ../multi_cgra/test/MeshMultiCgraRTL_vc_deadlock_test.py::test_vc_mesh_synth_translation -xvs
 
     - name: Test synthesis for CGRA template
       run: |
@@ -174,6 +178,8 @@ jobs:
         wget -q https://raw.githubusercontent.com/tancheng/mflowgen/1ffa473fb802e8a78855cffd4769eabb86fbf4b1/adks/freepdk-45nm/pkgs/base/stdcells.lib
         # Reads the PyMTL3 SystemVerilog directly with the yosys-slang frontend.
         yosys -m slang -s ../.github/synth/synth.ys -l synth.log
+        # Synthesis smoke test for 2x2 3-VC credit-based inter-CGRA mesh (#397).
+        yosys -m slang -s ../.github/synth/synth_vc_mesh.ys -l synth_vc_mesh.log
         end_time=$(date +%s)
         duration=$((end_time - start_time))
         echo "Synthesis step duration: $duration seconds"

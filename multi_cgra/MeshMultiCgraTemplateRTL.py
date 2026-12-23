@@ -1,3 +1,9 @@
+from typing import List
+
+from pymtl3_net.meshnet import MeshNetworkCreditRTL
+from pymtl3_net.meshnet.MeshNetworkRTL import MeshNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos
+
 from ..cgra.CgraRTL import CgraRTL
 from ..cgra.CgraTemplateRTL import CgraTemplateRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
@@ -5,11 +11,8 @@ from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.basic.val_rdy.queues import NormalQueueRTL
 from ..lib.messages import *
 from ..lib.opt_type import *
+from ..lib.util.common import NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
-from pymtl3_net.meshnet.MeshNetworkRTL import MeshNetworkRTL
-from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
-from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos, mk_ring_pos
-from typing import List
 
 class MeshMultiCgraTemplateRTL(Component):
 
@@ -22,7 +25,11 @@ class MeshMultiCgraTemplateRTL(Component):
                 controller2addr_map, id2ctrlMemSize_map, id2cgraSize_map, 
                 id2validTiles, id2validLinks, id2dataSPM,
                 mem_access_is_combinational,
-                is_multi_cgra = True):
+                is_multi_cgra   = True,
+                use_vc_mesh     = True,
+                num_noc_vcs     = NOC_NUM_VCS,
+                noc_credit_line = 2,
+                noc_chl_lat     = 0 ):
 
         # Derives all types from CgraPayloadType.
         CgraDataType = CgraPayloadType.get_field_type(kAttrData)
@@ -65,6 +72,8 @@ class MeshMultiCgraTemplateRTL(Component):
           for cgra_col in range(cgra_columns):
             idTo2d_map[cgra_row * cgra_columns + cgra_col] = (cgra_col, cgra_row)
 
+        cgra_noc_vcs = num_noc_vcs if use_vc_mesh else 1
+
         s.cgra = [CgraTemplateRTL(CgraPayloadType,
                                   cgra_rows, cgra_columns, 
                                   # per_cgra_rows, per_cgra_columns,
@@ -81,31 +90,38 @@ class MeshMultiCgraTemplateRTL(Component):
                                   id2validTiles[cgra_id], id2validLinks[cgra_id], id2dataSPM[cgra_id],
                                   controller2addr_map, idTo2d_map,
                                   is_multi_cgra, cgra_id, max_per_cgra_rows, max_per_cgra_cols, max_num_rd_tiles, max_num_wr_tiles,
-                                  DmaDataType = DmaDataType)
+                                  DmaDataType = DmaDataType,
+                                  num_noc_vcs = cgra_noc_vcs)
                   for cgra_id in range(s.num_cgras)]
-        # Inter-CGRA NoC (latency is 1):
-        # pymtl3-net MeshNetworkRTL requires both dimensions >= 2 (clog2(1) == 0
-        # breaks MeshPos/MeshRouteUnitRTL). For 1D multi-CGRA arrays (1xN,
-        # num_cgras >= 2), use RingNetworkRTL which routes natively on NocPktType.dst.
-        # For a 1x1 array, use a buffered loopback so local commands traversing
-        # ControllerRTL's NoC crossbar still deliver without stalling.
-        if cgra_rows >= 2 and cgra_columns >= 2:
-          MeshPos = mk_mesh_pos(cgra_columns, cgra_rows)
-          s.mesh = MeshNetworkRTL(NocPktType, MeshPos, cgra_columns, cgra_rows, 1)
-          for i in range(s.num_cgras):
-            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
-            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
-        elif s.num_cgras >= 2:
-          RingPos = mk_ring_pos(s.num_cgras)
-          # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
-          s.mesh = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, chl_lat = 0)
-          for i in range(s.num_cgras):
-            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
-            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
+
+        # Inter-CGRA NoC (#397): pymtl3-net@c7b3d11 natively supports
+        # 1x1, 1xN, Nx1, and MxN in both MeshNetworkCreditRTL and
+        # MeshNetworkRTL, eliminating the legacy Mesh/Ring/Queue fallback.
+        MeshPos = mk_mesh_pos( cgra_columns, cgra_rows )
+        if use_vc_mesh:
+          mesh = MeshNetworkCreditRTL(
+            NocPktType, MeshPos, cgra_columns, cgra_rows,
+            vc = num_noc_vcs, credit_line = noc_credit_line,
+          )
+          if noc_chl_lat > 0 and s.num_cgras > 1:
+            mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
+          s.mesh = mesh
+
+          for i in range( s.num_cgras ):
+            if num_noc_vcs == 1:
+              s.mesh.send[i][0] //= s.cgra[i].recv_from_inter_cgra_noc
+              s.mesh.recv[i][0] //= s.cgra[i].send_to_inter_cgra_noc
+            else:
+              for v in range( num_noc_vcs ):
+                s.mesh.send[i][v] //= s.cgra[i].recv_from_inter_cgra_noc[v]
+                s.mesh.recv[i][v] //= s.cgra[i].send_to_inter_cgra_noc[v]
         else:
-          s.mesh = NormalQueueRTL(NocPktType, 2)
-          s.mesh.recv //= s.cgra[0].send_to_inter_cgra_noc
-          s.mesh.send //= s.cgra[0].recv_from_inter_cgra_noc
+          s.mesh = MeshNetworkRTL(
+            NocPktType, MeshPos, cgra_columns, cgra_rows, 1
+          )
+          for i in range( s.num_cgras ):
+            s.mesh.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
+            s.mesh.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
 
         # Connects controller id.
         for cgra_id in range(s.num_cgras):

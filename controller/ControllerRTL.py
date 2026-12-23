@@ -6,7 +6,7 @@ Controller for each CGRA. Multiple controllers are interconnected in a
 multi-CGRA system.
 
 Author : Cheng Tan, Yanghui Ou
-  Date : Dec 2, 2024; Dec 19, 2026
+  Date : Dec 2, 2024; Dec 22, 2026
 """
 
 from pymtl3 import *
@@ -39,7 +39,12 @@ class ControllerRTL( Component ):
                  has_dma_ports     = False,
                  DmaDataType       = mk_dma_data(),
                  DmaCmdType        = mk_dma_cmd(),
-                 has_im2col_engine = False ):
+                 has_im2col_engine = False,
+                 num_noc_vcs       = 1 ):
+
+    assert num_noc_vcs in ( 1, 2, 3 ), \
+        'num_noc_vcs must be 1 (legacy), 2 (ctrl+req/resp), or 3 (ctrl/req/resp)'
+    s.num_noc_vcs = num_noc_vcs
 
     #---------------------------------------------------------------------
     # Derived types and parameters
@@ -85,9 +90,18 @@ class ControllerRTL( Component ):
 
     s.cgra_id = InPort( CgraIdType )
 
-    # Inter-CGRA NoC interfaces.
-    s.recv_from_inter_cgra_noc = RecvIfcRTL( InterCgraPktType )
-    s.send_to_inter_cgra_noc   = SendIfcRTL( InterCgraPktType )
+    # Inter-CGRA NoC interfaces (scalar when num_noc_vcs == 1 for
+    # legacy compatibility; per-VC list when num_noc_vcs > 1).
+    if num_noc_vcs == 1:
+      s.recv_from_inter_cgra_noc = RecvIfcRTL( InterCgraPktType )
+      s.send_to_inter_cgra_noc   = SendIfcRTL( InterCgraPktType )
+    else:
+      s.recv_from_inter_cgra_noc = [
+        RecvIfcRTL( InterCgraPktType ) for _ in range( num_noc_vcs )
+      ]
+      s.send_to_inter_cgra_noc   = [
+        SendIfcRTL( InterCgraPktType ) for _ in range( num_noc_vcs )
+      ]
 
     # CPU and intra-CGRA control-ring interfaces.
     s.recv_from_cpu_pkt       = RecvIfcRTL( IntraCgraPktType )
@@ -140,9 +154,24 @@ class ControllerRTL( Component ):
     s.send_to_mem_store_request_queue  = ChannelRTL(
       InterCgraPktType, latency = 1 )
 
-    # 7-to-1 egress crossbar arbitrating all local producers onto the NoC.
-    s.crossbar = XbarRTL( ControllerXbarPktType,
-                          CONTROLLER_CROSSBAR_INPORTS, 1 )
+    # Per-VC egress crossbars arbitrating local producers onto the NoC.
+    # Separate crossbars per VC prevent head-of-line blocking between
+    # message classes (e.g., saturated Req VC cannot stall Resp VC).
+    if num_noc_vcs == 1:
+      s.crossbar = XbarRTL( ControllerXbarPktType,
+                            CONTROLLER_CROSSBAR_INPORTS, 1 )
+    elif num_noc_vcs == 2:
+      # VC0: Ctrl + Req (ld_req, st_req, cpu, ctrl_ring, im2col).
+      # VC1: Resp (ld_resp, global_reduce_unit).
+      s.ctrl_req_xbar = XbarRTL( ControllerXbarPktType, 5, 1 )
+      s.resp_xbar     = XbarRTL( ControllerXbarPktType, 2, 1 )
+    else:
+      # VC0 (kVcCtrl): Ctrl (cpu_ctrl, ctrl_ring).
+      # VC1 (kVcReq):  Req  (ld_req, st_req, cpu_req, im2col).
+      # VC2 (kVcResp): Resp (ld_resp, global_reduce_unit).
+      s.ctrl_xbar = XbarRTL( ControllerXbarPktType, 2, 1 )
+      s.req_xbar  = XbarRTL( ControllerXbarPktType, 4, 1 )
+      s.resp_xbar = XbarRTL( ControllerXbarPktType, 2, 1 )
 
     s.recv_from_cpu_pkt_queue = NormalQueueRTL( IntraCgraPktType )
     s.send_to_cpu_pkt_queue   = NormalQueueRTL( IntraCgraPktType )
@@ -227,43 +256,82 @@ class ControllerRTL( Component ):
     # Plane 1: Crossbar ingress adapters (Tile / Ring / Reduce / Im2col)
     #---------------------------------------------------------------------
 
+    # Bind logical producer endpoints to the active egress crossbar(s).
+    if num_noc_vcs == 1:
+      xbar_ld_req   = s.crossbar.recv[kLoadRequestInportIdx]
+      xbar_ld_resp  = s.crossbar.recv[kLoadResponseInportIdx]
+      xbar_st_req   = s.crossbar.recv[kStoreRequestInportIdx]
+      xbar_cpu_ctrl = s.crossbar.recv[kFromCpuCtrlAndDataIdx]
+      xbar_cpu_req  = None
+      xbar_ring     = s.crossbar.recv[kFromInterTileRingIdx]
+      xbar_reduce   = s.crossbar.recv[kFromReduceUnitIdx]
+      xbar_im2col   = s.crossbar.recv[kFromIm2colIdx]
+    elif num_noc_vcs == 2:
+      xbar_ld_req   = s.ctrl_req_xbar.recv[0]
+      xbar_st_req   = s.ctrl_req_xbar.recv[1]
+      xbar_cpu_ctrl = s.ctrl_req_xbar.recv[2]
+      xbar_cpu_req  = None
+      xbar_ring     = s.ctrl_req_xbar.recv[3]
+      xbar_im2col   = s.ctrl_req_xbar.recv[4]
+      xbar_ld_resp  = s.resp_xbar.recv[0]
+      xbar_reduce   = s.resp_xbar.recv[1]
+    else:
+      xbar_cpu_ctrl = s.ctrl_xbar.recv[0]
+      xbar_ring     = s.ctrl_xbar.recv[1]
+      xbar_ld_req   = s.req_xbar.recv[0]
+      xbar_st_req   = s.req_xbar.recv[1]
+      xbar_cpu_req  = s.req_xbar.recv[2]
+      xbar_im2col   = s.req_xbar.recv[3]
+      xbar_ld_resp  = s.resp_xbar.recv[0]
+      xbar_reduce   = s.resp_xbar.recv[1]
+
     # GlobalReduceUnit already emits ControllerXbarPktType directly.
-    s.crossbar.recv[kFromReduceUnitIdx] //= s.global_reduce_unit.send
+    xbar_reduce //= s.global_reduce_unit.send
 
     # Tile load/store/response queues: structural val/rdy + dst=0 pack.
     ld_req_q  = s.recv_from_tile_load_request_pkt_queue
     ld_resp_q = s.recv_from_tile_load_response_pkt_queue
     st_req_q  = s.recv_from_tile_store_request_pkt_queue
 
-    s.crossbar.recv[kLoadRequestInportIdx].val  //= ld_req_q.send.val
-    s.crossbar.recv[kLoadRequestInportIdx].rdy  //= ld_req_q.send.rdy
-    s.crossbar.recv[kLoadResponseInportIdx].val //= ld_resp_q.send.val
-    s.crossbar.recv[kLoadResponseInportIdx].rdy //= ld_resp_q.send.rdy
-    s.crossbar.recv[kStoreRequestInportIdx].val //= st_req_q.send.val
-    s.crossbar.recv[kStoreRequestInportIdx].rdy //= st_req_q.send.rdy
+    s.xbar_ld_req_msg  = Wire( ControllerXbarPktType )
+    s.xbar_ld_resp_msg = Wire( ControllerXbarPktType )
+    s.xbar_st_req_msg  = Wire( ControllerXbarPktType )
+
+    xbar_ld_req.val  //= ld_req_q.send.val
+    xbar_ld_req.rdy  //= ld_req_q.send.rdy
+    xbar_ld_req.msg  //= s.xbar_ld_req_msg
+    xbar_ld_resp.val //= ld_resp_q.send.val
+    xbar_ld_resp.rdy //= ld_resp_q.send.rdy
+    xbar_ld_resp.msg //= s.xbar_ld_resp_msg
+    xbar_st_req.val  //= st_req_q.send.val
+    xbar_st_req.rdy  //= st_req_q.send.rdy
+    xbar_st_req.msg  //= s.xbar_st_req_msg
 
     @update
     def up_xbar_tile_msgs():
-      s.crossbar.recv[kLoadRequestInportIdx].msg @= ControllerXbarPktType(
+      s.xbar_ld_req_msg @= ControllerXbarPktType(
         0, s.recv_from_tile_load_request_pkt_queue.send.msg )
-      s.crossbar.recv[kLoadResponseInportIdx].msg @= ControllerXbarPktType(
+      s.xbar_ld_resp_msg @= ControllerXbarPktType(
         0, s.recv_from_tile_load_response_pkt_queue.send.msg )
-      s.crossbar.recv[kStoreRequestInportIdx].msg @= ControllerXbarPktType(
+      s.xbar_st_req_msg @= ControllerXbarPktType(
         0, s.recv_from_tile_store_request_pkt_queue.send.msg )
 
-    # Intra-CGRA control ring -> crossbar[kFromInterTileRingIdx].
+    # Intra-CGRA control ring -> Ctrl crossbar input.
     # Drive val inside the forward @update block (rather than //=) so
     # callers with has_ctrl_ring = False that leave
     # recv_from_ctrl_ring_pkt unwired elaborate without NoWriterError.
-    s.crossbar.recv[kFromInterTileRingIdx].rdy //= (
-      s.recv_from_ctrl_ring_pkt.rdy )
+    s.xbar_ring_val = Wire( b1 )
+    s.xbar_ring_msg = Wire( ControllerXbarPktType )
+
+    xbar_ring.rdy //= s.recv_from_ctrl_ring_pkt.rdy
+    xbar_ring.val //= s.xbar_ring_val
+    xbar_ring.msg //= s.xbar_ring_msg
 
     @update
     def up_xbar_ring_fwd():
       ring_pkt = s.recv_from_ctrl_ring_pkt.msg
-      s.crossbar.recv[kFromInterTileRingIdx].val @= (
-        s.recv_from_ctrl_ring_pkt.val )
-      s.crossbar.recv[kFromInterTileRingIdx].msg @= ControllerXbarPktType(
+      s.xbar_ring_val @= s.recv_from_ctrl_ring_pkt.val
+      s.xbar_ring_msg @= ControllerXbarPktType(
         0,
         InterCgraPktType(
           s.cgra_id,
@@ -279,17 +347,19 @@ class ControllerRTL( Component ):
         ),
       )
 
-    # Im2col engine preload path -> crossbar[kFromIm2colIdx].
+    # Im2col engine preload path -> Req crossbar input.
     if has_im2col_engine:
-      im_q = s.recv_from_im2col_pkt_queue
-      s.recv_from_im2col_pkt              //= im_q.recv
-      s.crossbar.recv[kFromIm2colIdx].val //= im_q.send.val
-      s.crossbar.recv[kFromIm2colIdx].rdy //= im_q.send.rdy
+      im_q              = s.recv_from_im2col_pkt_queue
+      s.xbar_im2col_msg = Wire( ControllerXbarPktType )
+      s.recv_from_im2col_pkt //= im_q.recv
+      xbar_im2col.val        //= im_q.send.val
+      xbar_im2col.rdy        //= im_q.send.rdy
+      xbar_im2col.msg        //= s.xbar_im2col_msg
 
       @update
       def up_xbar_im2col_msg():
         im_pkt = s.recv_from_im2col_pkt_queue.send.msg
-        s.crossbar.recv[kFromIm2colIdx].msg @= ControllerXbarPktType(
+        s.xbar_im2col_msg @= ControllerXbarPktType(
           0,
           InterCgraPktType(
             s.cgra_id,
@@ -304,9 +374,9 @@ class ControllerRTL( Component ):
           ),
         )
     else:
-      s.recv_from_im2col_pkt.rdy          //= b1(0)
-      s.crossbar.recv[kFromIm2colIdx].val //= b1(0)
-      s.crossbar.recv[kFromIm2colIdx].msg //= ControllerXbarPktType()
+      s.recv_from_im2col_pkt.rdy //= b1(0)
+      xbar_im2col.val            //= b1(0)
+      xbar_im2col.msg            //= ControllerXbarPktType()
 
     #---------------------------------------------------------------------
     # Plane 2: CPU ingress demux and DMA configuration registers
@@ -421,42 +491,107 @@ class ControllerRTL( Component ):
       s.send_to_im2col_engine_pkt.val //= b1(0)
       s.send_to_im2col_engine_pkt.msg //= IntraCgraPktType()
 
-    # Forward CPU -> crossbar[kFromCpuCtrlAndDataIdx] (pure forward).
-    @update
-    def up_cpu_to_xbar_fwd():
-      cpu_pkt = s.recv_from_cpu_pkt_queue.send.msg
-      s.crossbar.recv[kFromCpuCtrlAndDataIdx].val @= (
-        s.recv_from_cpu_pkt_queue.send.val &
-        ~( s.cpu_is_dma_cfg | s.cpu_is_dma_cmd | s.cpu_is_im2col )
-      )
-      s.crossbar.recv[kFromCpuCtrlAndDataIdx].msg @= ControllerXbarPktType(
-        0,
-        InterCgraPktType(
-          s.cgra_id,
-          cpu_pkt.dst_cgra_id,
-          0, 0,
-          s.idTo2d_x_lut[cpu_pkt.dst_cgra_id],
-          s.idTo2d_y_lut[cpu_pkt.dst_cgra_id],
-          num_tiles,
-          cpu_pkt.dst,
-          0, 0, 0,
-          cpu_pkt.payload,
-        ),
-      )
+    # Forward CPU -> egress crossbar(s) (pure forward).
+    s.zero_xbar_pkt     = Wire( ControllerXbarPktType )
+    s.zero_xbar_pkt   //= ControllerXbarPktType()
+    s.xbar_cpu_msg      = Wire( ControllerXbarPktType )
+    s.xbar_cpu_ctrl_val = Wire( b1 )
+    s.cpu_ctrl_xbar_rdy = Wire( b1 )
 
-    # Backward ready mux for recv_from_cpu_pkt_queue (pure backward).
-    @update
-    def up_cpu_ingress_rdy():
-      if s.cpu_is_dma_cfg:
-        s.recv_from_cpu_pkt_queue.send.rdy @= b1(1)
-      elif s.cpu_is_dma_cmd:
-        s.recv_from_cpu_pkt_queue.send.rdy @= s.dma_cmd.rdy
-      elif s.cpu_is_im2col:
-        s.recv_from_cpu_pkt_queue.send.rdy @= s.send_to_im2col_engine_pkt.rdy
-      else:
-        s.recv_from_cpu_pkt_queue.send.rdy @= (
-          s.crossbar.recv[kFromCpuCtrlAndDataIdx].rdy
+    xbar_cpu_ctrl.val   //= s.xbar_cpu_ctrl_val
+    xbar_cpu_ctrl.msg   //= s.xbar_cpu_msg
+    s.cpu_ctrl_xbar_rdy //= xbar_cpu_ctrl.rdy
+
+    if num_noc_vcs == 3:
+      s.cpu_is_mem_req   = Wire( b1 )
+      s.xbar_cpu_req_val = Wire( b1 )
+      s.cpu_req_xbar_rdy = Wire( b1 )
+
+      xbar_cpu_req.val   //= s.xbar_cpu_req_val
+      xbar_cpu_req.msg   //= s.xbar_cpu_msg
+      s.cpu_req_xbar_rdy //= xbar_cpu_req.rdy
+
+      @update
+      def up_cpu_to_xbar_fwd_3vc():
+        cpu_pkt  = s.recv_from_cpu_pkt_queue.send.msg
+        is_local = s.cpu_is_dma_cfg | s.cpu_is_dma_cmd | s.cpu_is_im2col
+        is_mem   = ( ( s.cpu_cmd == CMD_LOAD_REQUEST ) |
+                     ( s.cpu_cmd == CMD_STORE_REQUEST ) )
+        s.cpu_is_mem_req   @= is_mem
+        s.xbar_cpu_ctrl_val @= (
+          s.recv_from_cpu_pkt_queue.send.val & ~is_local & ~is_mem
         )
+        s.xbar_cpu_req_val @= (
+          s.recv_from_cpu_pkt_queue.send.val & ~is_local & is_mem
+        )
+        if is_local:
+          s.xbar_cpu_msg @= s.zero_xbar_pkt
+        else:
+          s.xbar_cpu_msg @= ControllerXbarPktType(
+            0,
+            InterCgraPktType(
+              s.cgra_id,
+              cpu_pkt.dst_cgra_id,
+              0, 0,
+              s.idTo2d_x_lut[cpu_pkt.dst_cgra_id],
+              s.idTo2d_y_lut[cpu_pkt.dst_cgra_id],
+              num_tiles,
+              cpu_pkt.dst,
+              0, 0, 0,
+              cpu_pkt.payload,
+            ),
+          )
+
+      # Backward ready mux for recv_from_cpu_pkt_queue (pure backward).
+      @update
+      def up_cpu_ingress_rdy_3vc():
+        if s.cpu_is_dma_cfg:
+          s.recv_from_cpu_pkt_queue.send.rdy @= b1(1)
+        elif s.cpu_is_dma_cmd:
+          s.recv_from_cpu_pkt_queue.send.rdy @= s.dma_cmd.rdy
+        elif s.cpu_is_im2col:
+          s.recv_from_cpu_pkt_queue.send.rdy @= s.send_to_im2col_engine_pkt.rdy
+        elif s.cpu_is_mem_req:
+          s.recv_from_cpu_pkt_queue.send.rdy @= s.cpu_req_xbar_rdy
+        else:
+          s.recv_from_cpu_pkt_queue.send.rdy @= s.cpu_ctrl_xbar_rdy
+    else:
+      @update
+      def up_cpu_to_xbar_fwd():
+        cpu_pkt  = s.recv_from_cpu_pkt_queue.send.msg
+        is_local = s.cpu_is_dma_cfg | s.cpu_is_dma_cmd | s.cpu_is_im2col
+        s.xbar_cpu_ctrl_val @= (
+          s.recv_from_cpu_pkt_queue.send.val & ~is_local
+        )
+        if is_local:
+          s.xbar_cpu_msg @= s.zero_xbar_pkt
+        else:
+          s.xbar_cpu_msg @= ControllerXbarPktType(
+            0,
+            InterCgraPktType(
+              s.cgra_id,
+              cpu_pkt.dst_cgra_id,
+              0, 0,
+              s.idTo2d_x_lut[cpu_pkt.dst_cgra_id],
+              s.idTo2d_y_lut[cpu_pkt.dst_cgra_id],
+              num_tiles,
+              cpu_pkt.dst,
+              0, 0, 0,
+              cpu_pkt.payload,
+            ),
+          )
+
+      # Backward ready mux for recv_from_cpu_pkt_queue (pure backward).
+      @update
+      def up_cpu_ingress_rdy():
+        if s.cpu_is_dma_cfg:
+          s.recv_from_cpu_pkt_queue.send.rdy @= b1(1)
+        elif s.cpu_is_dma_cmd:
+          s.recv_from_cpu_pkt_queue.send.rdy @= s.dma_cmd.rdy
+        elif s.cpu_is_im2col:
+          s.recv_from_cpu_pkt_queue.send.rdy @= s.send_to_im2col_engine_pkt.rdy
+        else:
+          s.recv_from_cpu_pkt_queue.send.rdy @= s.cpu_ctrl_xbar_rdy
 
     #---------------------------------------------------------------------
     # Plane 3: NoC egress address-to-controller remapping
@@ -464,212 +599,599 @@ class ControllerRTL( Component ):
 
     s.addr_dst_id = Wire( CgraIdType )
 
-    s.send_to_inter_cgra_noc.val //= s.crossbar.send[0].val
-    s.crossbar.send[0].rdy       //= s.send_to_inter_cgra_noc.rdy
+    if num_noc_vcs == 1:
+      s.send_to_inter_cgra_noc.val //= s.crossbar.send[0].val
+      s.crossbar.send[0].rdy       //= s.send_to_inter_cgra_noc.rdy
 
-    @update
-    def up_noc_egress_addr():
-      egress_addr = s.crossbar.send[0].msg.inter_cgra_pkt.payload.data_addr
-      s.addr_dst_id @= s.addr2controller_lut[
-        trunc( egress_addr >> addr_offset_nbits, CgraIdType )
-      ]
+      @update
+      def up_noc_egress_addr():
+        egress_addr = s.crossbar.send[0].msg.inter_cgra_pkt.payload.data_addr
+        s.addr_dst_id @= s.addr2controller_lut[
+          trunc( egress_addr >> addr_offset_nbits, CgraIdType )
+        ]
 
-    @update
-    def up_noc_egress_msg():
-      egress_pkt = s.crossbar.send[0].msg.inter_cgra_pkt
-      s.send_to_inter_cgra_noc.msg @= egress_pkt
-      if ( ( egress_pkt.payload.cmd == CMD_LOAD_REQUEST ) |
-           ( egress_pkt.payload.cmd == CMD_STORE_REQUEST ) ):
-        s.send_to_inter_cgra_noc.msg.dst   @= s.addr_dst_id
-        s.send_to_inter_cgra_noc.msg.dst_x @= s.idTo2d_x_lut[s.addr_dst_id]
-        s.send_to_inter_cgra_noc.msg.dst_y @= s.idTo2d_y_lut[s.addr_dst_id]
+      @update
+      def up_noc_egress_msg():
+        egress_pkt = s.crossbar.send[0].msg.inter_cgra_pkt
+        s.send_to_inter_cgra_noc.msg @= egress_pkt
+        if ( ( egress_pkt.payload.cmd == CMD_LOAD_REQUEST ) |
+             ( egress_pkt.payload.cmd == CMD_STORE_REQUEST ) ):
+          s.send_to_inter_cgra_noc.msg.dst   @= s.addr_dst_id
+          s.send_to_inter_cgra_noc.msg.dst_x @= s.idTo2d_x_lut[s.addr_dst_id]
+          s.send_to_inter_cgra_noc.msg.dst_y @= s.idTo2d_y_lut[s.addr_dst_id]
 
-    #---------------------------------------------------------------------
-    # Plane 4: NoC ingress demux (decode + forward + backward)
-    #---------------------------------------------------------------------
+    elif num_noc_vcs == 2:
+      # VC0 (Ctrl + Req): apply address remap for LOAD/STORE requests.
+      s.send_to_inter_cgra_noc[0].val //= s.ctrl_req_xbar.send[0].val
+      s.ctrl_req_xbar.send[0].rdy     //= s.send_to_inter_cgra_noc[0].rdy
 
-    s.noc_as_intra_pkt    = Wire( IntraCgraPktType )
-    s.noc_is_ld_req       = Wire( b1 )
-    s.noc_is_st_req       = Wire( b1 )
-    s.noc_is_ld_resp_tile = Wire( b1 )
-    s.noc_to_cpu          = Wire( b1 )
-    s.noc_is_leaf_done    = Wire( b1 )
-    s.noc_is_reduce_data  = Wire( b1 )
-    s.noc_is_reduce_cnt   = Wire( b1 )
-    s.noc_is_ctrl_ring    = Wire( b1 )
+      @update
+      def up_noc_egress_addr_2vc():
+        egress_addr = (
+          s.ctrl_req_xbar.send[0].msg.inter_cgra_pkt.payload.data_addr
+        )
+        s.addr_dst_id @= s.addr2controller_lut[
+          trunc( egress_addr >> addr_offset_nbits, CgraIdType )
+        ]
 
-    @update
-    def up_noc_ingress_decode():
-      pkt = s.recv_from_inter_cgra_noc.msg
-      cmd = pkt.payload.cmd
+      @update
+      def up_noc_egress_msg_2vc():
+        egress_pkt = s.ctrl_req_xbar.send[0].msg.inter_cgra_pkt
+        s.send_to_inter_cgra_noc[0].msg @= egress_pkt
+        if ( ( egress_pkt.payload.cmd == CMD_LOAD_REQUEST ) |
+             ( egress_pkt.payload.cmd == CMD_STORE_REQUEST ) ):
+          s.send_to_inter_cgra_noc[0].msg.dst   @= s.addr_dst_id
+          s.send_to_inter_cgra_noc[0].msg.dst_x @= (
+            s.idTo2d_x_lut[s.addr_dst_id]
+          )
+          s.send_to_inter_cgra_noc[0].msg.dst_y @= (
+            s.idTo2d_y_lut[s.addr_dst_id]
+          )
 
-      s.noc_as_intra_pkt @= IntraCgraPktType(
-        pkt.src_tile_id,
-        pkt.dst_tile_id,
-        pkt.src,
-        pkt.dst,
-        pkt.src_x,
-        pkt.src_y,
-        pkt.dst_x,
-        pkt.dst_y,
-        0, 0,
-        pkt.payload,
+      # VC1 (Resp): direct structural passthrough (no address remap).
+      s.send_to_inter_cgra_noc[1].val //= s.resp_xbar.send[0].val
+      s.send_to_inter_cgra_noc[1].msg //= (
+        s.resp_xbar.send[0].msg.inter_cgra_pkt
+      )
+      s.resp_xbar.send[0].rdy         //= s.send_to_inter_cgra_noc[1].rdy
+
+    else:
+      # VC0 (Ctrl): direct structural passthrough (no address remap).
+      s.send_to_inter_cgra_noc[kVcCtrl].val //= s.ctrl_xbar.send[0].val
+      s.send_to_inter_cgra_noc[kVcCtrl].msg //= (
+        s.ctrl_xbar.send[0].msg.inter_cgra_pkt
+      )
+      s.ctrl_xbar.send[0].rdy //= s.send_to_inter_cgra_noc[kVcCtrl].rdy
+
+      # VC1 (Req): apply address-to-controller remapping.
+      s.send_to_inter_cgra_noc[kVcReq].val //= s.req_xbar.send[0].val
+      s.req_xbar.send[0].rdy               //= (
+        s.send_to_inter_cgra_noc[kVcReq].rdy
       )
 
-      s.noc_is_ld_req       @= ( cmd == CMD_LOAD_REQUEST )
-      s.noc_is_st_req       @= ( cmd == CMD_STORE_REQUEST )
-      s.noc_is_ld_resp_tile @= ( ( cmd == CMD_LOAD_RESPONSE ) &
-                                 ( pkt.dst_tile_id != num_tiles ) )
-      # CPU-bound NoC packets: CMD_COMPLETE and CMD_LOAD_RESPONSE
-      # targeting the CPU pseudo-tile (dst_tile_id == num_tiles; #116).
-      s.noc_to_cpu          @= ( ( cmd == CMD_COMPLETE ) |
-                                 ( ( cmd == CMD_LOAD_RESPONSE ) &
-                                   ( pkt.dst_tile_id == num_tiles ) ) )
-      s.noc_is_leaf_done    @= ( cmd == CMD_LEAF_COUNTER_COMPLETE )
-      s.noc_is_reduce_data  @= ( ( cmd == CMD_GLOBAL_REDUCE_ADD ) |
-                                 ( cmd == CMD_GLOBAL_REDUCE_MUL ) )
-      s.noc_is_reduce_cnt   @= ( cmd == CMD_GLOBAL_REDUCE_COUNT )
-      s.noc_is_ctrl_ring    @= (
-        ( cmd == CMD_CONFIG ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_FU ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR ) |
-        ( cmd == CMD_CONFIG_TOTAL_CTRL_COUNT ) |
-        ( cmd == CMD_CONFIG_COUNT_PER_ITER ) |
-        ( cmd == CMD_CONFIG_CTRL_LOWER_BOUND ) |
-        ( cmd == CMD_CONST ) |
-        ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
-        ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) |
-        ( cmd == CMD_CONFIG_STREAMING_LD_START_ADDR ) |
-        ( cmd == CMD_CONFIG_STREAMING_LD_STRIDE ) |
-        ( cmd == CMD_CONFIG_STREAMING_LD_END_ADDR ) |
-        ( cmd == CMD_PAUSE ) |
-        ( cmd == CMD_PRESERVE ) |
-        ( cmd == CMD_RESUME ) |
-        ( cmd == CMD_RECORD_PHI_ADDR ) |
-        ( cmd == CMD_TERMINATE ) |
-        ( cmd == CMD_LAUNCH ) |
-        ( cmd == CMD_CONFIG_LOOP_LOWER ) |
-        ( cmd == CMD_CONFIG_LOOP_UPPER ) |
-        ( cmd == CMD_CONFIG_LOOP_STEP ) |
-        ( cmd == CMD_CONFIG_GEP_STRIDE )
+      @update
+      def up_noc_egress_addr_3vc():
+        egress_addr = (
+          s.req_xbar.send[0].msg.inter_cgra_pkt.payload.data_addr
+        )
+        s.addr_dst_id @= s.addr2controller_lut[
+          trunc( egress_addr >> addr_offset_nbits, CgraIdType )
+        ]
+
+      @update
+      def up_noc_egress_msg_3vc():
+        egress_pkt = s.req_xbar.send[0].msg.inter_cgra_pkt
+        s.send_to_inter_cgra_noc[kVcReq].msg @= egress_pkt
+        if ( ( egress_pkt.payload.cmd == CMD_LOAD_REQUEST ) |
+             ( egress_pkt.payload.cmd == CMD_STORE_REQUEST ) ):
+          s.send_to_inter_cgra_noc[kVcReq].msg.dst   @= s.addr_dst_id
+          s.send_to_inter_cgra_noc[kVcReq].msg.dst_x @= (
+            s.idTo2d_x_lut[s.addr_dst_id]
+          )
+          s.send_to_inter_cgra_noc[kVcReq].msg.dst_y @= (
+            s.idTo2d_y_lut[s.addr_dst_id]
+          )
+
+      # VC2 (Resp): direct structural passthrough (no address remap).
+      s.send_to_inter_cgra_noc[kVcResp].val //= s.resp_xbar.send[0].val
+      s.send_to_inter_cgra_noc[kVcResp].msg //= (
+        s.resp_xbar.send[0].msg.inter_cgra_pkt
       )
-
-    # Pure forward NoC ingress routing (never reads downstream .rdy).
-    @update
-    def up_noc_ingress_fwd():
-      noc_val = s.recv_from_inter_cgra_noc.val
-      noc_msg = s.recv_from_inter_cgra_noc.msg
-
-      s.send_to_mem_load_request_queue.recv.val @= noc_val & s.noc_is_ld_req
-      s.send_to_mem_load_request_queue.recv.msg @= noc_msg
-
-      s.send_to_mem_store_request_queue.recv.val @= noc_val & s.noc_is_st_req
-      s.send_to_mem_store_request_queue.recv.msg @= noc_msg
-
-      s.send_to_tile_load_response_queue.recv.val @= (
-        noc_val & s.noc_is_ld_resp_tile
-      )
-      s.send_to_tile_load_response_queue.recv.msg @= noc_msg
-
-      s.global_reduce_unit.recv_data.val  @= noc_val & s.noc_is_reduce_data
-      s.global_reduce_unit.recv_data.msg  @= noc_msg
-      s.global_reduce_unit.recv_count.val @= noc_val & s.noc_is_reduce_cnt
-      s.global_reduce_unit.recv_count.msg @= noc_msg
-
-      s.send_to_ctrl_ring_pkt.val @= noc_val & s.noc_is_ctrl_ring
-      s.send_to_ctrl_ring_pkt.msg @= s.noc_as_intra_pkt
+      s.resp_xbar.send[0].rdy //= s.send_to_inter_cgra_noc[kVcResp].rdy
 
     #---------------------------------------------------------------------
-    # Plane 5: CPU egress arbiter (DMA done > NoC CPU-bound packets)
+    # Plane 4 & 5: NoC ingress demux and CPU egress arbitration
     #---------------------------------------------------------------------
 
     s.dma_done_win = Wire( b1 )
 
-    if has_dma_ports:
-      s.dma_done_win //= s.dma_done.val
-      s.dma_done.rdy //= s.send_to_cpu_pkt_queue.recv.rdy
+    if num_noc_vcs == 1:
+      s.noc_as_intra_pkt    = Wire( IntraCgraPktType )
+      s.noc_is_ld_req       = Wire( b1 )
+      s.noc_is_st_req       = Wire( b1 )
+      s.noc_is_ld_resp_tile = Wire( b1 )
+      s.noc_to_cpu          = Wire( b1 )
+      s.noc_is_leaf_done    = Wire( b1 )
+      s.noc_is_reduce_data  = Wire( b1 )
+      s.noc_is_reduce_cnt   = Wire( b1 )
+      s.noc_is_ctrl_ring    = Wire( b1 )
 
       @update
-      def up_cpu_egress_fwd_dma():
-        if s.dma_done_win:
-          s.send_to_cpu_pkt_queue.recv.val @= b1(1)
-          s.send_to_cpu_pkt_queue.recv.msg @= IntraCgraPktType(
-            num_tiles,
-            num_tiles,
-            s.cgra_id,
-            s.cgra_id,
-            s.idTo2d_x_lut[s.cgra_id],
-            s.idTo2d_y_lut[s.cgra_id],
-            s.idTo2d_x_lut[s.cgra_id],
-            s.idTo2d_y_lut[s.cgra_id],
-            s.dma_done.msg.dma_tag,
-            0,
-            CgraPayloadType(
-              CMD_DMA_DONE,
-              DataType( zext( s.dma_done.msg.dma_tag, DataPayloadType ),
-                        1, 0, 0 ),
-              0, 0, 0, 0,
-            ),
-          )
-        else:
+      def up_noc_ingress_decode():
+        pkt = s.recv_from_inter_cgra_noc.msg
+        cmd = pkt.payload.cmd
+
+        s.noc_as_intra_pkt @= IntraCgraPktType(
+          pkt.src_tile_id,
+          pkt.dst_tile_id,
+          pkt.src,
+          pkt.dst,
+          pkt.src_x,
+          pkt.src_y,
+          pkt.dst_x,
+          pkt.dst_y,
+          0, 0,
+          pkt.payload,
+        )
+
+        s.noc_is_ld_req       @= ( cmd == CMD_LOAD_REQUEST )
+        s.noc_is_st_req       @= ( cmd == CMD_STORE_REQUEST )
+        s.noc_is_ld_resp_tile @= ( ( cmd == CMD_LOAD_RESPONSE ) &
+                                   ( pkt.dst_tile_id != num_tiles ) )
+        # CPU-bound NoC packets: CMD_COMPLETE and CMD_LOAD_RESPONSE
+        # targeting the CPU pseudo-tile (dst_tile_id == num_tiles; #116).
+        s.noc_to_cpu          @= ( ( cmd == CMD_COMPLETE ) |
+                                   ( ( cmd == CMD_LOAD_RESPONSE ) &
+                                     ( pkt.dst_tile_id == num_tiles ) ) )
+        s.noc_is_leaf_done    @= ( cmd == CMD_LEAF_COUNTER_COMPLETE )
+        s.noc_is_reduce_data  @= ( ( cmd == CMD_GLOBAL_REDUCE_ADD ) |
+                                   ( cmd == CMD_GLOBAL_REDUCE_MUL ) )
+        s.noc_is_reduce_cnt   @= ( cmd == CMD_GLOBAL_REDUCE_COUNT )
+        s.noc_is_ctrl_ring    @= (
+          ( cmd == CMD_CONFIG ) |
+          ( cmd == CMD_CONFIG_PROLOGUE_FU ) |
+          ( cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR ) |
+          ( cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR ) |
+          ( cmd == CMD_CONFIG_TOTAL_CTRL_COUNT ) |
+          ( cmd == CMD_CONFIG_COUNT_PER_ITER ) |
+          ( cmd == CMD_CONFIG_CTRL_LOWER_BOUND ) |
+          ( cmd == CMD_CONST ) |
+          ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
+          ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) |
+          ( cmd == CMD_CONFIG_STREAMING_LD_START_ADDR ) |
+          ( cmd == CMD_CONFIG_STREAMING_LD_STRIDE ) |
+          ( cmd == CMD_CONFIG_STREAMING_LD_END_ADDR ) |
+          ( cmd == CMD_PAUSE ) |
+          ( cmd == CMD_PRESERVE ) |
+          ( cmd == CMD_RESUME ) |
+          ( cmd == CMD_RECORD_PHI_ADDR ) |
+          ( cmd == CMD_TERMINATE ) |
+          ( cmd == CMD_LAUNCH ) |
+          ( cmd == CMD_CONFIG_LOOP_LOWER ) |
+          ( cmd == CMD_CONFIG_LOOP_UPPER ) |
+          ( cmd == CMD_CONFIG_LOOP_STEP ) |
+          ( cmd == CMD_CONFIG_GEP_STRIDE )
+        )
+
+      # Pure forward NoC ingress routing (never reads downstream .rdy).
+      @update
+      def up_noc_ingress_fwd():
+        noc_val = s.recv_from_inter_cgra_noc.val
+        noc_msg = s.recv_from_inter_cgra_noc.msg
+
+        s.send_to_mem_load_request_queue.recv.val @= (
+          noc_val & s.noc_is_ld_req
+        )
+        s.send_to_mem_load_request_queue.recv.msg @= noc_msg
+
+        s.send_to_mem_store_request_queue.recv.val @= (
+          noc_val & s.noc_is_st_req
+        )
+        s.send_to_mem_store_request_queue.recv.msg @= noc_msg
+
+        s.send_to_tile_load_response_queue.recv.val @= (
+          noc_val & s.noc_is_ld_resp_tile
+        )
+        s.send_to_tile_load_response_queue.recv.msg @= noc_msg
+
+        s.global_reduce_unit.recv_data.val  @= (
+          noc_val & s.noc_is_reduce_data
+        )
+        s.global_reduce_unit.recv_data.msg  @= noc_msg
+        s.global_reduce_unit.recv_count.val @= (
+          noc_val & s.noc_is_reduce_cnt
+        )
+        s.global_reduce_unit.recv_count.msg @= noc_msg
+
+        s.send_to_ctrl_ring_pkt.val @= noc_val & s.noc_is_ctrl_ring
+        s.send_to_ctrl_ring_pkt.msg @= s.noc_as_intra_pkt
+
+      if has_dma_ports:
+        s.dma_done_win //= s.dma_done.val
+        s.dma_done.rdy //= s.send_to_cpu_pkt_queue.recv.rdy
+
+        @update
+        def up_cpu_egress_fwd_dma():
+          if s.dma_done_win:
+            s.send_to_cpu_pkt_queue.recv.val @= b1(1)
+            s.send_to_cpu_pkt_queue.recv.msg @= IntraCgraPktType(
+              num_tiles,
+              num_tiles,
+              s.cgra_id,
+              s.cgra_id,
+              s.idTo2d_x_lut[s.cgra_id],
+              s.idTo2d_y_lut[s.cgra_id],
+              s.idTo2d_x_lut[s.cgra_id],
+              s.idTo2d_y_lut[s.cgra_id],
+              s.dma_done.msg.dma_tag,
+              0,
+              CgraPayloadType(
+                CMD_DMA_DONE,
+                DataType( zext( s.dma_done.msg.dma_tag, DataPayloadType ),
+                          1, 0, 0 ),
+                0, 0, 0, 0,
+              ),
+            )
+          else:
+            s.send_to_cpu_pkt_queue.recv.val @= (
+              s.recv_from_inter_cgra_noc.val & s.noc_to_cpu
+            )
+            s.send_to_cpu_pkt_queue.recv.msg @= s.noc_as_intra_pkt
+      else:
+        s.dma_done_win                   //= b1(0)
+        s.dma_done.rdy                   //= b1(0)
+        s.send_to_cpu_pkt_queue.recv.msg //= s.noc_as_intra_pkt
+
+        @update
+        def up_cpu_egress_fwd_noc():
           s.send_to_cpu_pkt_queue.recv.val @= (
             s.recv_from_inter_cgra_noc.val & s.noc_to_cpu
           )
-          s.send_to_cpu_pkt_queue.recv.msg @= s.noc_as_intra_pkt
+
+      # Pure backward ready mux for recv_from_inter_cgra_noc.
+      # When dma_done_win is asserted, CPU-bound NoC packets stall
+      # (rdy = 0) and retry next cycle instead of being dropped.
+      @update
+      def up_noc_ingress_rdy():
+        s.recv_from_inter_cgra_noc.rdy @= b1(0)
+        if s.recv_from_inter_cgra_noc.val:
+          if s.noc_is_ld_req:
+            s.recv_from_inter_cgra_noc.rdy @= (
+              s.send_to_mem_load_request_queue.recv.rdy
+            )
+          elif s.noc_is_st_req:
+            s.recv_from_inter_cgra_noc.rdy @= (
+              s.send_to_mem_store_request_queue.recv.rdy
+            )
+          elif s.noc_is_ld_resp_tile:
+            s.recv_from_inter_cgra_noc.rdy @= (
+              s.send_to_tile_load_response_queue.recv.rdy
+            )
+          elif s.noc_to_cpu:
+            s.recv_from_inter_cgra_noc.rdy @= (
+              s.send_to_cpu_pkt_queue.recv.rdy & ~s.dma_done_win
+            )
+          elif s.noc_is_leaf_done:
+            s.recv_from_inter_cgra_noc.rdy @= b1(1)
+          elif s.noc_is_reduce_data:
+            s.recv_from_inter_cgra_noc.rdy @= (
+              s.global_reduce_unit.recv_data.rdy
+            )
+          elif s.noc_is_reduce_cnt:
+            s.recv_from_inter_cgra_noc.rdy @= (
+              s.global_reduce_unit.recv_count.rdy
+            )
+          elif s.noc_is_ctrl_ring:
+            s.recv_from_inter_cgra_noc.rdy @= s.send_to_ctrl_ring_pkt.rdy
+
     else:
-      s.dma_done_win                   //= b1(0)
-      s.dma_done.rdy                   //= b1(0)
-      s.send_to_cpu_pkt_queue.recv.msg //= s.noc_as_intra_pkt
+      # Multi-VC ingress: each VC decodes and drains independently.
+      # Response VC (vc_resp) has strict priority over Ctrl VC on the two
+      # shared sinks (send_to_ctrl_ring_pkt, send_to_cpu_pkt_queue) and
+      # exclusive ownership of send_to_tile_load_response_queue.
+      vc_resp = num_noc_vcs - 1
+
+      s.resp_as_intra_pkt  = Wire( IntraCgraPktType )
+      s.resp_is_ld_tile    = Wire( b1 )
+      s.resp_is_ld_cpu     = Wire( b1 )
+      s.resp_is_red_resp   = Wire( b1 )
+      s.resp_to_cpu_val    = Wire( b1 )
+      s.resp_to_ring_val   = Wire( b1 )
+
+      s.ctrl_as_intra_pkt  = Wire( IntraCgraPktType )
+      s.ctrl_to_cpu        = Wire( b1 )
+      s.ctrl_is_leaf_done  = Wire( b1 )
+      s.ctrl_is_reduce_dat = Wire( b1 )
+      s.ctrl_is_reduce_cnt = Wire( b1 )
+      s.ctrl_is_ring       = Wire( b1 )
 
       @update
-      def up_cpu_egress_fwd_noc():
-        s.send_to_cpu_pkt_queue.recv.val @= (
-          s.recv_from_inter_cgra_noc.val & s.noc_to_cpu
+      def up_vc_resp_decode():
+        pkt = s.recv_from_inter_cgra_noc[vc_resp].msg
+        cmd = pkt.payload.cmd
+        val = s.recv_from_inter_cgra_noc[vc_resp].val
+
+        s.resp_as_intra_pkt @= IntraCgraPktType(
+          pkt.src_tile_id,
+          pkt.dst_tile_id,
+          pkt.src,
+          pkt.dst,
+          pkt.src_x,
+          pkt.src_y,
+          pkt.dst_x,
+          pkt.dst_y,
+          0, 0,
+          pkt.payload,
         )
 
-    # Pure backward ready mux for recv_from_inter_cgra_noc.
-    # When dma_done_win is asserted, CPU-bound NoC packets stall (rdy = 0)
-    # and retry on the next cycle instead of being dropped.
-    @update
-    def up_noc_ingress_rdy():
-      s.recv_from_inter_cgra_noc.rdy @= b1(0)
-      if s.recv_from_inter_cgra_noc.val:
-        if s.noc_is_ld_req:
-          s.recv_from_inter_cgra_noc.rdy @= (
-            s.send_to_mem_load_request_queue.recv.rdy
-          )
-        elif s.noc_is_st_req:
-          s.recv_from_inter_cgra_noc.rdy @= (
-            s.send_to_mem_store_request_queue.recv.rdy
-          )
-        elif s.noc_is_ld_resp_tile:
-          s.recv_from_inter_cgra_noc.rdy @= (
-            s.send_to_tile_load_response_queue.recv.rdy
-          )
-        elif s.noc_to_cpu:
-          s.recv_from_inter_cgra_noc.rdy @= (
-            s.send_to_cpu_pkt_queue.recv.rdy & ~s.dma_done_win
-          )
-        elif s.noc_is_leaf_done:
-          s.recv_from_inter_cgra_noc.rdy @= b1(1)
-        elif s.noc_is_reduce_data:
-          s.recv_from_inter_cgra_noc.rdy @= s.global_reduce_unit.recv_data.rdy
-        elif s.noc_is_reduce_cnt:
-          s.recv_from_inter_cgra_noc.rdy @= s.global_reduce_unit.recv_count.rdy
-        elif s.noc_is_ctrl_ring:
-          s.recv_from_inter_cgra_noc.rdy @= s.send_to_ctrl_ring_pkt.rdy
+        s.resp_is_ld_tile  @= ( ( cmd == CMD_LOAD_RESPONSE ) &
+                                ( pkt.dst_tile_id != num_tiles ) )
+        s.resp_is_ld_cpu   @= ( ( cmd == CMD_LOAD_RESPONSE ) &
+                                ( pkt.dst_tile_id == num_tiles ) )
+        s.resp_is_red_resp @= (
+          ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
+          ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE )
+        )
+        s.resp_to_cpu_val  @= val & s.resp_is_ld_cpu
+        s.resp_to_ring_val @= val & s.resp_is_red_resp
+
+      @update
+      def up_vc_resp_tile_fwd():
+        s.send_to_tile_load_response_queue.recv.val @= (
+          s.recv_from_inter_cgra_noc[vc_resp].val & s.resp_is_ld_tile
+        )
+        s.send_to_tile_load_response_queue.recv.msg @= (
+          s.recv_from_inter_cgra_noc[vc_resp].msg
+        )
+
+      @update
+      def up_vc_resp_rdy():
+        s.recv_from_inter_cgra_noc[vc_resp].rdy @= b1(0)
+        if s.recv_from_inter_cgra_noc[vc_resp].val:
+          if s.resp_is_ld_tile:
+            s.recv_from_inter_cgra_noc[vc_resp].rdy @= (
+              s.send_to_tile_load_response_queue.recv.rdy
+            )
+          elif s.resp_is_ld_cpu:
+            s.recv_from_inter_cgra_noc[vc_resp].rdy @= (
+              s.send_to_cpu_pkt_queue.recv.rdy & ~s.dma_done_win
+            )
+          elif s.resp_is_red_resp:
+            s.recv_from_inter_cgra_noc[vc_resp].rdy @= (
+              s.send_to_ctrl_ring_pkt.rdy
+            )
+
+      s.req_is_ld = Wire( b1 )
+      s.req_is_st = Wire( b1 )
+
+      if num_noc_vcs == 3:
+        @update
+        def up_vc_req_decode():
+          cmd = s.recv_from_inter_cgra_noc[kVcReq].msg.payload.cmd
+          s.req_is_ld @= ( cmd == CMD_LOAD_REQUEST )
+          s.req_is_st @= ( cmd == CMD_STORE_REQUEST )
+
+        @update
+        def up_vc_req_fwd():
+          req_val = s.recv_from_inter_cgra_noc[kVcReq].val
+          req_msg = s.recv_from_inter_cgra_noc[kVcReq].msg
+
+          s.send_to_mem_load_request_queue.recv.val  @= req_val & s.req_is_ld
+          s.send_to_mem_load_request_queue.recv.msg  @= req_msg
+          s.send_to_mem_store_request_queue.recv.val @= req_val & s.req_is_st
+          s.send_to_mem_store_request_queue.recv.msg @= req_msg
+
+        @update
+        def up_vc_req_rdy():
+          s.recv_from_inter_cgra_noc[kVcReq].rdy @= b1(0)
+          if s.recv_from_inter_cgra_noc[kVcReq].val:
+            if s.req_is_ld:
+              s.recv_from_inter_cgra_noc[kVcReq].rdy @= (
+                s.send_to_mem_load_request_queue.recv.rdy
+              )
+            elif s.req_is_st:
+              s.recv_from_inter_cgra_noc[kVcReq].rdy @= (
+                s.send_to_mem_store_request_queue.recv.rdy
+              )
+      else:
+        @update
+        def up_vc0_req_decode():
+          cmd = s.recv_from_inter_cgra_noc[0].msg.payload.cmd
+          s.req_is_ld @= ( cmd == CMD_LOAD_REQUEST )
+          s.req_is_st @= ( cmd == CMD_STORE_REQUEST )
+
+        @update
+        def up_vc0_req_fwd():
+          req_val = s.recv_from_inter_cgra_noc[0].val
+          req_msg = s.recv_from_inter_cgra_noc[0].msg
+
+          s.send_to_mem_load_request_queue.recv.val  @= req_val & s.req_is_ld
+          s.send_to_mem_load_request_queue.recv.msg  @= req_msg
+          s.send_to_mem_store_request_queue.recv.val @= req_val & s.req_is_st
+          s.send_to_mem_store_request_queue.recv.msg @= req_msg
+
+      @update
+      def up_vc_ctrl_decode():
+        pkt = s.recv_from_inter_cgra_noc[kVcCtrl].msg
+        cmd = pkt.payload.cmd
+
+        s.ctrl_as_intra_pkt @= IntraCgraPktType(
+          pkt.src_tile_id,
+          pkt.dst_tile_id,
+          pkt.src,
+          pkt.dst,
+          pkt.src_x,
+          pkt.src_y,
+          pkt.dst_x,
+          pkt.dst_y,
+          0, 0,
+          pkt.payload,
+        )
+
+        s.ctrl_to_cpu        @= ( cmd == CMD_COMPLETE )
+        s.ctrl_is_leaf_done  @= ( cmd == CMD_LEAF_COUNTER_COMPLETE )
+        s.ctrl_is_reduce_dat @= ( ( cmd == CMD_GLOBAL_REDUCE_ADD ) |
+                                  ( cmd == CMD_GLOBAL_REDUCE_MUL ) )
+        s.ctrl_is_reduce_cnt @= ( cmd == CMD_GLOBAL_REDUCE_COUNT )
+        s.ctrl_is_ring       @= (
+          ( cmd == CMD_CONFIG ) |
+          ( cmd == CMD_CONFIG_PROLOGUE_FU ) |
+          ( cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR ) |
+          ( cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR ) |
+          ( cmd == CMD_CONFIG_TOTAL_CTRL_COUNT ) |
+          ( cmd == CMD_CONFIG_COUNT_PER_ITER ) |
+          ( cmd == CMD_CONFIG_CTRL_LOWER_BOUND ) |
+          ( cmd == CMD_CONST ) |
+          ( cmd == CMD_CONFIG_STREAMING_LD_START_ADDR ) |
+          ( cmd == CMD_CONFIG_STREAMING_LD_STRIDE ) |
+          ( cmd == CMD_CONFIG_STREAMING_LD_END_ADDR ) |
+          ( cmd == CMD_PAUSE ) |
+          ( cmd == CMD_PRESERVE ) |
+          ( cmd == CMD_RESUME ) |
+          ( cmd == CMD_RECORD_PHI_ADDR ) |
+          ( cmd == CMD_TERMINATE ) |
+          ( cmd == CMD_LAUNCH ) |
+          ( cmd == CMD_CONFIG_LOOP_LOWER ) |
+          ( cmd == CMD_CONFIG_LOOP_UPPER ) |
+          ( cmd == CMD_CONFIG_LOOP_STEP ) |
+          ( cmd == CMD_CONFIG_GEP_STRIDE )
+        )
+
+      # Control VC forward + shared ctrl-ring priority (Resp > Ctrl).
+      @update
+      def up_vc_ctrl_fwd():
+        ctrl_val = s.recv_from_inter_cgra_noc[kVcCtrl].val
+        ctrl_msg = s.recv_from_inter_cgra_noc[kVcCtrl].msg
+
+        s.global_reduce_unit.recv_data.val  @= (
+          ctrl_val & s.ctrl_is_reduce_dat
+        )
+        s.global_reduce_unit.recv_data.msg  @= ctrl_msg
+        s.global_reduce_unit.recv_count.val @= (
+          ctrl_val & s.ctrl_is_reduce_cnt
+        )
+        s.global_reduce_unit.recv_count.msg @= ctrl_msg
+
+        if s.resp_to_ring_val:
+          s.send_to_ctrl_ring_pkt.val @= b1(1)
+          s.send_to_ctrl_ring_pkt.msg @= s.resp_as_intra_pkt
+        else:
+          s.send_to_ctrl_ring_pkt.val @= ctrl_val & s.ctrl_is_ring
+          s.send_to_ctrl_ring_pkt.msg @= s.ctrl_as_intra_pkt
+
+      # CPU egress priority: dma_done > Resp VC > Ctrl VC.
+      if has_dma_ports:
+        s.dma_done_win //= s.dma_done.val
+        s.dma_done.rdy //= s.send_to_cpu_pkt_queue.recv.rdy
+
+        @update
+        def up_vc_cpu_egress_fwd_dma():
+          if s.dma_done_win:
+            s.send_to_cpu_pkt_queue.recv.val @= b1(1)
+            s.send_to_cpu_pkt_queue.recv.msg @= IntraCgraPktType(
+              num_tiles,
+              num_tiles,
+              s.cgra_id,
+              s.cgra_id,
+              s.idTo2d_x_lut[s.cgra_id],
+              s.idTo2d_y_lut[s.cgra_id],
+              s.idTo2d_x_lut[s.cgra_id],
+              s.idTo2d_y_lut[s.cgra_id],
+              s.dma_done.msg.dma_tag,
+              0,
+              CgraPayloadType(
+                CMD_DMA_DONE,
+                DataType( zext( s.dma_done.msg.dma_tag, DataPayloadType ),
+                          1, 0, 0 ),
+                0, 0, 0, 0,
+              ),
+            )
+          elif s.resp_to_cpu_val:
+            s.send_to_cpu_pkt_queue.recv.val @= b1(1)
+            s.send_to_cpu_pkt_queue.recv.msg @= s.resp_as_intra_pkt
+          else:
+            s.send_to_cpu_pkt_queue.recv.val @= (
+              s.recv_from_inter_cgra_noc[kVcCtrl].val & s.ctrl_to_cpu
+            )
+            s.send_to_cpu_pkt_queue.recv.msg @= s.ctrl_as_intra_pkt
+      else:
+        s.dma_done_win //= b1(0)
+        s.dma_done.rdy //= b1(0)
+
+        @update
+        def up_vc_cpu_egress_fwd():
+          if s.resp_to_cpu_val:
+            s.send_to_cpu_pkt_queue.recv.val @= b1(1)
+            s.send_to_cpu_pkt_queue.recv.msg @= s.resp_as_intra_pkt
+          else:
+            s.send_to_cpu_pkt_queue.recv.val @= (
+              s.recv_from_inter_cgra_noc[kVcCtrl].val & s.ctrl_to_cpu
+            )
+            s.send_to_cpu_pkt_queue.recv.msg @= s.ctrl_as_intra_pkt
+
+      if num_noc_vcs == 3:
+        @update
+        def up_vc_ctrl_rdy_3vc():
+          s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= b1(0)
+          if s.recv_from_inter_cgra_noc[kVcCtrl].val:
+            if s.ctrl_to_cpu:
+              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= (
+                s.send_to_cpu_pkt_queue.recv.rdy &
+                ~s.dma_done_win &
+                ~s.resp_to_cpu_val
+              )
+            elif s.ctrl_is_leaf_done:
+              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= b1(1)
+            elif s.ctrl_is_reduce_dat:
+              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= (
+                s.global_reduce_unit.recv_data.rdy
+              )
+            elif s.ctrl_is_reduce_cnt:
+              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= (
+                s.global_reduce_unit.recv_count.rdy
+              )
+            elif s.ctrl_is_ring:
+              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= (
+                s.send_to_ctrl_ring_pkt.rdy & ~s.resp_to_ring_val
+              )
+      else:
+        @update
+        def up_vc_ctrl_rdy_2vc():
+          s.recv_from_inter_cgra_noc[0].rdy @= b1(0)
+          if s.recv_from_inter_cgra_noc[0].val:
+            if s.req_is_ld:
+              s.recv_from_inter_cgra_noc[0].rdy @= (
+                s.send_to_mem_load_request_queue.recv.rdy
+              )
+            elif s.req_is_st:
+              s.recv_from_inter_cgra_noc[0].rdy @= (
+                s.send_to_mem_store_request_queue.recv.rdy
+              )
+            elif s.ctrl_to_cpu:
+              s.recv_from_inter_cgra_noc[0].rdy @= (
+                s.send_to_cpu_pkt_queue.recv.rdy &
+                ~s.dma_done_win &
+                ~s.resp_to_cpu_val
+              )
+            elif s.ctrl_is_leaf_done:
+              s.recv_from_inter_cgra_noc[0].rdy @= b1(1)
+            elif s.ctrl_is_reduce_dat:
+              s.recv_from_inter_cgra_noc[0].rdy @= (
+                s.global_reduce_unit.recv_data.rdy
+              )
+            elif s.ctrl_is_reduce_cnt:
+              s.recv_from_inter_cgra_noc[0].rdy @= (
+                s.global_reduce_unit.recv_count.rdy
+              )
+            elif s.ctrl_is_ring:
+              s.recv_from_inter_cgra_noc[0].rdy @= (
+                s.send_to_ctrl_ring_pkt.rdy & ~s.resp_to_ring_val
+              )
 
   def line_trace( s ):
     cpu_in_str   = f"recv_from_cpu_pkt: {s.recv_from_cpu_pkt.msg}"
     cpu_q_msg    = s.recv_from_cpu_pkt_queue.send.msg
     cpu_q_str    = f"recv_from_cpu_pkt_queue.send: {cpu_q_msg}"
-    xbar_cpu     = s.crossbar.recv[kFromCpuCtrlAndDataIdx]
-    xbar_in_str  = (
-      f"crossbar_recv.val:{xbar_cpu.val} "
-      f"crossbar_recv.rdy:{xbar_cpu.rdy} "
-      f"crossbar_recv.msg: {xbar_cpu.msg}"
-    )
     ring_out_str = (
       f"send_to_ctrl_ring_pkt.val:{s.send_to_ctrl_ring_pkt.val} "
       f"send_to_ctrl_ring_pkt: {s.send_to_ctrl_ring_pkt.msg} "
@@ -681,21 +1203,39 @@ class ControllerRTL( Component ):
     ld_req_in    = f"recv_from_tile_load_request_pkt: {ld_req_msg}"
     ld_resp_in   = f"recv_from_tile_load_response_pkt: {ld_resp_msg}"
     st_req_in    = f"recv_from_tile_store_request_pkt: {st_req_msg}"
-    xbar_str     = f"crossbar: {{{s.crossbar.line_trace()}}}"
     mem_ld_msg   = s.send_to_sram_load_request_from_noc.msg
     mem_st_msg   = s.send_to_sram_store_request_from_noc.msg
     mem_ld_str   = f"send_to_sram_load_request_from_noc: {mem_ld_msg}"
     mem_st_str   = f"send_to_sram_store_request_from_noc: {mem_st_msg}"
-    noc_in_str   = (
-      f"recv_from_noc_pkt.val: {s.recv_from_inter_cgra_noc.val} "
-      f"recv_from_noc_pkt.msg: {s.recv_from_inter_cgra_noc.msg} "
-      f"recv_from_noc_pkt.rdy: {s.recv_from_inter_cgra_noc.rdy}"
-    )
-    noc_out_str  = (
-      f"send_to_noc_pkt: {s.send_to_inter_cgra_noc.msg}; "
-      f"rdy: {s.send_to_inter_cgra_noc.rdy}; "
-      f"val: {s.send_to_inter_cgra_noc.val}"
-    )
+    if s.num_noc_vcs == 1:
+      xbar_cpu    = s.crossbar.recv[kFromCpuCtrlAndDataIdx]
+      xbar_in_str = (
+        f"crossbar_recv.val:{xbar_cpu.val} "
+        f"crossbar_recv.rdy:{xbar_cpu.rdy} "
+        f"crossbar_recv.msg: {xbar_cpu.msg}"
+      )
+      xbar_str    = f"crossbar: {{{s.crossbar.line_trace()}}}"
+      noc_in_str  = (
+        f"recv_from_noc_pkt.val: {s.recv_from_inter_cgra_noc.val} "
+        f"recv_from_noc_pkt.msg: {s.recv_from_inter_cgra_noc.msg} "
+        f"recv_from_noc_pkt.rdy: {s.recv_from_inter_cgra_noc.rdy}"
+      )
+      noc_out_str = (
+        f"send_to_noc_pkt: {s.send_to_inter_cgra_noc.msg}; "
+        f"rdy: {s.send_to_inter_cgra_noc.rdy}; "
+        f"val: {s.send_to_inter_cgra_noc.val}"
+      )
+    else:
+      xbar_in_str = f"num_noc_vcs:{s.num_noc_vcs}"
+      xbar_str    = f"resp_xbar: {{{s.resp_xbar.line_trace()}}}"
+      noc_in_str  = ' | '.join([
+        f"vc{v}.in(v={p.val},r={p.rdy})"
+        for v, p in enumerate( s.recv_from_inter_cgra_noc )
+      ])
+      noc_out_str = ' | '.join([
+        f"vc{v}.out(v={p.val},r={p.rdy})"
+        for v, p in enumerate( s.send_to_inter_cgra_noc )
+      ])
     return (
       f"{cpu_in_str} || {cpu_q_str} || {xbar_in_str} || {ring_out_str} || "
       f"{ld_req_in} || {ld_resp_in} || {st_req_in} || {xbar_str} || "
