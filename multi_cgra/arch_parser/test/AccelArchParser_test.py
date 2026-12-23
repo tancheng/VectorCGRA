@@ -24,7 +24,7 @@ from ....fu.single.MemUnitRTL import MemUnitRTL
 from ....fu.single.NahRTL import NahRTL
 from ....lib.messages import (mk_cgra_payload, mk_ctrl, mk_data,
                               mk_inter_cgra_pkt)
-from ....lib.util.common import PORT_INDEX_EAST
+from ....lib.util.common import NOC_NUM_VCS, PORT_INDEX_EAST
 from ....lib.util.yosys_synth import synth_with_yosys_slang
 
 
@@ -115,7 +115,7 @@ def test_yaml_resolved_accel_node_yosys_synth(tmp_path, cmdline_opts):
 
   sv_file = tmp_path / "YamlAccelNode_synth__pickled.v"
   dut = factory(PktType, 1, 2, {0: [0, 63], 1: [64, 127]},
-                {0: (0, 0), 1: (1, 0)})
+                {0: (0, 0), 1: (1, 0)}, num_noc_vcs = NOC_NUM_VCS)
   dut.set_metadata(VerilogTranslationPass.enable, True)
   dut.set_metadata(VerilogTranslationPass.explicit_module_name,
                    "YamlAccelNode_synth")
