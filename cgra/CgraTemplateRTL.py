@@ -35,6 +35,7 @@ from ..fu.single.LoopControlRTL import LoopControlRTL
 from ..fu.single.ConstRTL import ConstRTL
 from ..fu.float.FpAddRTL import FpAddRTL
 from ..fu.float.FpMulRTL import FpMulRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 fu_map = {
   "add": AdderRTL,
@@ -209,12 +210,19 @@ class CgraTemplateRTL(Component):
                                       DmaCmdType,
                                       DmaDataType)
     s.cgra_id = InPort(CgraIdType)
+    # Only VectorAllReduceRTL sends global-reduce packets; without it in
+    # any tile the controller leaves its reduce unit out.
+    has_global_reduce = any(
+      isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL)
+      for i in range(s.num_tiles)
+      for fu in map_fu2rtl(TileList[i].getAllValidFuTypes()))
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   max_num_tiles, controller2addr_map, idTo2d_map,
                                   has_dma_ports,
                                   DmaDataType,
                                   DmaCmdType,
+                                  has_global_reduce = has_global_reduce,
                                   num_noc_vcs = num_noc_vcs)
     # Connects controller id.
     s.controller.cgra_id //= s.cgra_id
@@ -232,6 +240,7 @@ class CgraTemplateRTL(Component):
 
     # Connections data mem cgra ID.
     s.data_mem.cgra_id //= s.cgra_id
+    s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
     s.data_mem.address_lower //= s.address_lower

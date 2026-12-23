@@ -19,6 +19,7 @@ from ..tile.TileWithStreamingLoadRTL import TileWithStreamingLoadRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
 from ..lib.util.common import *
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 
 class CgraWithStreamingLoadRTL(Component):
@@ -124,9 +125,13 @@ class CgraWithStreamingLoadRTL(Component):
                                       s.num_tiles,
                                       mem_access_is_combinational,
                                       idTo2d_map)
+    # Only VectorAllReduceRTL sends global-reduce packets; without it the
+    # controller leaves its reduce unit out.
+    has_global_reduce = any(isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL) for fu in FuList)
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   s.num_tiles, controller2addr_map, idTo2d_map,
+                                  has_global_reduce = has_global_reduce,
                                   num_noc_vcs = num_noc_vcs)
     # Tie off the controller's im2col ports (no engine attached here).
     s.controller.send_to_im2col_engine_pkt.rdy //= 0
@@ -146,6 +151,7 @@ class CgraWithStreamingLoadRTL(Component):
     # Connects the controller id.
     s.controller.cgra_id //= s.cgra_id
     s.data_mem.cgra_id //= s.cgra_id
+    s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
     s.data_mem.address_lower //= s.address_lower

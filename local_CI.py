@@ -34,6 +34,7 @@ def run_tests():
         ["pytest", "../mem/data/test/DataMemControllerRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../mem/data/test/DataMemControllerRTL_dma_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraTemplateRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
+        ["pytest", "../multi_cgra/arch_parser/test/Overrides_test.py::test_single_cgra_skip_links", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_fir_scalar_translation", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_fir_vector_global_reduce_translation", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_systolic_2x2_2x2_translation", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"]

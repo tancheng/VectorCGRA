@@ -200,10 +200,11 @@ class VcMeshNodeClusterRTL( Component ):
 
     # Wire each node's controller and data memory.
     for i in range( num_cgras ):
-      s.controller[i].cgra_id     //= i
-      s.data_mem[i].cgra_id       //= i
-      s.data_mem[i].address_lower //= AddrType( controller2addr_map[i][0] )
-      s.data_mem[i].address_upper //= AddrType( controller2addr_map[i][1] )
+      s.controller[i].cgra_id           //= i
+      s.data_mem[i].cgra_id             //= i
+      s.controller[i].mem_write_pending //= s.data_mem[i].write_pending
+      s.data_mem[i].address_lower       //= AddrType( controller2addr_map[i][0] )
+      s.data_mem[i].address_upper       //= AddrType( controller2addr_map[i][1] )
 
       s.data_mem[i].recv_from_noc_load_request //= (
         s.controller[i].send_to_sram_load_request_from_noc

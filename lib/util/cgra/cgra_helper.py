@@ -1,9 +1,11 @@
 from .Link import Link
 from ..common import *
 
-def get_links(tiles):
+def get_links(tiles, base_topology = None):
     """
     Get the links of tiles in one CGRA for a general RxC mesh.
+    `base_topology="mesh"` leaves out the diagonal links; any other value
+    (including None) adds them, giving a king mesh.
                 
     Mapping way of tiles in a single CGRA (Cartesian coordinate system):
         ^
@@ -85,6 +87,8 @@ def get_links(tiles):
 
     # --- 4. Diagonal Connections ---
     # Creates bidirectional links for all diagonally adjacent tiles.
+    if base_topology is not None and str(base_topology).lower() == "mesh":
+        return links
     for r in range(per_cgra_row - 1):
         for c in range(per_cgra_col - 1):
             

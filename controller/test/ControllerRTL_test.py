@@ -461,7 +461,8 @@ def _tie_off_unused( dut, skip ):
 class CtrlRingTestHarness( Component ):
 
   def construct( s, cpu_pkts, ring_in_pkts, noc_in_pkts,
-                 exp_noc_out_pkts, exp_ring_out_pkts ):
+                 exp_noc_out_pkts, exp_ring_out_pkts,
+                 has_global_reduce = True ):
     s.src_cpu   = TestSrcRTL( IntraCgraPktType, cpu_pkts )
     s.src_ring  = TestSrcRTL( IntraCgraPktType, ring_in_pkts )
     s.src_noc   = TestSrcRTL( InterCgraPktType, noc_in_pkts )
@@ -473,7 +474,8 @@ class CtrlRingTestHarness( Component ):
                            num_cgra_columns,
                            num_tiles,
                            controller2addr_map,
-                           idTo2d_map )
+                           idTo2d_map,
+                           has_global_reduce = has_global_reduce )
 
     s.dut.cgra_id                //= cgra_id
     s.src_cpu.send               //= s.dut.recv_from_cpu_pkt
@@ -536,6 +538,35 @@ def test_cpu_ctrl_ring_and_leaf_discard( cmdline_opts ):
   th = CtrlRingTestHarness( cpu_pkts, ring_in_pkts, noc_in_pkts,
                             exp_noc_out, exp_ring_out )
   th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+#-------------------------------------------------------------------------
+# Controller without the global reduce unit
+#-------------------------------------------------------------------------
+
+def test_no_global_reduce_unit_drains_reduce_pkts( cmdline_opts ):
+  # Built without the reduce unit, the controller drops stray reduce
+  # packets from the NoC and keeps forwarding everything else.
+  noc_in_pkts = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_COUNT,
+                                       data = DataType(2, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD,
+                                       data = DataType(5, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
+  ]
+  exp_ring_out = [
+    IntraCgraPktType( 2, 3, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
+  ]
+  th = CtrlRingTestHarness( [], [], noc_in_pkts, [], exp_ring_out,
+                            has_global_reduce = False )
+  th.elaborate()
+  assert not hasattr( th.dut, 'global_reduce_unit' )
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )
 
@@ -761,7 +792,95 @@ def test_unwired_ctrl_ring_elaboration( cmdline_opts ):
 
 
 #-------------------------------------------------------------------------
-# Test 8: 3-VC ControllerRTL egress separation and Resp > Ctrl priority
+# CMD_COMPLETE waits for pending data-memory writes
+#-------------------------------------------------------------------------
+
+class CompleteDrainHarness( Component ):
+
+  def construct( s, ring_in_pkts, exp_noc_out_pkts, pending_cycles ):
+    s.src_ring = TestSrcRTL( IntraCgraPktType, ring_in_pkts )
+    s.sink_noc = TestSinkRTL( InterCgraPktType, exp_noc_out_pkts )
+
+    s.dut = ControllerRTL( InterCgraPktType,
+                           num_cgra_rows,
+                           num_cgra_columns,
+                           num_tiles,
+                           controller2addr_map,
+                           idTo2d_map )
+
+    s.dut.cgra_id                //= cgra_id
+    s.src_ring.send              //= s.dut.recv_from_ctrl_ring_pkt
+    s.dut.send_to_inter_cgra_noc //= s.sink_noc.recv
+
+    _tie_off_unused( s.dut, {
+      'recv_from_ctrl_ring_pkt', 'send_to_inter_cgra_noc',
+    } )
+
+    # Stands in for DataMemControllerRTL.write_pending: high for the first
+    # pending_cycles cycles after reset.
+    s.cycle = Wire( 8 )
+
+    @update_ff
+    def count_cycles():
+      if s.reset:
+        s.cycle <<= 0
+      elif s.cycle < 255:
+        s.cycle <<= s.cycle + 1
+
+    @update
+    def drive_pending():
+      s.dut.mem_write_pending @= s.cycle < pending_cycles
+
+  def done( s ):
+    return s.src_ring.done() and s.sink_noc.done()
+
+  def line_trace( s ):
+    return s.dut.line_trace()
+
+
+def _complete_out_cycle( pending_cycles, cmdline_opts ):
+  ring_in_pkts = [
+    IntraCgraPktType(
+      3, 1, 0, 2, 0, 0, 2, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
+    ),
+  ]
+  exp_noc_out = [
+    InterCgraPktType(
+      0, 2, 0, 0, 2, 0, 3, 1, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
+    ),
+  ]
+  th = CompleteDrainHarness( ring_in_pkts, exp_noc_out, pending_cycles )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  th.apply( DefaultPassGroup() )
+  th.sim_reset()
+  out_cycle = None
+  for ncycles in range( 50 ):
+    out = th.dut.send_to_inter_cgra_noc
+    if ( out_cycle is None ) and out.val & out.rdy:
+      out_cycle = ncycles
+    th.sim_tick()
+    # The sink compares the packet with exp_noc_out on its tick.
+    if th.done():
+      break
+  assert out_cycle is not None, "CMD_COMPLETE never left the controller"
+  assert th.done()
+  return out_cycle
+
+
+def test_complete_waits_for_pending_writes( cmdline_opts ):
+  # Without pending writes COMPLETE goes out right away; with writes
+  # pending for 10 cycles it leaves only once they have landed.
+  free_cycle = _complete_out_cycle( 0, cmdline_opts )
+  held_cycle = _complete_out_cycle( 10, cmdline_opts )
+  assert free_cycle < 10
+  assert held_cycle >= 10
+
+
+#-------------------------------------------------------------------------
+# 3-VC ControllerRTL egress separation and Resp > Ctrl priority
 #-------------------------------------------------------------------------
 
 class MultiVcControllerHarness( Component ):
@@ -769,14 +888,17 @@ class MultiVcControllerHarness( Component ):
   def construct( s, cpu_in_pkts, tile_ld_resp_pkts,
                  noc_ctrl_in_pkts, noc_resp_in_pkts,
                  exp_noc_ctrl_out, exp_noc_req_out, exp_noc_resp_out,
-                 exp_cpu_out, exp_tile_resp_out ):
+                 exp_cpu_out, exp_tile_resp_out,
+                 has_global_reduce = True ):
     s.dut = ControllerRTL(
       InterCgraPktType,
       num_cgra_rows, num_cgra_columns,
       num_tiles, controller2addr_map, idTo2d_map,
-      num_noc_vcs = NOC_NUM_VCS,
+      has_global_reduce = has_global_reduce,
+      num_noc_vcs       = NOC_NUM_VCS,
     )
-    s.dut.cgra_id //= 0
+    s.dut.cgra_id           //= 0
+    s.dut.mem_write_pending //= 0
 
     s.src_cpu      = TestSrcRTL( IntraCgraPktType, cpu_in_pkts )
     s.src_ld_resp  = TestSrcRTL( InterCgraPktType, tile_ld_resp_pkts )
@@ -914,5 +1036,35 @@ def test_controller_3vc_routing_and_resp_priority( cmdline_opts ):
     exp_cpu_out, exp_tile_resp,
   )
   th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+def test_controller_3vc_no_global_reduce_drains_reduce_pkts( cmdline_opts ):
+  # Built in 3-VC mode without the global reduce unit, stray reduce
+  # packets arriving on VC0 drain instead of stalling subsequent VC0
+  # control packets.
+  noc_ctrl_in = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_COUNT,
+                                       data = DataType(2, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD,
+                                       data = DataType(5, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(17, 1) ) ),
+  ]
+  exp_cpu_out = [
+    IntraCgraPktType( 0, num_tiles, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(17, 1) ) ),
+  ]
+  th = MultiVcControllerHarness(
+    [], [], noc_ctrl_in, [],
+    [], [], [],
+    exp_cpu_out, [],
+    has_global_reduce = False,
+  )
+  th.elaborate()
+  assert not hasattr( th.dut, 'global_reduce_unit' )
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )

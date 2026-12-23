@@ -40,6 +40,7 @@ class ControllerRTL( Component ):
                  DmaDataType       = mk_dma_data(),
                  DmaCmdType        = mk_dma_cmd(),
                  has_im2col_engine = False,
+                 has_global_reduce = True,
                  num_noc_vcs       = 1 ):
 
     assert num_noc_vcs in ( 1, 2, 3 ), \
@@ -108,6 +109,13 @@ class ControllerRTL( Component ):
     s.send_to_ctrl_ring_pkt   = SendIfcRTL( IntraCgraPktType )
     s.recv_from_ctrl_ring_pkt = RecvIfcRTL( IntraCgraPktType )
     s.send_to_cpu_pkt         = SendIfcRTL( IntraCgraPktType )
+
+    # High while this CGRA's data memory still holds writes that have not
+    # landed (DataMemControllerRTL.write_pending). A CMD_COMPLETE coming off
+    # the ctrl ring waits until it drops, and until no NoC store is still
+    # on its way into this SPM, so the CPU, which reads results right after
+    # COMPLETE, never sees stale data.
+    s.mem_write_pending = InPort( 1 )
 
     # Dedicated bidirectional interface with an optional Im2col engine.
     # Unconditionally declared so PyMTL3 static analysis always sees the
@@ -183,7 +191,21 @@ class ControllerRTL( Component ):
         IntraCgraPktType, latency = 1 )
 
     # Global reduction unit (TODO: support >1 concurrent reduction; #184).
-    s.global_reduce_unit = GlobalReduceUnitRTL( InterCgraPktType )
+    # Only VectorAllReduceRTL sends reduce packets, so a fabric without that
+    # FU leaves the unit out (about a tenth of a 3x3 CGRA's area). Its
+    # crossbar input and NoC ingress are then tied off below.
+    s.has_global_reduce = has_global_reduce
+    s.reduce_data_rdy   = Wire( b1 )
+    s.reduce_count_rdy  = Wire( b1 )
+    if has_global_reduce:
+      s.global_reduce_unit = GlobalReduceUnitRTL( InterCgraPktType )
+      s.reduce_data_rdy  //= s.global_reduce_unit.recv_data.rdy
+      s.reduce_count_rdy //= s.global_reduce_unit.recv_count.rdy
+    else:
+      # No FU here sends reduce packets, so none should arrive. Drain any
+      # that do instead of stalling the NoC behind them.
+      s.reduce_data_rdy  //= b1(1)
+      s.reduce_count_rdy //= b1(1)
 
     #---------------------------------------------------------------------
     # Address-to-controller and 2D-coordinate LUTs
@@ -286,7 +308,11 @@ class ControllerRTL( Component ):
       xbar_reduce   = s.resp_xbar.recv[1]
 
     # GlobalReduceUnit already emits ControllerXbarPktType directly.
-    xbar_reduce //= s.global_reduce_unit.send
+    if has_global_reduce:
+      xbar_reduce //= s.global_reduce_unit.send
+    else:
+      xbar_reduce.val //= b1(0)
+      xbar_reduce.msg //= ControllerXbarPktType()
 
     # Tile load/store/response queues: structural val/rdy + dst=0 pack.
     ld_req_q  = s.recv_from_tile_load_request_pkt_queue
@@ -317,20 +343,31 @@ class ControllerRTL( Component ):
         0, s.recv_from_tile_store_request_pkt_queue.send.msg )
 
     # Intra-CGRA control ring -> Ctrl crossbar input.
-    # Drive val inside the forward @update block (rather than //=) so
-    # callers with has_ctrl_ring = False that leave
-    # recv_from_ctrl_ring_pkt unwired elaborate without NoWriterError.
+    # Drive val/rdy inside @update blocks (rather than //=) so callers
+    # with has_ctrl_ring = False that leave recv_from_ctrl_ring_pkt
+    # unwired elaborate without NoWriterError. A CMD_COMPLETE is held
+    # here while writes are still pending (see mem_write_pending).
+    s.hold_complete = Wire( b1 )
     s.xbar_ring_val = Wire( b1 )
+    s.xbar_ring_rdy = Wire( b1 )
     s.xbar_ring_msg = Wire( ControllerXbarPktType )
 
-    xbar_ring.rdy //= s.recv_from_ctrl_ring_pkt.rdy
-    xbar_ring.val //= s.xbar_ring_val
-    xbar_ring.msg //= s.xbar_ring_msg
+    xbar_ring.val   //= s.xbar_ring_val
+    s.xbar_ring_rdy //= xbar_ring.rdy
+    xbar_ring.msg   //= s.xbar_ring_msg
 
     @update
     def up_xbar_ring_fwd():
       ring_pkt = s.recv_from_ctrl_ring_pkt.msg
-      s.xbar_ring_val @= s.recv_from_ctrl_ring_pkt.val
+      # Only writes into this CGRA's own SPM are tracked. Tile stores
+      # that reach recv_from_tile_store_request_pkt target another CGRA
+      # (the data memory forwards only out-of-range addresses), and
+      # nothing here can tell when they land there.
+      s.hold_complete @= ( ring_pkt.payload.cmd == CMD_COMPLETE ) & (
+        s.mem_write_pending |
+        s.send_to_mem_store_request_queue.send.val
+      )
+      s.xbar_ring_val @= s.recv_from_ctrl_ring_pkt.val & ~s.hold_complete
       s.xbar_ring_msg @= ControllerXbarPktType(
         0,
         InterCgraPktType(
@@ -346,6 +383,10 @@ class ControllerRTL( Component ):
           ring_pkt.payload,
         ),
       )
+
+    @update
+    def up_xbar_ring_rdy():
+      s.recv_from_ctrl_ring_pkt.rdy @= s.xbar_ring_rdy & ~s.hold_complete
 
     # Im2col engine preload path -> Req crossbar input.
     if has_im2col_engine:
@@ -773,6 +814,20 @@ class ControllerRTL( Component ):
           ( cmd == CMD_CONFIG_GEP_STRIDE )
         )
 
+      if has_global_reduce:
+        @update
+        def up_noc_ingress_reduce():
+          noc_val = s.recv_from_inter_cgra_noc.val
+          noc_msg = s.recv_from_inter_cgra_noc.msg
+          s.global_reduce_unit.recv_data.val  @= (
+            noc_val & s.noc_is_reduce_data
+          )
+          s.global_reduce_unit.recv_data.msg  @= noc_msg
+          s.global_reduce_unit.recv_count.val @= (
+            noc_val & s.noc_is_reduce_cnt
+          )
+          s.global_reduce_unit.recv_count.msg @= noc_msg
+
       # Pure forward NoC ingress routing (never reads downstream .rdy).
       @update
       def up_noc_ingress_fwd():
@@ -793,15 +848,6 @@ class ControllerRTL( Component ):
           noc_val & s.noc_is_ld_resp_tile
         )
         s.send_to_tile_load_response_queue.recv.msg @= noc_msg
-
-        s.global_reduce_unit.recv_data.val  @= (
-          noc_val & s.noc_is_reduce_data
-        )
-        s.global_reduce_unit.recv_data.msg  @= noc_msg
-        s.global_reduce_unit.recv_count.val @= (
-          noc_val & s.noc_is_reduce_cnt
-        )
-        s.global_reduce_unit.recv_count.msg @= noc_msg
 
         s.send_to_ctrl_ring_pkt.val @= noc_val & s.noc_is_ctrl_ring
         s.send_to_ctrl_ring_pkt.msg @= s.noc_as_intra_pkt
@@ -874,13 +920,9 @@ class ControllerRTL( Component ):
           elif s.noc_is_leaf_done:
             s.recv_from_inter_cgra_noc.rdy @= b1(1)
           elif s.noc_is_reduce_data:
-            s.recv_from_inter_cgra_noc.rdy @= (
-              s.global_reduce_unit.recv_data.rdy
-            )
+            s.recv_from_inter_cgra_noc.rdy @= s.reduce_data_rdy
           elif s.noc_is_reduce_cnt:
-            s.recv_from_inter_cgra_noc.rdy @= (
-              s.global_reduce_unit.recv_count.rdy
-            )
+            s.recv_from_inter_cgra_noc.rdy @= s.reduce_count_rdy
           elif s.noc_is_ctrl_ring:
             s.recv_from_inter_cgra_noc.rdy @= s.send_to_ctrl_ring_pkt.rdy
 
@@ -1057,20 +1099,24 @@ class ControllerRTL( Component ):
           ( cmd == CMD_CONFIG_GEP_STRIDE )
         )
 
+      if has_global_reduce:
+        @update
+        def up_vc_ctrl_reduce():
+          ctrl_val = s.recv_from_inter_cgra_noc[kVcCtrl].val
+          ctrl_msg = s.recv_from_inter_cgra_noc[kVcCtrl].msg
+          s.global_reduce_unit.recv_data.val  @= (
+            ctrl_val & s.ctrl_is_reduce_dat
+          )
+          s.global_reduce_unit.recv_data.msg  @= ctrl_msg
+          s.global_reduce_unit.recv_count.val @= (
+            ctrl_val & s.ctrl_is_reduce_cnt
+          )
+          s.global_reduce_unit.recv_count.msg @= ctrl_msg
+
       # Control VC forward + shared ctrl-ring priority (Resp > Ctrl).
       @update
       def up_vc_ctrl_fwd():
         ctrl_val = s.recv_from_inter_cgra_noc[kVcCtrl].val
-        ctrl_msg = s.recv_from_inter_cgra_noc[kVcCtrl].msg
-
-        s.global_reduce_unit.recv_data.val  @= (
-          ctrl_val & s.ctrl_is_reduce_dat
-        )
-        s.global_reduce_unit.recv_data.msg  @= ctrl_msg
-        s.global_reduce_unit.recv_count.val @= (
-          ctrl_val & s.ctrl_is_reduce_cnt
-        )
-        s.global_reduce_unit.recv_count.msg @= ctrl_msg
 
         if s.resp_to_ring_val:
           s.send_to_ctrl_ring_pkt.val @= b1(1)
@@ -1143,13 +1189,9 @@ class ControllerRTL( Component ):
             elif s.ctrl_is_leaf_done:
               s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= b1(1)
             elif s.ctrl_is_reduce_dat:
-              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= (
-                s.global_reduce_unit.recv_data.rdy
-              )
+              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= s.reduce_data_rdy
             elif s.ctrl_is_reduce_cnt:
-              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= (
-                s.global_reduce_unit.recv_count.rdy
-              )
+              s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= s.reduce_count_rdy
             elif s.ctrl_is_ring:
               s.recv_from_inter_cgra_noc[kVcCtrl].rdy @= (
                 s.send_to_ctrl_ring_pkt.rdy & ~s.resp_to_ring_val
@@ -1176,13 +1218,9 @@ class ControllerRTL( Component ):
             elif s.ctrl_is_leaf_done:
               s.recv_from_inter_cgra_noc[0].rdy @= b1(1)
             elif s.ctrl_is_reduce_dat:
-              s.recv_from_inter_cgra_noc[0].rdy @= (
-                s.global_reduce_unit.recv_data.rdy
-              )
+              s.recv_from_inter_cgra_noc[0].rdy @= s.reduce_data_rdy
             elif s.ctrl_is_reduce_cnt:
-              s.recv_from_inter_cgra_noc[0].rdy @= (
-                s.global_reduce_unit.recv_count.rdy
-              )
+              s.recv_from_inter_cgra_noc[0].rdy @= s.reduce_count_rdy
             elif s.ctrl_is_ring:
               s.recv_from_inter_cgra_noc[0].rdy @= (
                 s.send_to_ctrl_ring_pkt.rdy & ~s.resp_to_ring_val

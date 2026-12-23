@@ -194,6 +194,11 @@ class DataMemControllerRTL( Component ):
     s.address_lower = InPort( AddrType   )
     s.address_upper = InPort( AddrType   )
 
+    # High while any accepted (or offered) write has not reached a bank or
+    # left towards the NoC yet. The controller holds CMD_COMPLETE on it, so
+    # the CPU never reads the SPM before the kernel's last stores land.
+    s.write_pending = OutPort( 1 )
+
     # CGRA ID -> 2D coordinate lookup table (default 0 for unmapped IDs)
 
     s.idTo2d_x_lut = [ Wire( XType ) for _ in range( num_cgras ) ]
@@ -248,6 +253,16 @@ class DataMemControllerRTL( Component ):
       s.read_crossbar.send[i]  //= s.memory_wrapper[i].recv_rd
       s.write_crossbar.send[i] //= s.memory_wrapper[i].recv_wr
       s.memory_wrapper[i].send //= s.response_crossbar.recv[i]
+
+    # Every packet waiting in a write-crossbar input unit requests one of
+    # the outputs, so the outputs' val covers all queued writes.
+    @update
+    def up_write_pending():
+      s.write_pending @= 0
+      for i in range( num_xbar_out_wr_ports ):
+        s.write_pending @= s.write_pending | s.write_crossbar.send[i].val
+      for i in range( num_banks_per_cgra ):
+        s.write_pending @= s.write_pending | s.memory_wrapper[i].write_pending
 
     #---------------------------------------------------------------------
     # 1. Read request ingress (* -> read_crossbar.recv)
@@ -425,6 +440,20 @@ class DataMemControllerRTL( Component ):
       s.wr_dma_dec.address_lower //= s.address_lower
       s.wr_dma_dec.address_upper //= s.address_upper
 
+      # DMA words and the datapath payload can be either width, so fit the
+      # word with slices picked at construct time: a zext/trunc in an
+      # update block fails translation whenever it narrows (e.g. 32-bit
+      # DMA words on a 16-bit CGRA).
+      s.wr_dma_payload = Wire( PayloadType )
+      if DmaSpmDataType.nbits >= PayloadType.nbits:
+        s.wr_dma_payload //= \
+          s.recv_from_controller_spm_wr_req.msg.data[0:PayloadType.nbits]
+      else:
+        s.wr_dma_payload[0:DmaSpmDataType.nbits] //= \
+          s.recv_from_controller_spm_wr_req.msg.data
+        s.wr_dma_payload[DmaSpmDataType.nbits:PayloadType.nbits] //= \
+          mk_bits( PayloadType.nbits - DmaSpmDataType.nbits )(0)
+
       s.write_crossbar.recv[dma_wr_idx].val //= \
         s.recv_from_controller_spm_wr_req.val
       s.write_crossbar.recv[dma_wr_idx].msg //= s.wr_dma_msg
@@ -438,9 +467,7 @@ class DataMemControllerRTL( Component ):
         s.wr_dma_msg.dst            @= s.wr_dma_dec.out_port
         s.wr_dma_msg.addr           @= s.wr_dma_addr
         s.wr_dma_msg.data           @= DataType()
-        s.wr_dma_msg.data.payload   @= zext(
-          s.recv_from_controller_spm_wr_req.msg.data, PayloadType
-        )
+        s.wr_dma_msg.data.payload   @= s.wr_dma_payload
         s.wr_dma_msg.data.predicate @= b1(1)
     else:
       s.recv_from_controller_spm_wr_req.rdy //= b1(0)
@@ -572,13 +599,20 @@ class DataMemControllerRTL( Component ):
       s.response_crossbar.send[dma_rd_idx].rdy //= \
         s.send_to_controller_spm_rd_resp.rdy
 
+      # Same width fitting as the DMA write path, in the other direction.
+      s.rd_dma_resp_data = Wire( DmaSpmDataType )
+      rd_dma_payload = s.response_crossbar.send[dma_rd_idx].msg.data.payload
+      if DmaSpmDataType.nbits <= PayloadType.nbits:
+        s.rd_dma_resp_data //= rd_dma_payload[0:DmaSpmDataType.nbits]
+      else:
+        s.rd_dma_resp_data[0:PayloadType.nbits] //= rd_dma_payload
+        s.rd_dma_resp_data[PayloadType.nbits:DmaSpmDataType.nbits] //= \
+          mk_bits( DmaSpmDataType.nbits - PayloadType.nbits )(0)
+
       @update
       def up_dma_rd_resp_msg():
         s.send_to_controller_spm_rd_resp.msg      @= DmaSpmReadRespType()
-        s.send_to_controller_spm_rd_resp.msg.data @= trunc(
-          s.response_crossbar.send[dma_rd_idx].msg.data.payload,
-          DmaSpmDataType,
-        )
+        s.send_to_controller_spm_rd_resp.msg.data @= s.rd_dma_resp_data
     else:
       s.send_to_controller_spm_rd_resp.val //= b1(0)
       s.send_to_controller_spm_rd_resp.msg //= DmaSpmReadRespType()
