@@ -118,7 +118,7 @@ def test_Phi_start():
   pickRegister = [FuInType(x + 1) for x in range(num_inports)]
                # Each PHI_START mapped on the same tile has its own s.first, 
                # s.first[0] becomes 0 after receiving DataType(2, 1), but first[1] still 1, which is why 
-               # the output at clock cycle 2 is DataType(3, 1), rather than the pending DataType(8, 1).
+               # the output at clock cycle 2 is DataType(3, 0), rather than the pending DataType(8, 1).
   src_in0 =   [DataType(2, 1), DataType(3, 0), DataType(6, 0), DataType(3, 1)]
   src_in1 =   [                                DataType(8, 1), DataType(5, 0)]
   src_const = []
@@ -128,7 +128,7 @@ def test_Phi_start():
                CtrlType(OPT_PHI_START, pickRegister),
                CtrlType(OPT_PHI_START, pickRegister)]
   src_ctrl_addr = [CtrlAddrType(0), CtrlAddrType(1), CtrlAddrType(0), CtrlAddrType(1)]
-  sink_out = [DataType(2, 1), DataType(3, 1), DataType(8, 1), DataType(3, 1)]
+  sink_out = [DataType(2, 1), DataType(3, 0), DataType(8, 1), DataType(3, 1)]
   th = TestHarness(FU, IntraCgraPktType, DataType, CtrlType, num_inports,
                    num_outports, data_mem_size, src_in0, src_in1,
                    src_const, src_opt, sink_out, src_ctrl_addr)
@@ -160,6 +160,32 @@ def test_Phi_start_with_late_start_operand():
                    num_outports, data_mem_size, src_in0, src_in1,
                    src_const, src_opt, sink_out,
                    src0_initial_delay = src0_initial_delay)
+  run_sim(th)
+
+def test_Phi_start_of_a_second_loop():
+  FU = PhiRTL
+  DataType = mk_data(16, 1, 1)
+  num_inports = 2
+  num_outports = 1
+  CtrlType = mk_ctrl(num_inports, num_outports)
+  data_mem_size = 8
+  ctrl_mem_size = 8
+  DataAddrType  = mk_bits(clog2(data_mem_size))
+  CtrlAddrType  = mk_bits(clog2(ctrl_mem_size))
+  CgraPayloadType = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
+  IntraCgraPktType = mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType)
+  FuInType = mk_bits(clog2(num_inports + 1))
+  pickRegister = [FuInType(x + 1) for x in range(num_inports)]
+  # for (i = 0; i < 2; ++i) ...   // The index of the second loop has no
+  # for (j = 4; j < 6; ++j) ...   // valid start value until the first ends.
+  src_in0 =   [DataType(0, 0), DataType(0, 0), DataType(4, 1), DataType(0, 0), DataType(0, 0)]
+  src_in1 =   [                DataType(1, 0), DataType(1, 0), DataType(5, 1), DataType(6, 0)]
+  src_const = []
+  src_opt =   [CtrlType(OPT_PHI_START, pickRegister) for _ in range(5)]
+  sink_out =  [DataType(0, 0), DataType(0, 0), DataType(4, 1), DataType(5, 1), DataType(0, 0)]
+  th = TestHarness(FU, IntraCgraPktType, DataType, CtrlType, num_inports,
+                   num_outports, data_mem_size, src_in0, src_in1,
+                   src_const, src_opt, sink_out)
   run_sim(th)
 
 def test_Phi_const():

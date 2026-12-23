@@ -82,13 +82,13 @@ class PhiRTL(Fu):
           s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
 
         elif s.recv_opt.msg.operation == OPT_PHI_START:
-          if s.first[s.ctrl_addr_inport]:
+          # The first execution has no loop-carried value to wait for. Its
+          # start value can have predicate 0: the start value of a second
+          # loop only becomes valid when the first loop ends.
+          if s.recv_in[s.in0_idx].msg.predicate == Bits1(1):
             s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload
             s.send_out[0].msg.predicate @= s.reached_vector_factor
-          elif s.recv_in[s.in0_idx].msg.predicate == Bits1(1):
-            s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload
-            s.send_out[0].msg.predicate @= s.reached_vector_factor
-          elif s.recv_in[s.in1_idx].msg.predicate == Bits1(1):
+          elif ~s.first[s.ctrl_addr_inport] & (s.recv_in[s.in1_idx].msg.predicate == Bits1(1)):
             s.send_out[0].msg.payload @= s.recv_in[s.in1_idx].msg.payload
             s.send_out[0].msg.predicate @= s.reached_vector_factor
           else: # No predecessor is active.
