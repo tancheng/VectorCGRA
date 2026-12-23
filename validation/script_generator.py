@@ -847,8 +847,10 @@ class TileSignals:
                     # only src1 will be prologued once, and only if it is a port, it needs a routing crossbar prologue
                     if _type(operation['src_operands'][1]) == 'PORT':
                         routing_xbar_idx = direction_to_idx(operation['src_operands'][1]['operand'], self.num_tile_ports, self.port_map)
-                        if operation['src_operands'][1]['operand'] in prologued_ports:
-                            old_prologue_cycles = prologued_ports[operation['src_operands'][1]['operand']]
+                        # sanitize() keys ports by their upper-cased name.
+                        phi_port = operation['src_operands'][1]['operand'].upper()
+                        if phi_port in prologued_ports:
+                            old_prologue_cycles = prologued_ports[phi_port]
                             prologue_signals.append(self.makePrologueRoutingCrossbarPackets(operation['time_step'], routing_xbar_idx + 1, old_prologue_cycles + 1))
                         else:
                             prologue_signals.append(self.makePrologueRoutingCrossbarPackets(operation['time_step'], routing_xbar_idx + 1, 1))
