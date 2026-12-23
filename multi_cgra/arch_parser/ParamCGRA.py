@@ -114,8 +114,10 @@ class ParamCGRA:
         """
         Assigns ports to skip links and checks the per-tile port limit.
 
-        A tile has self.max_ports ports. Each neighbor offset it links to (in
-        either direction) takes one: adjacent neighbors use their compass port,
+        A tile may link to at most self.max_ports distinct neighbor offsets
+        (in either direction), each taking one of the MAX_TILE_PORTS port
+        slots; max_ports caps the count, not the slot index. Adjacent
+        neighbors use their compass port,
         and the cardinal ports facing the CGRA edge are reserved. A skip link of
         offset k * (compass direction) prefers that compass port if it is free;
         otherwise it takes the lowest free port. Neura applies the same rule, so
