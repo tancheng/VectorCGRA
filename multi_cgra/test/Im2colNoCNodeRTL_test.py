@@ -28,6 +28,7 @@ from ...lib.messages import (mk_cgra_payload, mk_ctrl, mk_data,
 from ...lib.util.cgra.DataSPM import DataSPM
 from ...lib.util.cgra.Tile import Tile
 from ...lib.util.cgra.cgra_helper import configure_boundary_ports, get_links
+from ...lib.util.common import NOC_NUM_VCS
 from ...lib.util.yosys_synth import synth_with_yosys_slang
 from .MeshMultiCgraHeteroNode_test import send_cpu_pkts_and_wait
 
@@ -176,7 +177,8 @@ def test_im2col_noc_node_yosys_synth(tmp_path, cmdline_opts):
   idTo2d_map = {0: (0, 0), 1: (1, 0)}
 
   sv_file = tmp_path / "Im2colNoCNodeRTL_synth__pickled.v"
-  dut = Im2colNoCNodeRTL(PktType, 1, 2, controller2addr_map, idTo2d_map)
+  dut = Im2colNoCNodeRTL(PktType, 1, 2, controller2addr_map, idTo2d_map,
+                         num_noc_vcs = NOC_NUM_VCS)
   dut.set_metadata(VerilogTranslationPass.enable, True)
   dut.set_metadata(VerilogTranslationPass.explicit_module_name,
                    "Im2colNoCNodeRTL_synth")

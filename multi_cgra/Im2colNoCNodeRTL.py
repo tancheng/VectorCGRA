@@ -197,28 +197,44 @@ class Im2colNoCNodeRTL(Component):
                 multi_cgra_columns,
                 controller2addr_map,
                 idTo2d_map,
-                cpu_node_id = 0):
+                cpu_node_id = 0,
+                num_noc_vcs = 1):
 
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
     DataType        = CgraPayloadType.get_field_type(kAttrData)
     DataAddrType    = CgraPayloadType.get_field_type(kAttrDataAddr)
     CgraIdType      = mk_cgra_id_type(multi_cgra_columns, multi_cgra_rows)
 
-    s.node_id                  = InPort(CgraIdType)
-    s.recv_from_inter_cgra_noc = RecvIfcRTL(InterCgraPktType)
-    s.send_to_inter_cgra_noc   = SendIfcRTL(InterCgraPktType)
+    s.node_id = InPort(CgraIdType)
+
+    # Same NoC interface shape as ControllerRTL / NoCAccelWrapperRTL:
+    # scalar for 1 VC, per-VC list otherwise.
+    if num_noc_vcs == 1:
+      s.recv_from_inter_cgra_noc = RecvIfcRTL(InterCgraPktType)
+      s.send_to_inter_cgra_noc   = SendIfcRTL(InterCgraPktType)
+    else:
+      s.recv_from_inter_cgra_noc = [RecvIfcRTL(InterCgraPktType)
+                                    for _ in range(num_noc_vcs)]
+      s.send_to_inter_cgra_noc   = [SendIfcRTL(InterCgraPktType)
+                                    for _ in range(num_noc_vcs)]
 
     s.wrapper = NoCAccelWrapperRTL(InterCgraPktType,
                                    multi_cgra_rows,
                                    multi_cgra_columns,
                                    controller2addr_map,
                                    idTo2d_map,
-                                   cpu_node_id = cpu_node_id)
+                                   cpu_node_id = cpu_node_id,
+                                   num_noc_vcs = num_noc_vcs)
     s.core = Im2colCoreRTL(DataAddrType, DataType)
 
-    s.wrapper.node_id                  //= s.node_id
-    s.wrapper.recv_from_inter_cgra_noc //= s.recv_from_inter_cgra_noc
-    s.wrapper.send_to_inter_cgra_noc   //= s.send_to_inter_cgra_noc
+    s.wrapper.node_id //= s.node_id
+    if num_noc_vcs == 1:
+      s.wrapper.recv_from_inter_cgra_noc //= s.recv_from_inter_cgra_noc
+      s.wrapper.send_to_inter_cgra_noc   //= s.send_to_inter_cgra_noc
+    else:
+      for v in range(num_noc_vcs):
+        s.wrapper.recv_from_inter_cgra_noc[v] //= s.recv_from_inter_cgra_noc[v]
+        s.wrapper.send_to_inter_cgra_noc[v]   //= s.send_to_inter_cgra_noc[v]
 
     s.wrapper.send_cfg_write   //= s.core.recv_cfg_write
     s.wrapper.send_launch      //= s.core.recv_launch
