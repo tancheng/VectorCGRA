@@ -35,6 +35,7 @@ from ..fu.single.LoopControlRTL import LoopControlRTL
 from ..fu.single.ConstRTL import ConstRTL
 from ..fu.float.FpAddRTL import FpAddRTL
 from ..fu.float.FpMulRTL import FpMulRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 fu_map = {
   "add": AdderRTL,
@@ -199,12 +200,19 @@ class CgraTemplateRTL(Component):
                                       DmaCmdType,
                                       DmaDataType)
     s.cgra_id = InPort(CgraIdType)
+    # Only VectorAllReduceRTL sends global-reduce packets; without it in
+    # any tile the controller leaves its reduce unit out.
+    has_global_reduce = any(
+      isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL)
+      for i in range(s.num_tiles)
+      for fu in map_fu2rtl(TileList[i].getAllValidFuTypes()))
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   max_num_tiles, controller2addr_map, idTo2d_map,
                                   has_dma_ports,
                                   DmaDataType,
-                                  DmaCmdType)
+                                  DmaCmdType,
+                                  has_global_reduce = has_global_reduce)
     # Connects controller id.
     s.controller.cgra_id //= s.cgra_id
     # Tie off the controller's im2col ports (no engine attached here).

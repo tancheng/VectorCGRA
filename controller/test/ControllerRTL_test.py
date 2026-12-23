@@ -454,7 +454,8 @@ def _tie_off_unused( dut, skip ):
 class CtrlRingTestHarness( Component ):
 
   def construct( s, cpu_pkts, ring_in_pkts, noc_in_pkts,
-                 exp_noc_out_pkts, exp_ring_out_pkts ):
+                 exp_noc_out_pkts, exp_ring_out_pkts,
+                 has_global_reduce = True ):
     s.src_cpu   = TestSrcRTL( IntraCgraPktType, cpu_pkts )
     s.src_ring  = TestSrcRTL( IntraCgraPktType, ring_in_pkts )
     s.src_noc   = TestSrcRTL( InterCgraPktType, noc_in_pkts )
@@ -466,7 +467,8 @@ class CtrlRingTestHarness( Component ):
                            num_cgra_columns,
                            num_tiles,
                            controller2addr_map,
-                           idTo2d_map )
+                           idTo2d_map,
+                           has_global_reduce = has_global_reduce )
 
     s.dut.cgra_id                //= cgra_id
     s.src_cpu.send               //= s.dut.recv_from_cpu_pkt
@@ -529,6 +531,35 @@ def test_cpu_ctrl_ring_and_leaf_discard( cmdline_opts ):
   th = CtrlRingTestHarness( cpu_pkts, ring_in_pkts, noc_in_pkts,
                             exp_noc_out, exp_ring_out )
   th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+#-------------------------------------------------------------------------
+# Controller without the global reduce unit
+#-------------------------------------------------------------------------
+
+def test_no_global_reduce_unit_drains_reduce_pkts( cmdline_opts ):
+  # Built without the reduce unit, the controller drops stray reduce
+  # packets from the NoC and keeps forwarding everything else.
+  noc_in_pkts = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_COUNT,
+                                       data = DataType(2, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD,
+                                       data = DataType(5, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
+  ]
+  exp_ring_out = [
+    IntraCgraPktType( 2, 3, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
+  ]
+  th = CtrlRingTestHarness( [], [], noc_in_pkts, [], exp_ring_out,
+                            has_global_reduce = False )
+  th.elaborate()
+  assert not hasattr( th.dut, 'global_reduce_unit' )
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )
 

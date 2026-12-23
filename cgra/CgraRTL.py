@@ -19,6 +19,7 @@ from ..tile.TileRTL import TileRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
 from ..lib.util.common import *
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 
 class CgraRTL(Component):
@@ -122,10 +123,14 @@ class CgraRTL(Component):
                                       s.num_tiles,
                                       mem_access_is_combinational,
                                       idTo2d_map)
+    # Only VectorAllReduceRTL sends global-reduce packets; without it the
+    # controller leaves its reduce unit out.
+    has_global_reduce = any(isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL) for fu in FuList)
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   s.num_tiles, controller2addr_map, idTo2d_map,
-                                  has_im2col_engine = has_im2col_engine)
+                                  has_im2col_engine = has_im2col_engine,
+                                  has_global_reduce = has_global_reduce)
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
     # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
     if has_ctrl_ring:

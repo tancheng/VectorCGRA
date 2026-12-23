@@ -39,7 +39,8 @@ class ControllerRTL( Component ):
                  has_dma_ports     = False,
                  DmaDataType       = mk_dma_data(),
                  DmaCmdType        = mk_dma_cmd(),
-                 has_im2col_engine = False ):
+                 has_im2col_engine = False,
+                 has_global_reduce = True ):
 
     #---------------------------------------------------------------------
     # Derived types and parameters
@@ -161,7 +162,16 @@ class ControllerRTL( Component ):
         IntraCgraPktType, latency = 1 )
 
     # Global reduction unit (TODO: support >1 concurrent reduction; #184).
-    s.global_reduce_unit = GlobalReduceUnitRTL( InterCgraPktType )
+    # Only VectorAllReduceRTL sends reduce packets, so a fabric without that
+    # FU leaves the unit out (about a tenth of a 3x3 CGRA's area). Its
+    # crossbar input and NoC ingress are then tied off below.
+    s.has_global_reduce = has_global_reduce
+    if has_global_reduce:
+      s.global_reduce_unit = GlobalReduceUnitRTL( InterCgraPktType )
+      s.reduce_data_rdy  = Wire( b1 )
+      s.reduce_count_rdy = Wire( b1 )
+      s.reduce_data_rdy  //= s.global_reduce_unit.recv_data.rdy
+      s.reduce_count_rdy //= s.global_reduce_unit.recv_count.rdy
 
     #---------------------------------------------------------------------
     # Address-to-controller and 2D-coordinate LUTs
@@ -235,7 +245,11 @@ class ControllerRTL( Component ):
     #---------------------------------------------------------------------
 
     # GlobalReduceUnit already emits ControllerXbarPktType directly.
-    s.crossbar.recv[kFromReduceUnitIdx] //= s.global_reduce_unit.send
+    if has_global_reduce:
+      s.crossbar.recv[kFromReduceUnitIdx] //= s.global_reduce_unit.send
+    else:
+      s.crossbar.recv[kFromReduceUnitIdx].val //= b1(0)
+      s.crossbar.recv[kFromReduceUnitIdx].msg //= ControllerXbarPktType()
 
     # Tile load/store/response queues: structural val/rdy + dst=0 pack.
     ld_req_q  = s.recv_from_tile_load_request_pkt_queue
@@ -572,6 +586,23 @@ class ControllerRTL( Component ):
         ( cmd == CMD_CONFIG_GEP_STRIDE )
       )
 
+    if has_global_reduce:
+      @update
+      def up_noc_ingress_reduce():
+        noc_val = s.recv_from_inter_cgra_noc.val
+        noc_msg = s.recv_from_inter_cgra_noc.msg
+        s.global_reduce_unit.recv_data.val  @= noc_val & s.noc_is_reduce_data
+        s.global_reduce_unit.recv_data.msg  @= noc_msg
+        s.global_reduce_unit.recv_count.val @= noc_val & s.noc_is_reduce_cnt
+        s.global_reduce_unit.recv_count.msg @= noc_msg
+    else:
+      # No FU here sends reduce packets, so none should arrive. Drain any
+      # that do instead of stalling the NoC behind them.
+      s.reduce_data_rdy  = Wire( b1 )
+      s.reduce_count_rdy = Wire( b1 )
+      s.reduce_data_rdy  //= b1(1)
+      s.reduce_count_rdy //= b1(1)
+
     # Pure forward NoC ingress routing (never reads downstream .rdy).
     @update
     def up_noc_ingress_fwd():
@@ -588,11 +619,6 @@ class ControllerRTL( Component ):
         noc_val & s.noc_is_ld_resp_tile
       )
       s.send_to_tile_load_response_queue.recv.msg @= noc_msg
-
-      s.global_reduce_unit.recv_data.val  @= noc_val & s.noc_is_reduce_data
-      s.global_reduce_unit.recv_data.msg  @= noc_msg
-      s.global_reduce_unit.recv_count.val @= noc_val & s.noc_is_reduce_cnt
-      s.global_reduce_unit.recv_count.msg @= noc_msg
 
       s.send_to_ctrl_ring_pkt.val @= noc_val & s.noc_is_ctrl_ring
       s.send_to_ctrl_ring_pkt.msg @= s.noc_as_intra_pkt
@@ -671,9 +697,9 @@ class ControllerRTL( Component ):
         elif s.noc_is_leaf_done:
           s.recv_from_inter_cgra_noc.rdy @= b1(1)
         elif s.noc_is_reduce_data:
-          s.recv_from_inter_cgra_noc.rdy @= s.global_reduce_unit.recv_data.rdy
+          s.recv_from_inter_cgra_noc.rdy @= s.reduce_data_rdy
         elif s.noc_is_reduce_cnt:
-          s.recv_from_inter_cgra_noc.rdy @= s.global_reduce_unit.recv_count.rdy
+          s.recv_from_inter_cgra_noc.rdy @= s.reduce_count_rdy
         elif s.noc_is_ctrl_ring:
           s.recv_from_inter_cgra_noc.rdy @= s.send_to_ctrl_ring_pkt.rdy
 
