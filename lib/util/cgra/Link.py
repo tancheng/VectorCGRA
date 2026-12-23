@@ -35,13 +35,13 @@ class Link:
     if not s.disabled:
       if not s.toMem and not s.fromMem:
         # the link is between two tiles.
-        s.srcTile.invalidOutPorts.remove(s.srcPort)
-        s.dstTile.invalidInPorts.remove(s.dstPort)
+        s.srcTile.invalidOutPorts.discard(s.srcPort)
+        s.dstTile.invalidInPorts.discard(s.dstPort)
       elif s.toMem:
-        s.srcTile.invalidOutPorts.remove(s.srcPort)
+        s.srcTile.invalidOutPorts.discard(s.srcPort)
         s.srcTile.toMem = True
       elif s.fromMem:
-        s.dstTile.invalidInPorts.remove(s.dstPort)
+        s.dstTile.invalidInPorts.discard(s.dstPort)
         s.dstTile.fromMem = True
     else:# the link is disabled.
       if not s.toMem and not s.fromMem:

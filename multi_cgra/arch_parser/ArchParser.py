@@ -3,6 +3,7 @@ from .MultiCgraParam import MultiCgraParam
 from ...lib.util.cgra.DataSPM import DataSPM
 from ...lib.util.cgra.Tile import Tile
 from .ParamCGRA import ParamCGRA
+from ...lib.util.common import MAX_TILE_PORTS
 from ...lib.util.cgra.cgra_helper import *
 import copy
 
@@ -117,9 +118,12 @@ class ArchParser:
         # cgra id to valid tiles.
         id2validTiles = {}
 
+        # Intra-CGRA topology: "mesh" leaves out the diagonal links. Without it
+        # every tile gets all eight (king-mesh) links, as before.
+        base_topology = self.yaml_data["cgra_defaults"].get("base_topology")
         for id in range(self.num_cgras):
             tiles0 = copy.deepcopy(id2tiles_map[id])
-            links0 = get_links(tiles0)
+            links0 = get_links(tiles0, base_topology)
             # Flattens the tiles to a 1D list from left to right.
             # e.g., [[tile0, tile1], [tile2, tile3]] -> [tile0, tile1, tile2, tile3]
             tiles0_flat = [t for row in tiles0 for t in row]
@@ -139,6 +143,15 @@ class ArchParser:
 
         id2dataSPM = self.parse_dataSPM()
         ctrlMemSize = self.yaml_data["cgra_defaults"]["configMemSize"]
+        # Hardware limit on ports per tile. Neura and CGRA-Flow read the same
+        # field, so the compiler, the UI and the RTL check one number. The RTL
+        # has MAX_TILE_PORTS port slots per tile, so the limit cannot exceed it.
+        max_ports = self.yaml_data["cgra_defaults"].get("max_ports_per_tile",
+                                                       MAX_TILE_PORTS)
+        if not isinstance(max_ports, int) or not 1 <= max_ports <= MAX_TILE_PORTS:
+            raise ValueError(
+                f"cgra_defaults.max_ports_per_tile is {max_ports!r}, but VectorCGRA "
+                f"tiles support 1 to {MAX_TILE_PORTS} ports")
         id2ctrlMemSize_map = {id: ctrlMemSize for id in range(self.num_cgras)}
 
         cgras = []
@@ -154,6 +167,7 @@ class ArchParser:
                         id2validLinks[id],
                         id2dataSPM[id],
                         id2ctrlMemSize_map[id],
+                        max_ports = max_ports,
                     )
                 )
 
@@ -173,17 +187,25 @@ class ArchParser:
         if "link_overrides" in self.yaml_data:
             data = self.yaml_data["link_overrides"]
             for override in data:
+                # Neura's single-CGRA format leaves out the CGRA coordinates.
+                src_cgra_x = override.get("src_cgra_x", 0)
+                src_cgra_y = override.get("src_cgra_y", 0)
                 if (
-                    override["src_cgra_x"] == override["dst_cgra_x"]
-                    and override["src_cgra_y"] == override["dst_cgra_y"]
+                    src_cgra_x == override.get("dst_cgra_x", 0)
+                    and src_cgra_y == override.get("dst_cgra_y", 0)
                 ):
-                    cgras[override["src_cgra_y"]][override["src_cgra_x"]].overrideLinks(
+                    cgras[src_cgra_y][src_cgra_x].overrideLinks(
                         override["src_tile_x"],
                         override["src_tile_y"],
                         override["dst_tile_x"],
                         override["dst_tile_y"],
                         override["existence"],
                     )
+
+        # Assigns ports to skip links and checks the per-tile port limit.
+        for row in cgras:
+            for cgra in row:
+                cgra.finalizeLinks()
         return cgras
 
     def parse_multi_cgra_param(self):
@@ -222,4 +244,6 @@ class ArchParser:
             simplest_cgra.links,
             simplest_cgra.dataSPM,
             simplest_cgra.configMemSize,
+            simplest_cgra.port_maps,
+            simplest_cgra.max_ports,
         )

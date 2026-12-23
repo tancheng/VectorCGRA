@@ -127,6 +127,8 @@ jobs:
         source ${HOME}/venv/bin/activate
         # MeshMultiCgraTemplateRTL Test
         pytest ../multi_cgra/test/MeshMultiCgraTemplateRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # Single CGRA with links between non-adjacent tiles (skip links).
+        pytest ../multi_cgra/arch_parser/test/Overrides_test.py::test_single_cgra_skip_links -xvs --test-verilog --dump-vtb --dump-vcd
 
   synth-sv-tb:
 
