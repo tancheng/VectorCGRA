@@ -140,6 +140,7 @@ class CgraRTL(Component):
     # Connects the controller id.
     s.controller.cgra_id //= s.cgra_id
     s.data_mem.cgra_id //= s.cgra_id
+    s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
     s.data_mem.address_lower //= s.address_lower
