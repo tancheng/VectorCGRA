@@ -135,6 +135,22 @@ def test_skip_port_prologue_is_case_insensitive(tmp_path):
     config_ctrl(make_factory(tmp_path, ops, num_tile_ports = 8, port_maps = port_maps))
 
 
+def test_phi_skip_port_prologue_is_case_insensitive(tmp_path):
+  # A PHI_START whose second operand is a prologued skip port gets one extra
+  # prologue iteration on that input, whatever the operand's spelling.
+  port_maps = {(0, 0): {'X2Y0': PORT_INDEX_NORTHEAST}}
+  counts = {}
+  for name in ('X2Y0', 'x2y0'):
+    ops = [{'opcode': 'PHI_START', 'src_operands': [port('$8'), port(name)],
+            'dst_operands': [port('$1')], 'invalid_iterations': 1}]
+    pkts = make_factory(tmp_path, ops, num_tile_ports = 8,
+                        port_maps = port_maps).makeVectorCGRAPkts()[(0, 0)]
+    counts[name] = sorted(int(pkt.payload.data.payload) for pkt in pkts
+                          if pkt.payload.cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR)
+  assert counts['x2y0'] == counts['X2Y0']
+  assert 2 in counts['X2Y0']
+
+
 def test_skip_port_missing_from_architecture(tmp_path):
   ops = [{'opcode': 'DATA_MOV', 'src_operands': [port('X3Y0')],
           'dst_operands': [port('EAST')]}]
