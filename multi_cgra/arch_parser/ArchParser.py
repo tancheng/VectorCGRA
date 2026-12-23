@@ -16,7 +16,13 @@ ACCEL_NODE_REGISTRY = {
 
 
 def register_accel_node(kind: str, factory):
-    """Registers a custom NoC accelerator node factory under `kind`."""
+    """Registers a custom NoC accelerator node factory under `kind`.
+
+    The factory is called as
+    `factory(NocPktType, rows, cols, controller2addr_map, idTo2d_map,
+    num_noc_vcs = N)` and must expose the same NoC interface shape as
+    ControllerRTL: scalar recv/send_to_inter_cgra_noc when N == 1, per-VC
+    lists otherwise (see NoCAccelWrapperRTL)."""
     ACCEL_NODE_REGISTRY[kind] = factory
 
 
