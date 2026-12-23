@@ -99,7 +99,10 @@ jobs:
         # Const Queue
         pytest ../mem/const/test/ConstQueueDynamicRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Data Mem
+        pytest ../mem/data/test/AddrBankDecoderRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        pytest ../mem/data/test/DataMemWrapperRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         pytest ../mem/data/test/DataMemControllerRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        pytest ../mem/data/test/DataMemControllerRTL_dma_test.py -xvs --test-verilog --dump-vtb --dump-vcd
 
   translate-mesh-template:
 
