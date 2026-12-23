@@ -250,9 +250,9 @@ fu_in_code = [FuInType(x + 1) for x in range(num_fu_inports)]
 #   Outer loop: i = 0..3     (GRANT_ONCE #0, ICMP_EQ #4, ADD #1)
 #     Inner loop: j = 0..3   (GRANT_ONCE #0, ICMP_EQ #4, ADD #1)
 #       A_addr = i << 2 + j   (SHL #2, GEP)        -- stride-4 row layout
-#       x_addr = arg1 + j     (GEP arg1 = 16)
+#       x_addr = ptr1 + j     (GEP ptr1 = 16)
 #       acc += A[A_addr] * x[x_addr]  (LOAD, LOAD, MUL, ADD)
-#     y_addr = arg2 + i       (GEP arg2 = 20)
+#     y_addr = ptr2 + i       (GEP ptr2 = 20)
 #     y[y_addr] = acc          (STORE)
 #   RETURN_VOID               (signals completion)
 #
@@ -325,7 +325,7 @@ def sim_gemv(cmdline_opts, mem_access_is_combinational):
                                     DataAddrType = DataAddrType,
                                     num_registers_per_reg_bank = num_registers_per_reg_bank)
 
-  src_opt_pkt0_ = script_factory.makeVectorCGRAPkts(arg_values = {"arg0": 0, "arg1": 16, "arg2": 20})
+  src_opt_pkt0_ = script_factory.makeVectorCGRAPkts(arg_values = {"ptr0": 0, "ptr1": 16, "ptr2": 20})
 
   # Order the packets according to the x (first) and y (second) coordinates.
   src_opt_pkt0 = []

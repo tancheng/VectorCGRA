@@ -160,3 +160,18 @@ def test_mesh_layout_unchanged(tmp_path):
   # WEST operand lands in lane 2 (lane 1 holds the $0 read).
   assert routing[4 + 1] == PORT_INDEX_WEST + 1
   assert fu_xbar[PORT_INDEX_EAST] == 1
+
+
+def test_kernel_arguments_by_name(tmp_path):
+  # ptr0 is the address of an array, and val1 is a scalar.
+  ops = [{'opcode': 'GEP', 'src_operands': [port('ptr0'), port('$0')],
+          'dst_operands': [port('$0')]},
+         {'opcode': 'MUL', 'src_operands': [port('$8'), port('val1')],
+          'dst_operands': [port('$8')]}]
+  for op, name, value in [(ops[0], 'ptr0', 16), (ops[1], 'val1', 3)]:
+    factory = make_factory(tmp_path, [op], num_tile_ports = 4)
+    pkts = factory.makeVectorCGRAPkts({'ptr0': 16, 'val1': 3})[(0, 0)]
+    consts = [int(pkt.payload.data.payload) for pkt in pkts if pkt.payload.cmd == CMD_CONST]
+    assert consts == [value]
+    with pytest.raises(ValueError, match = name):
+      factory.makeVectorCGRAPkts({})

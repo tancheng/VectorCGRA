@@ -685,7 +685,7 @@ class TileSignals:
     def scalar_const_value_of(self, impl):
         if impl.startswith('#'):
             return int(impl[1:])
-        if re.fullmatch(r'arg\d+|index_offset', impl):
+        if re.fullmatch(r'(ptr|val)\d+|index_offset', impl):
             if impl not in self.arg_values:
                 raise ValueError(f"Kernel argument {impl} used by tile {self.id_} has no value in arg_values {self.arg_values}")
             return self.arg_values[impl]
@@ -1049,7 +1049,9 @@ class ScriptFactory:
         """Makes the packets that load the kernel onto one CGRA.
 
         arg_values binds the kernel arguments the YAML refers to by name,
-        e.g. {"arg0": 0, "arg1": 32}. index_offset is the first element of
+        e.g. {"ptr0": 0, "ptr1": 32, "val2": 7}. ptr is the base address of an
+        array, val is any other value, and the number is the position of the
+        argument in the kernel. index_offset is the first element of
         every vector that this CGRA handles. For a kernel replicated across CGRAs,
         call this once per CGRA with that CGRA's id, coordinates and
         arg_values.

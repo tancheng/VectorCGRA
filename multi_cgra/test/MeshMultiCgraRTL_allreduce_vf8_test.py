@@ -284,7 +284,7 @@ def run_vf8_kernel(cmdline_opts, yaml_name, arrays, expected_total):
 # Test cases
 #-------------------------------------------------------------------------
 
-# int kernel(int input[], int coefficient[]) {     // arg0, arg1
+# int kernel(int input[], int coefficient[]) {     // ptr0, ptr1
 #   int partial = 0;
 #   for (int i = 0; i < 64; ++i)
 #     partial += input[i] * coefficient[i];
@@ -293,12 +293,12 @@ def run_vf8_kernel(cmdline_opts, yaml_name, arrays, expected_total):
 def test_multi_CGRA_allreduce_vf8(cmdline_opts):
   input_data = [i + 1 for i in range(kNumElements)]
   coefficient = [i % 5 + 1 for i in range(kNumElements)]
-  # arg1 starts one address after arg0, which interleaves the two arrays.
+  # ptr1 starts one address after ptr0, which interleaves the two arrays.
   run_vf8_kernel(cmdline_opts, "allreduce_vf8.yaml",
-                 {"arg0": (0, input_data), "arg1": (1, coefficient)},
+                 {"ptr0": (0, input_data), "ptr1": (1, coefficient)},
                  sum(a * b for a, b in zip(input_data, coefficient)))
 
-# int kernel(int x[]) {                            // arg0
+# int kernel(int x[]) {                            // ptr0
 #   int sum = 0;
 #   for (int i = 0; i < 64; ++i)
 #     sum += i * x[i];
@@ -307,5 +307,5 @@ def test_multi_CGRA_allreduce_vf8(cmdline_opts):
 def test_multi_CGRA_index_weighted_sum_vf8(cmdline_opts):
   x = [i % 5 + 1 for i in range(kNumElements)]
   run_vf8_kernel(cmdline_opts, "index_weighted_sum_vf8.yaml",
-                 {"arg0": (0, x)},
+                 {"ptr0": (0, x)},
                  sum(i * value for i, value in enumerate(x)))
