@@ -4,7 +4,8 @@ MeshMultiCgraHeteroNode_test.py
 =========================================================================
 End-to-end tests for heterogeneous NoC nodes (CGRA + NoC-attached
 accelerator via NoCAccelWrapperRTL) inside MeshMultiCgraTemplateRTL,
-covering 1x2 Ring, 2x2 Mesh, --test-verilog, and Yosys synthesis.
+covering a 1x2 and a 2x2 mesh (3-VC, 2-VC, and legacy 1-VC), --test-verilog,
+and Yosys synthesis.
 
 Author : Cheng Tan
 """
@@ -33,6 +34,7 @@ from ...lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
 from ...lib.util.cgra.DataSPM import DataSPM
 from ...lib.util.cgra.Tile import Tile
 from ...lib.util.cgra.cgra_helper import configure_boundary_ports, get_links
+from ...lib.util.common import NOC_NUM_VCS
 from ...lib.util.data_struct_attr import (kAttrData, kAttrDataAddr,
                                           kAttrPayload)
 from ...lib.util.yosys_synth import synth_with_yosys_slang
@@ -143,7 +145,8 @@ class VecAddConstNoCNodeRTL(Component):
                 multi_cgra_rows,
                 multi_cgra_columns,
                 controller2addr_map,
-                idTo2d_map):
+                idTo2d_map,
+                num_noc_vcs = 1):
 
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
     DataType        = CgraPayloadType.get_field_type(kAttrData)
@@ -151,19 +154,33 @@ class VecAddConstNoCNodeRTL(Component):
     CgraIdType      = mk_cgra_id_type(multi_cgra_columns, multi_cgra_rows)
 
     s.node_id = InPort(CgraIdType)
-    s.recv_from_inter_cgra_noc = RecvIfcRTL(InterCgraPktType)
-    s.send_to_inter_cgra_noc   = SendIfcRTL(InterCgraPktType)
+    # Same NoC interface shape as ControllerRTL / NoCAccelWrapperRTL:
+    # scalar for 1 VC, per-VC list otherwise.
+    if num_noc_vcs == 1:
+      s.recv_from_inter_cgra_noc = RecvIfcRTL(InterCgraPktType)
+      s.send_to_inter_cgra_noc   = SendIfcRTL(InterCgraPktType)
+    else:
+      s.recv_from_inter_cgra_noc = [RecvIfcRTL(InterCgraPktType)
+                                    for _ in range(num_noc_vcs)]
+      s.send_to_inter_cgra_noc   = [SendIfcRTL(InterCgraPktType)
+                                    for _ in range(num_noc_vcs)]
 
     s.wrapper = NoCAccelWrapperRTL(InterCgraPktType,
                                    multi_cgra_rows,
                                    multi_cgra_columns,
                                    controller2addr_map,
-                                   idTo2d_map)
+                                   idTo2d_map,
+                                   num_noc_vcs = num_noc_vcs)
     s.accel = VecAddConstAccelRTL(DataAddrType, DataType)
 
     s.wrapper.node_id                  //= s.node_id
-    s.wrapper.recv_from_inter_cgra_noc //= s.recv_from_inter_cgra_noc
-    s.wrapper.send_to_inter_cgra_noc   //= s.send_to_inter_cgra_noc
+    if num_noc_vcs == 1:
+      s.wrapper.recv_from_inter_cgra_noc //= s.recv_from_inter_cgra_noc
+      s.wrapper.send_to_inter_cgra_noc   //= s.send_to_inter_cgra_noc
+    else:
+      for v in range(num_noc_vcs):
+        s.wrapper.recv_from_inter_cgra_noc[v] //= s.recv_from_inter_cgra_noc[v]
+        s.wrapper.send_to_inter_cgra_noc[v]   //= s.send_to_inter_cgra_noc[v]
 
     s.wrapper.send_cfg_write   //= s.accel.recv_cfg_write
     s.wrapper.send_launch      //= s.accel.recv_launch
@@ -181,7 +198,8 @@ class VecAddConstNoCNodeRTL(Component):
 #-------------------------------------------------------------------------
 
 def build_hetero_multi_cgra(cgra_rows, cgra_cols, accel_node_id,
-                            per_cgra_rows = 2, per_cgra_cols = 2):
+                            per_cgra_rows = 2, per_cgra_cols = 2,
+                            use_vc_mesh = True, num_noc_vcs = NOC_NUM_VCS):
   num_nodes = cgra_rows * cgra_cols
   ctrl_mem_size = 16
   data_mem_size_per_bank = 16
@@ -239,6 +257,8 @@ def build_hetero_multi_cgra(cgra_rows, cgra_cols, accel_node_id,
       id2validTiles, id2validLinks, id2dataSPM,
       mem_access_is_combinational = True,
       is_multi_cgra = True,
+      use_vc_mesh = use_vc_mesh,
+      num_noc_vcs = num_noc_vcs,
       id2node_factory = {accel_node_id: VecAddConstNoCNodeRTL},
   )
 
@@ -276,9 +296,11 @@ def send_cpu_pkts_and_wait(dut, pkts, wait_cmd, expected_count,
   return collected
 
 
-def run_hetero_e2e(cgra_rows, cgra_cols, accel_node_id, cmdline_opts):
+def run_hetero_e2e(cgra_rows, cgra_cols, accel_node_id, cmdline_opts,
+                   use_vc_mesh = True, num_noc_vcs = NOC_NUM_VCS):
   dut, DataType, CtrlType, PayloadType, CtrlPktType = build_hetero_multi_cgra(
-      cgra_rows, cgra_cols, accel_node_id)
+      cgra_rows, cgra_cols, accel_node_id,
+      use_vc_mesh = use_vc_mesh, num_noc_vcs = num_noc_vcs)
   dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
   dut.elaborate()
   dut.apply(DefaultPassGroup())
@@ -334,13 +356,19 @@ def run_hetero_e2e(cgra_rows, cgra_cols, accel_node_id, cmdline_opts):
 #-------------------------------------------------------------------------
 
 def test_1x2_cgra_plus_noc_accel_e2e(cmdline_opts):
-  """1x2 Ring: CGRA 0 + NoC-attached VecAddConst accelerator at node 1."""
+  """1x2 3-VC credit mesh: CGRA 0 + NoC-attached VecAddConst accelerator at node 1."""
   run_hetero_e2e(1, 2, accel_node_id = 1, cmdline_opts = cmdline_opts)
 
 
-def test_2x2_mesh_cgra_plus_noc_accel_e2e(cmdline_opts):
+@pytest.mark.parametrize('use_vc_mesh, num_noc_vcs', [
+    (True, 3),   # default: Ctrl / Req / Resp on separate VCs
+    (True, 2),   # Ctrl + Req / Resp
+    (False, 1),  # legacy single-channel MeshNetworkRTL
+])
+def test_2x2_mesh_cgra_plus_noc_accel_e2e(cmdline_opts, use_vc_mesh, num_noc_vcs):
   """2x2 Mesh: CGRAs 0..2 + NoC-attached VecAddConst accelerator at node 3."""
-  run_hetero_e2e(2, 2, accel_node_id = 3, cmdline_opts = cmdline_opts)
+  run_hetero_e2e(2, 2, accel_node_id = 3, cmdline_opts = cmdline_opts,
+                 use_vc_mesh = use_vc_mesh, num_noc_vcs = num_noc_vcs)
 
 
 def test_vec_add_const_noc_node_yosys_synth(tmp_path, cmdline_opts):
@@ -356,7 +384,8 @@ def test_vec_add_const_noc_node_yosys_synth(tmp_path, cmdline_opts):
   idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
 
   sv_file = tmp_path / "VecAddConstNoCNodeRTL_synth__pickled.v"
-  dut = VecAddConstNoCNodeRTL(PktType, 2, 2, controller2addr_map, idTo2d_map)
+  dut = VecAddConstNoCNodeRTL(PktType, 2, 2, controller2addr_map, idTo2d_map,
+                              num_noc_vcs = NOC_NUM_VCS)
   dut.set_metadata(VerilogTranslationPass.enable, True)
   dut.set_metadata(VerilogTranslationPass.explicit_module_name,
                    "VecAddConstNoCNodeRTL_synth")
