@@ -86,7 +86,7 @@ def test_vector_mul_combo():
 
   src_in0  = [DataType(0x3402,    1), DataType(0x77,   1), DataType(0x0002, 1)]
   src_in1  = [DataType(0x32f3,    1), DataType(0x89,   1), DataType(0x0003, 1)]
-  sink_out = [DataType(0xa59c1e6, 1), DataType(0x3faf, 1), DataType(0x6,    1)]
+  sink_out = [DataType(0xc1e6,    1), DataType(0x3faf, 1), DataType(0x6,    1)]
   src_opt  = [CtrlType(OPT_VEC_MUL,          pickRegister),
               CtrlType(OPT_VEC_MUL_COMBINED, pickRegister),
               CtrlType(OPT_VEC_MUL,          pickRegister)]
@@ -115,11 +115,39 @@ def test_vector_mul_combo_picks_operands_by_fu_in():
   src1_inport = 2
   src_in0  = [DataType(0x3402,    1), DataType(0x77,   1)]
   src_in1  = [DataType(0x32f3,    1), DataType(0x89,   1)]
-  sink_out = [DataType(0xa59c1e6, 1), DataType(0x3faf, 1)]
+  sink_out = [DataType(0xc1e6,    1), DataType(0x3faf, 1)]
   src_opt  = [CtrlType(OPT_VEC_MUL,          [FuInType(1), FuInType(3), FuInType(0), FuInType(0)]),
               CtrlType(OPT_VEC_MUL_COMBINED, [FuInType(3), FuInType(1), FuInType(0), FuInType(0)])]
 
   th = TestHarness(FU, IntraCgraPktType, DataType, CtrlType,
                    num_inports, num_outports, data_mem_size,
                    src_in0, src_in1, src_opt, sink_out, src1_inport)
+  run_sim(th)
+
+def test_vector_mul_combo_keeps_negative_products_in_their_lane():
+  FU            = VectorMulComboRTL
+  bw            = 64
+  DataType      = mk_data(bw, 1)
+  num_inports   = 4
+  num_outports  = 1
+  CtrlType      = mk_ctrl(num_inports)
+  data_mem_size = 8
+  ctrl_mem_size = 8
+  DataAddrType  = mk_bits(clog2(data_mem_size))
+  CtrlAddrType  = mk_bits(clog2(ctrl_mem_size))
+  CgraPayloadType = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
+  IntraCgraPktType = mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType)
+  FuInType      = mk_bits(clog2(num_inports + 1))
+  pickRegister  = [FuInType(x + 1) for x in range(num_inports)]
+
+  # Lane 0 is the lowest 16 bits.
+  vector = lambda lanes: DataType(sum((v & 0xffff) << (16 * i) for i, v in enumerate(lanes)), 1)
+  src_in0  = [vector([-1, -2, 3, 4])]
+  src_in1  = [vector([-1,  3, 2, 5])]
+  sink_out = [vector([ 1, -6, 6, 20])]
+  src_opt  = [CtrlType(OPT_VEC_MUL, pickRegister)]
+
+  th = TestHarness(FU, IntraCgraPktType, DataType, CtrlType,
+                   num_inports, num_outports, data_mem_size,
+                   src_in0, src_in1, src_opt, sink_out)
   run_sim(th)

@@ -120,9 +120,10 @@ class VectorMulComboRTL(Component):
         s.Fu[3].recv_in[0].msg[0:sub_bw] @= s.in0_msg.payload[sub_bw_3:sub_bw_4]
         s.Fu[3].recv_in[1].msg[0:sub_bw] @= s.in1_msg.payload[sub_bw_3:sub_bw_4]
 
+        # Keeps the low half of each product. The high half is not 0 when an
+        # operand is negative and would be added to the next lane.
         for i in range(num_lanes):
-          s.temp_result[i] @= TempDataType(0)
-          s.temp_result[i][0:sub_bw_2] @= s.Fu[i].send_out[0].msg[0:sub_bw_2]
+          s.temp_result[i] @= zext(s.Fu[i].send_out[0].msg[0:sub_bw], TempDataType)
 
         s.send_out[0].msg.payload[0:data_bitwidth] @= \
           (s.temp_result[3] << (sub_bw * 3)) + \
