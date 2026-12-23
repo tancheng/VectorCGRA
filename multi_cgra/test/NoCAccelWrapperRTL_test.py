@@ -281,7 +281,8 @@ def test_noc_accel_wrapper_single_spm_node(cmdline_opts):
   run_sim(th)
 
 
-def test_noc_accel_wrapper_yosys_synth(tmp_path, cmdline_opts):
+@pytest.mark.parametrize('num_noc_vcs', [1, 3])
+def test_noc_accel_wrapper_yosys_synth(tmp_path, cmdline_opts, num_noc_vcs):
   """Translates NoCAccelWrapperRTL to Verilog and synthesizes with yosys-slang."""
   _, _, _, _, _, PktType = mk_common_types()
   controller2addr_map = {
@@ -293,7 +294,8 @@ def test_noc_accel_wrapper_yosys_synth(tmp_path, cmdline_opts):
   idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
 
   sv_file = tmp_path / "NoCAccelWrapperRTL_synth__pickled.v"
-  dut = NoCAccelWrapperRTL(PktType, 2, 2, controller2addr_map, idTo2d_map)
+  dut = NoCAccelWrapperRTL(PktType, 2, 2, controller2addr_map, idTo2d_map,
+                           num_noc_vcs = num_noc_vcs)
   dut.set_metadata(VerilogTranslationPass.enable, True)
   dut.set_metadata(VerilogTranslationPass.explicit_module_name,
                    "NoCAccelWrapperRTL_synth")
@@ -575,3 +577,198 @@ def test_noc_accel_wrapper_val_independent_of_rdy(cmdline_opts):
     assert dut.send_to_inter_cgra_noc.msg.payload.cmd == CMD_LOAD_REQUEST
     assert int(dut.send_to_inter_cgra_noc.msg.payload.data_addr) == 70
     assert int(dut.send_to_inter_cgra_noc.msg.dst) == 2
+
+
+#-------------------------------------------------------------------------
+# Per-VC NoC interface (#397)
+#-------------------------------------------------------------------------
+
+class VcTestHarness(Component):
+  """Drives each NoC VC from its own source and checks each VC's egress
+  in its own sink, so class -> VC placement is verified exactly."""
+
+  def construct(s, InterCgraPktType, num_noc_vcs,
+                controller2addr_map, idTo2d_map, node_id,
+                from_noc_pkts, to_noc_pkts,
+                expected_cfg_writes, expected_launches, expected_rd_resps,
+                rd_req_msgs, wr_req_msgs, done_msgs,
+                cfg_sink_initial_delay = 0):
+
+    CgraPayloadType = InterCgraPktType.get_field_type('payload')
+    DataType        = CgraPayloadType.get_field_type('data')
+    DataAddrType    = CgraPayloadType.get_field_type('data_addr')
+    AccelCfgType    = mk_accel_cfg_write(DataAddrType, DataType)
+    AccelMemWrType  = mk_accel_mem_wr_req(DataAddrType, DataType)
+    AccelMemRdType  = mk_accel_mem_rd_resp(DataAddrType, DataType)
+
+    s.dut = NoCAccelWrapperRTL(InterCgraPktType, 2, 2,
+                               controller2addr_map, idTo2d_map,
+                               num_noc_vcs = num_noc_vcs)
+    s.dut.node_id //= node_id
+
+    s.src_from_noc = [TestSrcRTL(InterCgraPktType, from_noc_pkts[v])
+                      for v in range(num_noc_vcs)]
+    s.sink_to_noc  = [TestSinkRTL(InterCgraPktType, to_noc_pkts[v])
+                      for v in range(num_noc_vcs)]
+    for v in range(num_noc_vcs):
+      s.src_from_noc[v].send         //= s.dut.recv_from_inter_cgra_noc[v]
+      s.dut.send_to_inter_cgra_noc[v] //= s.sink_to_noc[v].recv
+
+    s.src_rd_req = TestSrcRTL(DataAddrType, rd_req_msgs)
+    s.src_wr_req = TestSrcRTL(AccelMemWrType, wr_req_msgs)
+    s.src_done   = TestSrcRTL(b1, done_msgs)
+    s.src_rd_req.send //= s.dut.recv_mem_rd_req
+    s.src_wr_req.send //= s.dut.recv_mem_wr_req
+    s.src_done.send   //= s.dut.recv_done
+
+    s.sink_cfg_write = TestSinkRTL(AccelCfgType, expected_cfg_writes,
+                                   initial_delay = cfg_sink_initial_delay)
+    s.sink_launch    = TestSinkRTL(b1, expected_launches)
+    s.sink_rd_resp   = TestSinkRTL(AccelMemRdType, expected_rd_resps)
+    s.dut.send_cfg_write   //= s.sink_cfg_write.recv
+    s.dut.send_launch      //= s.sink_launch.recv
+    s.dut.send_mem_rd_resp //= s.sink_rd_resp.recv
+
+  def done(s):
+    return (all(src.done() for src in s.src_from_noc) and
+            all(sink.done() for sink in s.sink_to_noc) and
+            s.src_rd_req.done() and s.src_wr_req.done() and
+            s.src_done.done() and s.sink_cfg_write.done() and
+            s.sink_launch.done() and s.sink_rd_resp.done())
+
+  def line_trace(s):
+    return s.dut.line_trace()
+
+
+VC_ADDR_MAP = {0: [0, 31], 1: [32, 63], 2: [64, 95], 3: [96, 127]}
+VC_ID_TO_2D = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
+
+
+def test_noc_accel_wrapper_3vc_class_routing(cmdline_opts):
+  """With 3 VCs, Ctrl rides VC0, Req VC1, Resp VC2, and a stray memory
+  request on VC1 is drained."""
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+  AccelCfgType   = mk_accel_cfg_write(DataAddrType, DataType)
+  AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
+  AccelMemWrType = mk_accel_mem_wr_req(DataAddrType, DataType)
+
+  from_noc = [
+      # VC0: control.
+      [PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+               PayloadType(CMD_CONFIG, DataType(16, 1), 2, CtrlType(), 0, 0)),
+       PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+               PayloadType(CMD_LAUNCH, DataType(0, 0), 0, CtrlType(), 0, 0))],
+      # VC1: a memory request an accelerator never serves (drained).
+      [PktType(1, 3, 1, 0, 1, 1, 0, 0, 0, 0, 1,
+               PayloadType(CMD_LOAD_REQUEST, DataType(), 9, CtrlType(), 0, 0))],
+      # VC2: load response.
+      [PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 2,
+               PayloadType(CMD_LOAD_RESPONSE, DataType(42, 1), 70, CtrlType(), 0, 0))],
+  ]
+  to_noc = [
+      # VC0: CMD_COMPLETE to the CPU node, after the store left VC1.
+      [PktType(3, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
+               PayloadType(CMD_COMPLETE, DataType(), 0, CtrlType(), 0, 0))],
+      # VC1: load then store, address-routed, vc_id = 1.
+      [PktType(3, 2, 1, 1, 0, 1, 0, 0, 0, 0, 1,
+               PayloadType(CMD_LOAD_REQUEST, DataType(), 70, CtrlType(), 0, 0)),
+       PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1,
+               PayloadType(CMD_STORE_REQUEST, DataType(123, 1), 40, CtrlType(), 0, 0))],
+      # VC2: an accelerator never sends responses.
+      [],
+  ]
+  th = VcTestHarness(
+      PktType, 3, VC_ADDR_MAP, VC_ID_TO_2D, 3, from_noc, to_noc,
+      expected_cfg_writes = [AccelCfgType(2, DataType(16, 1))],
+      expected_launches   = [b1(1)],
+      expected_rd_resps   = [AccelMemRdType(70, DataType(42, 1))],
+      rd_req_msgs         = [DataAddrType(70)],
+      wr_req_msgs         = [AccelMemWrType(40, DataType(123, 1))],
+      done_msgs           = [b1(1)],
+  )
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)
+
+
+def test_noc_accel_wrapper_2vc_class_routing(cmdline_opts):
+  """With 2 VCs, Ctrl and Req share VC0 and Resp rides VC1 (the
+  ControllerRTL 2-VC mapping)."""
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+  AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
+  AccelMemWrType = mk_accel_mem_wr_req(DataAddrType, DataType)
+
+  from_noc = [
+      [PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+               PayloadType(CMD_LAUNCH, DataType(0, 0), 0, CtrlType(), 0, 0))],
+      [PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 1,
+               PayloadType(CMD_LOAD_RESPONSE, DataType(7, 1), 66, CtrlType(), 0, 0))],
+  ]
+  to_noc = [
+      # Store first (it gates CMD_COMPLETE), then the completion; both on VC0.
+      [PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+               PayloadType(CMD_STORE_REQUEST, DataType(5, 1), 33, CtrlType(), 0, 0)),
+       PktType(3, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
+               PayloadType(CMD_COMPLETE, DataType(), 0, CtrlType(), 0, 0))],
+      [],
+  ]
+  th = VcTestHarness(
+      PktType, 2, VC_ADDR_MAP, VC_ID_TO_2D, 3, from_noc, to_noc,
+      expected_cfg_writes = [],
+      expected_launches   = [b1(1)],
+      expected_rd_resps   = [AccelMemRdType(66, DataType(7, 1))],
+      rd_req_msgs         = [],
+      wr_req_msgs         = [AccelMemWrType(33, DataType(5, 1))],
+      done_msgs           = [b1(1)],
+  )
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)
+
+
+def test_noc_accel_wrapper_3vc_resp_bypasses_blocked_ctrl(cmdline_opts):
+  """A stalled CSR sink backs up the Ctrl VC only: load responses on the
+  Resp VC are still delivered long before the CSR writes drain."""
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+  AccelCfgType   = mk_accel_cfg_write(DataAddrType, DataType)
+  AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
+
+  num_cfg  = 6
+  cfg_wait = 80
+  from_noc = [
+      [PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+               PayloadType(CMD_CONFIG, DataType(i, 1), i, CtrlType(), 0, 0))
+       for i in range(num_cfg)],
+      [],
+      [PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 2,
+               PayloadType(CMD_LOAD_RESPONSE, DataType(100 + i, 1), 64 + i,
+                           CtrlType(), 0, 0))
+       for i in range(4)],
+  ]
+  th = VcTestHarness(
+      PktType, 3, VC_ADDR_MAP, VC_ID_TO_2D, 3, from_noc, [[], [], []],
+      expected_cfg_writes = [AccelCfgType(i, DataType(i, 1)) for i in range(num_cfg)],
+      expected_launches   = [],
+      expected_rd_resps   = [AccelMemRdType(64 + i, DataType(100 + i, 1))
+                             for i in range(4)],
+      rd_req_msgs         = [],
+      wr_req_msgs         = [],
+      done_msgs           = [],
+      cfg_sink_initial_delay = cfg_wait,
+  )
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  th.elaborate()
+  th.apply(DefaultPassGroup())
+  th.sim_reset()
+
+  resp_done_cycle = None
+  ncycles = 0
+  while not th.done() and ncycles < 300:
+    th.sim_tick()
+    ncycles += 1
+    if resp_done_cycle is None and th.sink_rd_resp.done():
+      resp_done_cycle = ncycles
+  assert ncycles < 300, "Simulation timed out."
+  assert resp_done_cycle is not None and resp_done_cycle < cfg_wait // 2, \
+      f"Resp VC was blocked by the Ctrl VC (responses done at {resp_done_cycle})."
