@@ -1,8 +1,8 @@
 """
 ==========================================================================
-MultiHopLinks_test.py
+ExpressLinks_test.py
 ==========================================================================
-Checks how ArchParser builds links between non-adjacent tiles ("multi-hop
+Checks how ArchParser builds links between non-adjacent tiles ("express
 links"): port assignment, the mesh/king-mesh base topology, and the per-tile
 port limit that Neura enforces with the same rule.
 """
@@ -54,9 +54,9 @@ def test_mesh_base_topology_has_no_diagonals(tmp_path):
   assert len(tile_links(king)) == 40
 
 
-def test_multi_hop_link_ports(tmp_path):
-  # Neura's test/arch_spec/architecture_multi_hop_links.yaml: a 4x4 mesh with no
-  # links between columns 1 and 2, and multi-hop links (x,y) <-> (x+2,y).
+def test_express_link_ports(tmp_path):
+  # Neura's test/arch_spec/architecture_express_links.yaml: a 4x4 mesh with no
+  # links between columns 1 and 2, and express links (x,y) <-> (x+2,y).
   overrides = []
   for y in range(4):
     overrides += [link((1, y), (2, y), False), link((2, y), (1, y), False)]
@@ -64,8 +64,8 @@ def test_multi_hop_link_ports(tmp_path):
       overrides += [link((x, y), (x + 2, y)), link((x + 2, y), (x, y))]
   cgra = ArchParser(write_arch(tmp_path, 4, 4, overrides, "mesh")).parse_cgras()[0][0]
 
-  # (0,0) uses E and N, and W/S are reserved: the multi-hop link takes port 4.
-  # (1,0)'s E port is free, so its +2 multi-hop link takes it; (2,0) likewise
+  # (0,0) uses E and N, and W/S are reserved: the express link takes port 4.
+  # (1,0)'s E port is free, so its +2 express link takes it; (2,0) likewise
   # takes W for its -2 link. (3,0) uses W and N, and E/S are reserved.
   assert cgra.port_maps[(0, 0)] == {"X2Y0": PORT_INDEX_NORTHWEST}
   assert cgra.port_maps[(1, 0)] == {"X2Y0": PORT_INDEX_EAST}
@@ -87,7 +87,7 @@ def test_multi_hop_link_ports(tmp_path):
 
 
 def test_port_limit_at_eight(tmp_path):
-  # The mesh corner (0,0) uses E and N, and W/S are reserved. Four multi-hop links
+  # The mesh corner (0,0) uses E and N, and W/S are reserved. Four express links
   # use the remaining four ports.
   overrides = [link((0, 0), (2, 0)), link((0, 0), (0, 2)),
                link((0, 0), (2, 2)), link((3, 3), (0, 0))]
@@ -103,7 +103,7 @@ def test_port_limit_at_eight(tmp_path):
 
 def test_port_limit_from_arch_file(tmp_path):
   # cgra_defaults.max_ports_per_tile lowers the limit: with 6 ports, the
-  # corner (E, N, reserved W/S) takes two multi-hop links but not a third.
+  # corner (E, N, reserved W/S) takes two express links but not a third.
   overrides = [link((0, 0), (2, 0)), link((0, 0), (0, 2))]
   cgra = ArchParser(write_arch(tmp_path, 4, 4, overrides, "mesh",
                                max_ports = 6)).parse_cgras()[0][0]
@@ -134,7 +134,7 @@ def test_king_mesh_interior_tile_is_full(tmp_path):
 
 def test_adjacent_link_override_uses_compass_ports(tmp_path):
   # Adds back one diagonal of a mesh: it takes the compass ports, not a
-  # multi-hop port.
+  # express port.
   cgra = ArchParser(write_arch(tmp_path, 3, 3, [link((0, 0), (1, 1))], "mesh")).parse_cgras()[0][0]
   assert tile_links(cgra)[((0, 0), (1, 1))] == (PORT_INDEX_NORTHEAST, PORT_INDEX_SOUTHWEST)
   assert cgra.port_maps == {}
@@ -157,7 +157,7 @@ def test_disabled_tile_keeps_its_links_ports(tmp_path):
                                                 PORT_INDEX_NORTH, PORT_INDEX_SOUTH)
 
 
-def test_multi_hop_link_added_then_removed(tmp_path):
+def test_express_link_added_then_removed(tmp_path):
   overrides = [link((0, 0), (2, 0)), link((0, 0), (2, 0), False)]
   cgra = ArchParser(write_arch(tmp_path, 3, 3, overrides, "mesh")).parse_cgras()[0][0]
   assert ((0, 0), (2, 0)) not in tile_links(cgra)

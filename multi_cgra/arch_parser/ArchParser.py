@@ -202,7 +202,7 @@ class ArchParser:
                         override["existence"],
                     )
 
-        # Assigns ports to multi-hop links and checks the per-tile port limit.
+        # Assigns ports to express links and checks the per-tile port limit.
         for row in cgras:
             for cgra in row:
                 cgra.finalizeLinks()
