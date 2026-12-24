@@ -5,7 +5,25 @@ from ...lib.util.cgra.Tile import Tile
 from .ParamCGRA import ParamCGRA
 from ...lib.util.common import MAX_TILE_PORTS
 from ...lib.util.cgra.cgra_helper import *
+from ..Im2colNoCNodeRTL import Im2colNoCNodeRTL
 import copy
+
+
+# Registry mapping YAML `accel_kind` names to pluggable NoC node factories.
+ACCEL_NODE_REGISTRY = {
+    "im2col": Im2colNoCNodeRTL,
+}
+
+
+def register_accel_node(kind: str, factory):
+    """Registers a custom NoC accelerator node factory under `kind`.
+
+    The factory is called as
+    `factory(NocPktType, rows, cols, controller2addr_map, idTo2d_map,
+    num_noc_vcs = N)` and must expose the same NoC interface shape as
+    ControllerRTL: scalar recv/send_to_inter_cgra_noc when N == 1, per-VC
+    lists otherwise (see NoCAccelWrapperRTL)."""
+    ACCEL_NODE_REGISTRY[kind] = factory
 
 
 class ArchParser:
@@ -22,6 +40,40 @@ class ArchParser:
         self.num_cgras = self.cgra_rows * self.cgra_columns
         # map of cgra_id to its shape: (per_cgra_rows, per_cgra_columns)
         self.id2shape_map = None
+
+    def parse_accel_nodes(self) -> dict[int, dict]:
+        """Parses `node_overrides` entries with `node_type: accelerator`."""
+        accel_nodes = {}
+        for override in self.yaml_data.get("node_overrides", []):
+            if override.get("node_type", "cgra") != "accelerator":
+                continue
+            node_id = override["cgra_y"] * self.cgra_columns + override["cgra_x"]
+            assert node_id != 0, "Node 0 must be a CGRA (CPU entry point)."
+            accel_nodes[node_id] = {
+                "cgra_x": override["cgra_x"],
+                "cgra_y": override["cgra_y"],
+                "accel_kind": override["accel_kind"],
+                "ops": override.get("ops", []),
+                "csr_map": override.get("csr_map", {}),
+                "data_mode": override.get("data_mode", "noc_spm"),
+            }
+        return accel_nodes
+
+    def build_node_factories(self, extra_registry = None) -> dict:
+        """Resolves parsed accelerator nodes to `id2node_factory` for MeshMultiCgraTemplateRTL."""
+        registry = dict(ACCEL_NODE_REGISTRY)
+        if extra_registry:
+            registry.update(extra_registry)
+        factories = {}
+        for node_id, spec in self.parse_accel_nodes().items():
+            kind = spec["accel_kind"]
+            if kind not in registry:
+                raise KeyError(
+                    f"Unknown accel_kind '{kind}' for node {node_id}. "
+                    f"Registered kinds: {sorted(registry.keys())}"
+                )
+            factories[node_id] = registry[kind]
+        return factories
 
     def parse_dataSPM(self) -> dict[int, DataSPM]:
         if self.id2shape_map is None:
@@ -131,14 +183,22 @@ class ArchParser:
             id2validLinks[id] = links0
             id2validTiles[id] = tiles0_flat
 
-        # Iterates id2validTiles to enable boundary ports
+        accel_nodes = self.parse_accel_nodes()
+        # Iterates id2validTiles to enable boundary ports (treat accelerator
+        # nodes as (0, 0) so adjacent CGRAs disable boundary ports facing them).
+        boundary_shape_map = {
+            cid: (0, 0) if cid in accel_nodes else shape
+            for cid, shape in id2shape_map.items()
+        }
         for cgra_id, tiles_flat in id2validTiles.items():
+            if cgra_id in accel_nodes:
+                continue
             configure_boundary_ports(
                 cgra_id,
                 tiles_flat,
                 self.cgra_rows,
                 self.cgra_columns,
-                id2shape_map,
+                boundary_shape_map,
             )
 
         id2dataSPM = self.parse_dataSPM()
