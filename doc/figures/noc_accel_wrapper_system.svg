@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 712" width="824" height="712" role="img">
-  <title>NoCAccelWrapperRTL in the system: mesh placement and Im2col integration</title>
-  <desc>(a) A 2x2 MeshMultiCgraTemplateRTL where node 1 is an Im2colNoCNodeRTL instead of a CGRA; the CPU configures and launches it through CGRA 0, it loads and stores to CGRA SPM banks over the NoC, and reports CMD_COMPLETE back to the CPU. (b) Im2colNoCNodeRTL is NoCAccelWrapperRTL (NoC side) plus Im2colCoreRTL (compute side) connected by six val/rdy ports.</desc>
+  <title>NoCAccelWrapperRTL in the system: mesh placement, Im2col integration, shared NoCNiRTL</title>
+  <desc>(a) A 2x2 MeshMultiCgraTemplateRTL where node 1 is an Im2colNoCNodeRTL instead of a CGRA; the CPU configures and launches it through CGRA 0, it loads and stores to CGRA SPM banks over the NoC, and reports CMD_COMPLETE back to the CPU. (b) Im2colNoCNodeRTL is NoCAccelWrapperRTL (NoC side) plus Im2colCoreRTL (compute side) connected by six val/rdy ports. (c) CGRA and accelerator nodes both instantiate the shared NoCNiRTL network interface and differ only in their personality.</desc>
   <defs>
 <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/></marker>
 <marker id="arrow_000000_xs_start" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#000000"/></marker>
@@ -24,28 +24,36 @@
   <line x1="156" y1="272" x2="178" y2="294" stroke="#bdbdbd" stroke-width="2.4"/>
   <line x1="301" y1="272" x2="323" y2="294" stroke="#bdbdbd" stroke-width="2.4"/>
   <rect x="60" y="70" width="96" height="72" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
-  <text x="108.0" y="86" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 0</text>
-  <text x="108.0" y="101" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">tiles + SPM bank 0</text>
-  <rect x="64" y="116" width="88" height="22" fill="#ffffff" stroke="#004455" stroke-width="0.9"/>
-  <text x="108.0" y="130.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">ControllerRTL</text>
+  <text x="108" y="85" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 0</text>
+  <text x="108" y="98" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">tiles + SPM bank 0</text>
+  <rect x="64" y="104" width="88" height="16" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="108" y="115.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">ControllerRTL</text>
+  <rect x="64" y="122" width="88" height="16" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="108" y="133.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">NoCNiRTL</text>
   <rect x="205" y="70" width="96" height="72" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
-  <text x="253.0" y="86" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Node 1</text>
-  <text x="253.0" y="101" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">Im2colCoreRTL</text>
-  <rect x="209" y="116" width="88" height="22" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
-  <text x="253.0" y="130.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">NoCAccelWrapperRTL</text>
+  <text x="253" y="85" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Node 1</text>
+  <text x="253" y="98" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">Im2colCoreRTL</text>
+  <rect x="209" y="104" width="88" height="16" fill="#fffbd7" stroke="#544300" stroke-width="0.9"/>
+  <text x="253" y="115.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">NoCAccelWrapperRTL</text>
+  <rect x="209" y="122" width="88" height="16" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="253" y="133.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">NoCNiRTL</text>
   <rect x="60" y="200" width="96" height="72" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
-  <text x="108.0" y="216" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 2</text>
-  <text x="108.0" y="231" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">tiles + SPM bank 2</text>
-  <rect x="64" y="246" width="88" height="22" fill="#ffffff" stroke="#004455" stroke-width="0.9"/>
-  <text x="108.0" y="260.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">ControllerRTL</text>
+  <text x="108" y="215" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 2</text>
+  <text x="108" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">tiles + SPM bank 2</text>
+  <rect x="64" y="234" width="88" height="16" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="108" y="245.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">ControllerRTL</text>
+  <rect x="64" y="252" width="88" height="16" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="108" y="263.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">NoCNiRTL</text>
   <rect x="205" y="200" width="96" height="72" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
-  <text x="253.0" y="216" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 3</text>
-  <text x="253.0" y="231" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">tiles + SPM bank 3</text>
-  <rect x="209" y="246" width="88" height="22" fill="#ffffff" stroke="#004455" stroke-width="0.9"/>
-  <text x="253.0" y="260.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">ControllerRTL</text>
+  <text x="253" y="215" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 3</text>
+  <text x="253" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">tiles + SPM bank 3</text>
+  <rect x="209" y="234" width="88" height="16" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="253" y="245.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">ControllerRTL</text>
+  <rect x="209" y="252" width="88" height="16" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="253" y="263.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">NoCNiRTL</text>
   <rect x="4" y="114" width="44" height="26" fill="#f2f2f2" stroke="#000000" stroke-width="1.1"/>
   <text x="26" y="131" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">CPU</text>
-  <path d="M 48,127 L 64,127" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)" marker-start="url(#arrow_000000_xs_start)"/>
+  <path d="M 48,112 L 64,112" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)" marker-start="url(#arrow_000000_xs_start)"/>
   <rect x="170" y="156" width="16" height="16" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
   <text x="178" y="167.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">R</text>
   <rect x="315" y="156" width="16" height="16" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
@@ -54,43 +62,46 @@
   <text x="178" y="297.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">R</text>
   <rect x="315" y="286" width="16" height="16" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
   <text x="323" y="297.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">R</text>
-  <text x="190" y="320" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#555555" text-anchor="middle" font-style="italic">MeshNetworkRTL: all links identical, any packet type on any link</text>
+  <text x="190" y="318" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#555555" text-anchor="middle" font-style="italic">MeshNetworkCreditRTL (#401): every link carries 3 VCs</text>
+  <text x="190" y="329" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#555555" text-anchor="middle" font-style="italic">(VC0 ctrl, VC1 req, VC2 resp) for every node type</text>
   <path d="M 301,70 L 416,22" fill="none" stroke="#8c8c8c" stroke-width="0.8" stroke-linejoin="miter" stroke-dasharray="3,2"/>
   <path d="M 301,142 L 416,292" fill="none" stroke="#8c8c8c" stroke-width="0.8" stroke-linejoin="miter" stroke-dasharray="3,2"/>
-  <rect x="40" y="331" width="276.45" height="12" fill="#fffbd7" stroke="#544300" stroke-width="0.8"/>
-  <text x="178.225" y="340" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">#365  MeshMultiCgraTemplateRTL(id2node_factory={1: Im2col})</text>
-  <text x="176" y="360" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(a) System view: the wrapper makes an accelerator a mesh node</text>
+  <rect x="40" y="337" width="276.45" height="12" fill="#fffbd7" stroke="#544300" stroke-width="0.8"/>
+  <text x="178.225" y="346" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">#365  MeshMultiCgraTemplateRTL(id2node_factory={1: Im2col})</text>
+  <text x="176" y="364" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(a) System view: every node = NoCNiRTL + personality</text>
   <line x1="360" y1="8" x2="360" y2="300" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
   <g transform="translate(44,0)">
   <rect x="372" y="12" width="398" height="280" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
   <text x="380" y="27" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start" font-weight="bold">Im2colNoCNodeRTL</text>
   <rect x="484" y="18" width="26.2" height="12" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
   <text x="497.1" y="27" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">#366</text>
-  <rect x="390" y="36" width="162" height="248" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <rect x="390" y="36" width="162" height="248" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
   <text x="471" y="51" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCAccelWrapperRTL</text>
-  <rect x="453" y="57" width="26.2" height="12" fill="#ffffff" stroke="#004455" stroke-width="0.8"/>
-  <text x="466.1" y="66" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">#364</text>
-  <rect x="400" y="76" width="142" height="22" fill="#fffbd7" stroke="#544300" stroke-width="0.9"/>
-  <text x="471.0" y="90.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">ctrl_in_q → cfg / launch</text>
-  <rect x="400" y="104" width="142" height="22" fill="#fffbd7" stroke="#544300" stroke-width="0.9"/>
-  <text x="471.0" y="118.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">resp_in_q (LOAD_RESP)</text>
-  <rect x="400" y="144" width="142" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
-  <text x="471.0" y="158.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">3×1 Xbar: ld / st / done</text>
-  <rect x="400" y="184" width="122" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
-  <text x="461.0" y="198.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">addr2controller LUT</text>
-  <rect x="400" y="210" width="122" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
-  <text x="461.0" y="224.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">idTo2d (x, y) LUT</text>
-  <rect x="400" y="248" width="142" height="22" fill="#ecffd7" stroke="#2b5400" stroke-width="0.9"/>
-  <text x="471.0" y="262.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">store drain (pending cnt)</text>
-  <path d="M 450,184 L 450,166" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
-  <text x="455" y="178" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="start">pkt dst</text>
-  <path d="M 532,248 L 532,166" fill="none" stroke="#2b5400" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_2b5400_xs)"/>
-  <text x="527" y="242" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#2b5400" text-anchor="end">gate</text>
-  <path d="M 356,101 L 394,101 L 394,87 L 400,87" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
-  <path d="M 394,101 L 394,115 L 400,115" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
-  <text x="348" y="104" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="end">NoC in</text>
-  <path d="M 400,155 L 356,155" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
-  <text x="348" y="158" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="end">NoC out</text>
+  <rect x="458" y="55" width="26.2" height="12" fill="#ffffff" stroke="#544300" stroke-width="0.8"/>
+  <text x="471.1" y="64" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">#364</text>
+  <rect x="396" y="72" width="150" height="72" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
+  <text x="471" y="85" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCNiRTL (shared, #401)</text>
+  <text x="402" y="99" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">per-VC ingress, ctrl / resp queues</text>
+  <text x="402" y="111" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">per-VC egress Xbar (ld, st | done)</text>
+  <text x="402" y="123" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">addr2controller + idTo2d LUTs</text>
+  <text x="402" y="135" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">header encode, store_egress_fire</text>
+  <path d="M 356,96 L 396,96" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  <text x="348" y="99" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="end">NoC in</text>
+  <path d="M 396,122 L 356,122" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  <text x="348" y="125" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="end">NoC out</text>
+  <text x="348" y="137" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="end" font-style="italic">(per VC)</text>
+  <path d="M 440,144 L 440,158" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  <path d="M 502,158 L 502,144" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  <text x="436" y="154" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="end">ctrl, resp</text>
+  <text x="506" y="154" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="start">ld, st, done</text>
+  <rect x="396" y="160" width="150" height="118" fill="#fffbd7" stroke="#544300" stroke-width="1.0"/>
+  <text x="471" y="173" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">accelerator personality</text>
+  <text x="402" y="189" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">CONFIG / LAUNCH decode</text>
+  <text x="402" y="205" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">LOAD_RESP → mem_rd_resp</text>
+  <text x="402" y="221" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">ld / st / done packet build</text>
+  <text x="402" y="237" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">other cmds drained</text>
+  <rect x="402" y="248" width="138" height="22" fill="#ecffd7" stroke="#2b5400" stroke-width="0.9"/>
+  <text x="471" y="262.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">store drain gates done</text>
   <rect x="656" y="36" width="104" height="248" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
   <text x="708" y="51" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Im2colCoreRTL</text>
   <text x="708" y="64" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">NoC-agnostic</text>
@@ -106,73 +117,74 @@
   <text x="708" y="216" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">ox→oy→kx→ky</text>
   <text x="708" y="252" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">val/rdy only, no</text>
   <text x="708" y="264" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">packet / NoC logic</text>
-  <path d="M 552,86 L 656,86" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
-  <text x="604" y="83" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle">cfg_write (addr, data)</text>
-  <path d="M 552,112 L 656,112" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
-  <text x="604" y="109" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle">launch</text>
-  <path d="M 552,138 L 656,138" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
-  <text x="604" y="135" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#004455" text-anchor="middle">mem_rd_resp</text>
-  <path d="M 656,176 L 552,176" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
-  <text x="604" y="173" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#004455" text-anchor="middle">mem_rd_req (addr)</text>
-  <path d="M 656,202 L 552,202" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
-  <text x="604" y="199" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#004455" text-anchor="middle">mem_wr_req (addr, data)</text>
-  <path d="M 656,228 L 552,228" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
-  <text x="604" y="225" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle">done</text>
-  <text x="604" y="262" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">6 val/rdy ports</text>
-  <text x="604" y="274" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">wired 1:1 with //=</text>
+  <path d="M 546,180 L 656,180" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+  <text x="601" y="177" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle">cfg_write (addr, data)</text>
+  <path d="M 546,199 L 656,199" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+  <text x="601" y="196" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle">launch</text>
+  <path d="M 546,218 L 656,218" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <text x="601" y="215" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#004455" text-anchor="middle">mem_rd_resp</text>
+  <path d="M 656,237 L 546,237" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <text x="601" y="234" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#004455" text-anchor="middle">mem_rd_req (addr)</text>
+  <path d="M 656,256 L 546,256" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <text x="601" y="253" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#004455" text-anchor="middle">mem_wr_req (addr, data)</text>
+  <path d="M 656,275 L 546,275" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+  <text x="601" y="272" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle">done</text>
+  <text x="604" y="84" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">6 val/rdy ports</text>
+  <text x="604" y="96" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">wired 1:1 with //=</text>
   </g>
   <g transform="translate(44,0)">
-  <text x="568" y="310" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(b) Inside Node 1: wrapper (NoC side) + core (compute side)</text>
+  <text x="568" y="310" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(b) Inside Node 1: wrapper (NoCNiRTL + personality) + core</text>
   <circle cx="372" cy="331" r="6" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
   <text x="372" y="334" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">1</text>
-  <text x="384" y="334" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">CPU → CGRA 0 Controller ⇒ node 1 wrapper: CMD_CONFIG ×7, CMD_LAUNCH</text>
+  <text x="384" y="334" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">CPU → CGRA 0 Controller ⇒ node 1: CMD_CONFIG ×7, CMD_LAUNCH</text>
   <circle cx="372" cy="345" r="6" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
   <text x="372" y="348" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">2</text>
-  <text x="384" y="348" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">node 1 wrapper ⇒ CGRA 3 Controller → SPM: CMD_LOAD_REQUEST</text>
+  <text x="384" y="348" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">node 1 ⇒ CGRA 3 Controller → SPM: CMD_LOAD_REQUEST</text>
   <circle cx="372" cy="359" r="6" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
   <text x="372" y="362" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">3</text>
-  <text x="384" y="362" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">SPM → CGRA 3 Controller ⇒ node 1 wrapper: CMD_LOAD_RESPONSE</text>
+  <text x="384" y="362" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">SPM → CGRA 3 Controller ⇒ node 1: CMD_LOAD_RESPONSE</text>
   <circle cx="372" cy="373" r="6" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
   <text x="372" y="376" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">4</text>
-  <text x="384" y="376" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">node 1 wrapper ⇒ CGRA 3 Controller → SPM: CMD_STORE_REQUEST</text>
+  <text x="384" y="376" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">node 1 ⇒ CGRA 3 Controller → SPM: CMD_STORE_REQUEST</text>
   <circle cx="372" cy="387" r="6" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
   <text x="372" y="390" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">5</text>
-  <text x="384" y="390" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">node 1 wrapper ⇒ CGRA 0 Controller → CPU: CMD_COMPLETE</text>
+  <text x="384" y="390" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">node 1 ⇒ CGRA 0 Controller → CPU: CMD_COMPLETE</text>
   <text x="372" y="412" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start" font-style="italic">⇒ = over the mesh: routers pick the hops from dst; no link is reserved for any step.</text>
-  <text x="372" y="425" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start" font-style="italic">The wrapper is the accelerator's NI, as ControllerRTL is the CGRA's NI.</text>
+  <text x="372" y="425" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start" font-style="italic">Both node types talk to the mesh through the same NoCNiRTL.</text>
   <text x="372" y="438" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start" font-style="italic">Any accelerator exposing the same 6 ports reuses the wrapper unchanged.</text>
   <text x="372" y="451" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start" font-style="italic">#367 adds an optional stream port; #368 places it via YAML node_overrides.</text>
   </g>
   <line x1="8" y1="476" x2="816" y2="476" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
   <rect x="16" y="490" width="250" height="150" fill="#e8f6ff" stroke="#004455" stroke-width="1.25"/>
-  <text x="141.0" y="507" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Only in ControllerRTL (CGRA)</text>
-  <text x="141.0" y="520" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">CGRA-specific control + memory home</text>
+  <text x="141" y="507" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">ControllerRTL personality (CGRA)</text>
+  <text x="141" y="520" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">CGRA-specific control + memory home</text>
   <text x="26" y="540" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• CPU port + CPU cmd demux (node 0 only)</text>
   <text x="26" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• serves NoC LOAD / STORE into local SPM</text>
   <text x="26" y="570" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• CMD_CONFIG → ctrl ring → tile ctrl mem</text>
   <text x="26" y="585" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• DMA cmds, global reduce, legacy im2col</text>
   <text x="26" y="600" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• intra-CGRA tile ↔ NoC bridge queues</text>
   <rect x="287" y="490" width="250" height="150" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
-  <text x="412.0" y="507" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Shared NI functions</text>
-  <text x="412.0" y="520" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">same job, written twice today</text>
-  <text x="297" y="540" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• ingress: decode cmd → per-class paths</text>
-  <text x="297" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• addr2controller LUT: addr → home node</text>
-  <text x="297" y="570" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• idTo2d LUT: node id → (x, y)</text>
-  <text x="297" y="585" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• packet encode: src/dst/xy/vc fields</text>
-  <text x="297" y="600" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• N:1 egress Xbar (CGRA 7:1, accel 3:1)</text>
-  <text x="297" y="615" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• CMD_COMPLETE back to the CPU's node</text>
+  <text x="412" y="507" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCNiRTL (noc/, #401)</text>
+  <text x="412" y="520" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">one module, instantiated by every node</text>
+  <text x="297" y="540" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• class → VC map (1 / 2 / 3 VCs)</text>
+  <text x="297" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• per-VC ingress decode + optional queues</text>
+  <text x="297" y="570" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• per-VC egress arbitration (Xbar)</text>
+  <text x="297" y="585" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• addr2controller LUT: addr → home node</text>
+  <text x="297" y="600" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• idTo2d LUT + src / dst header encode</text>
+  <text x="297" y="615" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• store_egress_fire for store drain</text>
   <rect x="558" y="490" width="250" height="150" fill="#fffbd7" stroke="#544300" stroke-width="1.25"/>
-  <text x="683.0" y="507" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Only in NoCAccelWrapperRTL</text>
-  <text x="683.0" y="520" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">accelerator socket, memory master only</text>
+  <text x="683" y="507" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCAccelWrapperRTL personality</text>
+  <text x="683" y="520" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">accelerator socket, memory master only</text>
   <text x="568" y="540" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• cfg_write / launch / done ports</text>
   <text x="568" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• CMD_CONFIG = CSR[data_addr] write</text>
-  <text x="568" y="570" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• issues LOAD / STORE, has no SPM to serve</text>
-  <text x="568" y="585" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• split ctrl / resp ingress queues (no HOL)</text>
-  <text x="568" y="600" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• store drain gates CMD_COMPLETE</text>
-  <text x="568" y="615" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• optional stream port (#367)</text>
-  <path d="M 266,565 L 287,565" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" stroke-dasharray="3,2"/>
-  <path d="M 537,565 L 558,565" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" stroke-dasharray="3,2"/>
-  <text x="412" y="662" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-style="italic">Proposal: extract the shared column into one NoC NI module; CGRA, accelerator and future CPU / host / memory nodes</text>
-  <text x="412" y="676" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-style="italic">= NI + node-specific personality, so every node type plugs into the mesh the same way.</text>
-  <text x="412" y="698" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(c) ControllerRTL vs NoCAccelWrapperRTL: both are a node's network interface (NI)</text>
+  <text x="568" y="570" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• issues LOAD / STORE, drains incoming req</text>
+  <text x="568" y="585" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• CMD_COMPLETE only after store drain</text>
+  <text x="568" y="600" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">• optional stream port (#367)</text>
+  <path d="M 266,565 L 287,565" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  <text x="276.5" y="559" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle">uses</text>
+  <path d="M 558,565 L 537,565" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  <text x="547.5" y="559" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle">uses</text>
+  <text x="412" y="662" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-style="italic">CGRA node = NoCNiRTL + ControllerRTL personality;  accelerator node = NoCNiRTL + NoCAccelWrapperRTL personality.</text>
+  <text x="412" y="676" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-style="italic">Future CPU / host / memory nodes plug into the mesh the same way: NoCNiRTL + their own personality.</text>
+  <text x="412" y="698" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(c) Every mesh node = shared NoCNiRTL (network interface) + node-specific personality</text>
 </svg>
