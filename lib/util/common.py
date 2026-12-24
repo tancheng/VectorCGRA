@@ -18,7 +18,7 @@ PORT_INDEX_SOUTHWEST = 7
 PORT_INDEX_DIRECTION_COUNTS = 8
 
 # A tile has PORT_INDEX_DIRECTION_COUNTS data ports. Links between
-# non-adjacent tiles ("skip links") take ports their tile leaves unused, so the
+# non-adjacent tiles ("multi-hop links") take ports their tile leaves unused, so the
 # number of distinct neighbor offsets a tile links to is capped. The cap comes
 # from the architecture file (cgra_defaults.max_ports_per_tile, which Neura and
 # CGRA-Flow read too); this is its default and its upper bound.

@@ -1,4 +1,4 @@
-# A 3x3 mesh CGRA with skip links: tile (0,y) and tile (2,y) of every row are
+# A 3x3 mesh CGRA with multi-hop links: tile (0,y) and tile (2,y) of every row are
 # linked in both directions, next to the regular mesh links through tile (1,y).
 multi_cgra_defaults:
   rows: 1
