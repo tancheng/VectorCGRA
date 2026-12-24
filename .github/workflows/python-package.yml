@@ -89,7 +89,7 @@ jobs:
         # Controller
         pytest ../controller/test/ControllerRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # NoC accelerator wrapper (network interface for NoC-attached accelerators).
-        pytest ../multi_cgra/test/NoCAccelWrapperRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        pytest ../multi_cgra/test/NoCAccelWrapperRTL_test.py ../multi_cgra/test/NoCAccelStream_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Heterogeneous mesh: CGRA + NoC-attached accelerator nodes.
         pytest ../multi_cgra/test/MeshMultiCgraHeteroNode_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # NoC-native im2col reference accelerator.

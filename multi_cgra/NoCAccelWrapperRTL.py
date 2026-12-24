@@ -17,23 +17,36 @@ header encoding. This file only translates between NoC packets and the
 accelerator's val/rdy ports; only its port shape (scalar vs per-VC
 list) and the informational vc_id field depend on num_noc_vcs.
 
-Inbound (NoC -> Accelerator; NoCNiRTL keeps control and response in
-separate ingress queues so a busy accelerator cannot
+Inbound (NoC -> Accelerator; NoCNiRTL keeps control, response, and
+stream in separate ingress queues so a busy accelerator cannot
 head-of-line block the other classes):
   - CMD_CONFIG           -> send_cfg_write (reg_addr=data_addr, data=data)
   - CMD_LAUNCH           -> send_launch (b1(1))
   - CMD_LOAD_RESPONSE    -> send_mem_rd_resp (addr=data_addr, data=data)
+  - CMD_STREAM_DATA      -> send_stream_data (when enable_stream_ports=True)
   CMD_CONFIG / CMD_LAUNCH are the same opcodes CGRA nodes use; the payload
   meaning is defined by the destination node (see lib/cmd_type.py). On an
   accelerator node, CMD_CONFIG carries a CSR write rather than a ctrl word.
   Any other command is drained and dropped, including memory requests
   (an accelerator never serves them).
 
+NI-reserved CSR (never forwarded to the accelerator):
+  - data_addr == all ones (see ni_stream_route_reg()): CMD_CONFIG sets the
+    outbound stream destination node to data (when enable_stream_ports);
+    silently consumed otherwise. Accelerator CSRs therefore use
+    data_addr in [0, 2**DataAddrType.nbits - 2].
+
 Outbound (Accelerator -> NoC):
   - recv_mem_rd_req (addr)        -> CMD_LOAD_REQUEST  (Req class, addr-routed)
   - recv_mem_wr_req (addr, data)  -> CMD_STORE_REQUEST (Req class, addr-routed)
   - recv_done (b1)                -> CMD_COMPLETE      (Ctrl class, to CPU node;
                                      held while stores are pending)
+  - recv_stream_data (data)       -> CMD_STREAM_DATA   (Req class, when enabled)
+
+  Stream tokens are posted writes and belong to the Req class like
+  stores. A consumer that stops draining send_stream_data backpressures
+  the Req VC toward it; a dedicated stream VC or end-to-end stream
+  credits is a follow-up.
 
 Accelerator-side contract:
   Every recv_mem_wr_req handshake belonging to a job must occur no later
@@ -70,13 +83,19 @@ from pymtl3_net.channel.ChannelRTL import ChannelRTL
 
 from ..lib.cmd_type import (CMD_COMPLETE, CMD_CONFIG, CMD_LAUNCH,
                             CMD_LOAD_REQUEST, CMD_LOAD_RESPONSE,
-                            CMD_STORE_REQUEST)
+                            CMD_STORE_REQUEST, CMD_STREAM_DATA)
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type)
 from ..lib.util.common import kVcCtrl, kVcReq, noc_vc_of_class
 from ..lib.util.data_struct_attr import (kAttrCmd, kAttrData, kAttrDataAddr,
                                          kAttrPayload, kAttrVcId)
 from ..noc.NoCNiRTL import NoCNiRTL
+
+
+def ni_stream_route_reg(DataAddrType):
+  """CSR index (data_addr) reserved by the NI for setting the outbound
+  stream destination node: the all-ones value of DataAddrType."""
+  return (1 << DataAddrType.nbits) - 1
 
 
 class NoCAccelWrapperRTL(Component):
@@ -88,6 +107,7 @@ class NoCAccelWrapperRTL(Component):
                 controller2addr_map,
                 idTo2d_map,
                 cpu_node_id = 0,
+                enable_stream_ports = False,
                 num_noc_vcs = 1):
 
     # Derived types from InterCgraPktType.
@@ -105,11 +125,16 @@ class NoCAccelWrapperRTL(Component):
     # vc_id field written into outbound packets. Informational only (the
     # mesh routes by port index), except on the legacy 1-VC
     # RingNetworkRTL, which reads it for its dateline; there the historic
-    # class values (Ctrl = 0, Req = 1) are kept.
+    # class values (Ctrl = 0, Req = 1, stream = 0) are kept.
     kFieldVcCtrl   = VcIdType(kVcCtrl if num_noc_vcs == 1 else
                               noc_vc_of_class(kVcCtrl, num_noc_vcs))
     kFieldVcReq    = VcIdType(kVcReq  if num_noc_vcs == 1 else
                               noc_vc_of_class(kVcReq, num_noc_vcs))
+    kFieldVcStream = VcIdType(0       if num_noc_vcs == 1 else
+                              noc_vc_of_class(kVcReq, num_noc_vcs))
+
+    # NI-reserved CSR index (all ones), never forwarded to the accelerator.
+    kNiRegStreamRoute = ni_stream_route_reg(DataAddrType)
 
     #---------------------------------------------------------------------
     # Interfaces
@@ -136,10 +161,14 @@ class NoCAccelWrapperRTL(Component):
     s.send_mem_rd_resp = SendIfcRTL(AccelMemRdRespType)
     s.recv_mem_wr_req  = RecvIfcRTL(AccelMemWrReqType)
 
+    if enable_stream_ports:
+      s.send_stream_data = SendIfcRTL(DataType)
+      s.recv_stream_data = RecvIfcRTL(DataType)
+
     #---------------------------------------------------------------------
     # Shared NoC network interface
     #   recv_ctrl: [0] done
-    #   recv_req:  [0] ld_req, [1] st_req
+    #   recv_req:  [0] ld_req, [1] st_req, ([2] stream)
     #   recv_resp: none (an accelerator never answers memory requests)
     # The 2-entry control and response ingress queues live in the NI.
     # Producer contract (num_noc_vcs == 1 only): every class shares one
@@ -159,13 +188,13 @@ class NoCAccelWrapperRTL(Component):
                     idTo2d_map,
                     num_noc_vcs     = num_noc_vcs,
                     num_ctrl_egress = 1,
-                    num_req_egress  = 2,
+                    num_req_egress  = 3 if enable_stream_ports else 2,
                     num_resp_egress = 0,
                     serve_ctrl      = True,
-                    serve_req       = False,
+                    serve_req       = enable_stream_ports,
                     serve_resp      = True,
                     ctrl_ingress_q  = 2,
-                    req_ingress_q   = 0,
+                    req_ingress_q   = 2 if enable_stream_ports else 0,
                     resp_ingress_q  = 2)
     s.ni.node_id //= s.node_id
 
@@ -185,6 +214,10 @@ class NoCAccelWrapperRTL(Component):
     s.rd_req_q.recv //= s.recv_mem_rd_req
     s.wr_req_q.recv //= s.recv_mem_wr_req
     s.done_q.recv   //= s.recv_done
+
+    if enable_stream_ports:
+      s.stream_out_q = ChannelRTL(DataType, latency = 1)
+      s.stream_out_q.recv //= s.recv_stream_data
 
     #---------------------------------------------------------------------
     # Plane 1: Response ingress (CMD_LOAD_RESPONSE -> send_mem_rd_resp)
@@ -210,15 +243,43 @@ class NoCAccelWrapperRTL(Component):
       s.ni.send_resp.rdy @= ~s.resp_is_ld | s.send_mem_rd_resp.rdy
 
     #---------------------------------------------------------------------
+    # Plane 1b: Stream ingress (CMD_STREAM_DATA -> send_stream_data)
+    # Memory requests that reach an accelerator are drained.
+    #---------------------------------------------------------------------
+    if enable_stream_ports:
+      s.req_is_stream = Wire(b1)
+
+      @update
+      def up_stream_in_decode():
+        s.req_is_stream @= (s.ni.send_req.msg.payload.cmd ==
+                            CmdType(CMD_STREAM_DATA))
+
+      s.send_stream_data.msg //= s.ni.send_req.msg.payload.data
+
+      @update
+      def up_stream_in_fwd():
+        s.send_stream_data.val @= s.ni.send_req.val & s.req_is_stream
+
+      @update
+      def up_stream_in_rdy():
+        s.ni.send_req.rdy @= ~s.req_is_stream | s.send_stream_data.rdy
+
+    #---------------------------------------------------------------------
     # Plane 2: Control decode (CMD_CONFIG -> CSR write, CMD_LAUNCH -> launch)
+    # A CMD_CONFIG to the NI-reserved CSR (data_addr all ones) is consumed
+    # here and never forwarded to the accelerator.
     #---------------------------------------------------------------------
     s.ctrl_is_cfg    = Wire(b1)
+    s.ctrl_is_ni_reg = Wire(b1)
     s.ctrl_is_launch = Wire(b1)
 
     @update
     def up_ctrl_decode():
       cmd    = s.ni.send_ctrl.msg.payload.cmd
-      s.ctrl_is_cfg    @= (cmd == CmdType(CMD_CONFIG))
+      ni_reg = (s.ni.send_ctrl.msg.payload.data_addr ==
+                DataAddrType(kNiRegStreamRoute))
+      s.ctrl_is_cfg    @= (cmd == CmdType(CMD_CONFIG)) & ~ni_reg
+      s.ctrl_is_ni_reg @= (cmd == CmdType(CMD_CONFIG)) & ni_reg
       s.ctrl_is_launch @= (cmd == CmdType(CMD_LAUNCH))
 
     s.send_cfg_write.msg.reg_addr //= s.ni.send_ctrl.msg.payload.data_addr
@@ -232,11 +293,22 @@ class NoCAccelWrapperRTL(Component):
 
     @update
     def up_ctrl_rdy():
-      # Anything other than CMD_CONFIG / CMD_LAUNCH is consumed immediately.
+      # NI-reserved CSR writes (and anything else) are consumed immediately.
       s.ni.send_ctrl.rdy @= (
           (s.ctrl_is_cfg    & s.send_cfg_write.rdy) |
           (s.ctrl_is_launch & s.send_launch.rdy) |
           (~s.ctrl_is_cfg & ~s.ctrl_is_launch))
+
+    if enable_stream_ports:
+      s.stream_dst_node = Wire(CgraIdType)
+
+      @update_ff
+      def up_stream_route():
+        if s.reset:
+          s.stream_dst_node <<= CgraIdType(cpu_node_id)
+        elif s.ni.send_ctrl.val & s.ni.send_ctrl.rdy & s.ctrl_is_ni_reg:
+          s.stream_dst_node <<= trunc(s.ni.send_ctrl.msg.payload.data.payload,
+                                      CgraIdType)
 
     #---------------------------------------------------------------------
     # Plane 3: Egress packet encoding (one pure-forward block per port)
@@ -277,6 +349,19 @@ class NoCAccelWrapperRTL(Component):
     s.rd_req_q.send.rdy  //= s.ni.recv_req[0].rdy
     s.ni.recv_req[1].val //= s.wr_req_q.send.val
     s.wr_req_q.send.rdy  //= s.ni.recv_req[1].rdy
+
+    # Zero-copy stream token to the configured node (Req class).
+    if enable_stream_ports:
+      @update
+      def up_stream_pkt():
+        s.ni.recv_req[2].msg              @= s.zero_noc_pkt
+        s.ni.recv_req[2].msg.dst          @= s.stream_dst_node
+        s.ni.recv_req[2].msg.vc_id        @= kFieldVcStream
+        s.ni.recv_req[2].msg.payload.cmd  @= CmdType(CMD_STREAM_DATA)
+        s.ni.recv_req[2].msg.payload.data @= s.stream_out_q.send.msg
+
+      s.ni.recv_req[2].val    //= s.stream_out_q.send.val
+      s.stream_out_q.send.rdy //= s.ni.recv_req[2].rdy
 
     #---------------------------------------------------------------------
     # Plane 4: Store-drain gate for CMD_COMPLETE
