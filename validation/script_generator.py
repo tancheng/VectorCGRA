@@ -155,14 +155,14 @@ yaml_to_VectorCGRA_map_const = {
 
 
 # Port names Neura gives links between non-adjacent tiles, e.g. "X2Y0".
-SKIP_PORT_NAME_RE = re.compile(r"X-?\d+Y-?\d+")
+MULTI_HOP_PORT_NAME_RE = re.compile(r"X-?\d+Y-?\d+")
 
 def _type(Operand):
     impl = Operand['operand']
     if impl[0] == "$":
         return 'REG'
     elif impl.upper() in ['NORTH', 'SOUTH', 'WEST', 'EAST', 'SOUTHEAST', 'SOUTHWEST', 'NORTHWEST', 'NORTHEAST'] \
-            or SKIP_PORT_NAME_RE.fullmatch(impl.upper()):
+            or MULTI_HOP_PORT_NAME_RE.fullmatch(impl.upper()):
         return 'PORT'
     else:
         return 'IMM'
@@ -182,7 +182,7 @@ PORT_INDEX_OF = {
 
 def direction_to_idx(direction, num_tile_ports=4, port_map=None):
     """Maps an operand's port name to its tile port index. Compass names have
-    fixed indices; names of skip-link ports ("X<dx>Y<dy>", see
+    fixed indices; names of multi-hop ports ("X<dx>Y<dy>", see
     lib.util.common.port_name) are looked up in the tile's `port_map`, which
     ParamCGRA.finalizeLinks() builds from the architecture."""
     name = direction.upper()
@@ -190,7 +190,7 @@ def direction_to_idx(direction, num_tile_ports=4, port_map=None):
     if idx is None and port_map:
         idx = port_map.get(name)
     if idx is None:
-        if SKIP_PORT_NAME_RE.fullmatch(name):
+        if MULTI_HOP_PORT_NAME_RE.fullmatch(name):
             raise ValueError(f"Port {direction} is a link between non-adjacent tiles, but "
                              f"the architecture gives this tile no such link")
         raise ValueError(f"Invalid direction: {direction}")
@@ -650,7 +650,7 @@ class TileSignals:
                 num_tile_ports=4,
                 port_map=None):
         self.num_tile_ports = num_tile_ports
-        # Skip-link port name -> port index for this tile (see direction_to_idx).
+        # Multi-hop port name -> port index for this tile (see direction_to_idx).
         self.port_map = port_map
         self.CtrlType = CtrlType
         self.IntraCgraPktType = IntraCgraPktType
@@ -1042,7 +1042,7 @@ class ScriptFactory:
         self.path = path
         # 4 for Mesh tiles, 8 for KingMesh tiles (adds the diagonal ports).
         self.num_tile_ports = num_tile_ports
-        # (column, row) -> {skip-link port name: port index}, e.g.
+        # (column, row) -> {multi-hop port name: port index}, e.g.
         # ParamCGRA.port_maps for an architecture with links between
         # non-adjacent tiles.
         self.port_maps = port_maps or {}

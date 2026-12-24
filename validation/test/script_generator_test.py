@@ -100,8 +100,8 @@ def test_kingmesh_diagonal_ports(tmp_path):
   assert sum(fu_xbar) == 2
 
 
-def test_skip_link_ports_use_port_map(tmp_path):
-  # A mesh corner tile whose skip links X2Y0 / X0Y2 sit on the free
+def test_multi_hop_link_ports_use_port_map(tmp_path):
+  # A mesh corner tile whose multi-hop links X2Y0 / X0Y2 sit on the free
   # diagonal slots (ParamCGRA.finalizeLinks fills this map).
   port_maps = {(0, 0): {'X2Y0': PORT_INDEX_NORTHEAST,
                         'X0Y2': PORT_INDEX_NORTHWEST}}
@@ -121,7 +121,7 @@ def test_skip_link_ports_use_port_map(tmp_path):
   assert sum(fu_xbar) == 1
 
 
-def test_skip_port_prologue_is_case_insensitive(tmp_path):
+def test_multi_hop_port_prologue_is_case_insensitive(tmp_path):
   # `X2Y0` and `x2y0` are the same input: conflicting prologue counts on it
   # must be caught whatever the spelling.
   port_maps = {(0, 0): {'X2Y0': PORT_INDEX_NORTHEAST}}
@@ -135,8 +135,8 @@ def test_skip_port_prologue_is_case_insensitive(tmp_path):
     config_ctrl(make_factory(tmp_path, ops, num_tile_ports = 8, port_maps = port_maps))
 
 
-def test_phi_skip_port_prologue_is_case_insensitive(tmp_path):
-  # A PHI_START whose second operand is a prologued skip port gets one extra
+def test_phi_multi_hop_port_prologue_is_case_insensitive(tmp_path):
+  # A PHI_START whose second operand is a prologued multi-hop port gets one extra
   # prologue iteration on that input, whatever the operand's spelling.
   port_maps = {(0, 0): {'X2Y0': PORT_INDEX_NORTHEAST}}
   counts = {}
@@ -151,7 +151,7 @@ def test_phi_skip_port_prologue_is_case_insensitive(tmp_path):
   assert 2 in counts['X2Y0']
 
 
-def test_skip_port_missing_from_architecture(tmp_path):
+def test_multi_hop_port_missing_from_architecture(tmp_path):
   ops = [{'opcode': 'DATA_MOV', 'src_operands': [port('X3Y0')],
           'dst_operands': [port('EAST')]}]
   with pytest.raises(ValueError, match = 'non-adjacent'):
