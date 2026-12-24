@@ -17,6 +17,45 @@ PORT_INDEX_SOUTHEAST = 6
 PORT_INDEX_SOUTHWEST = 7
 PORT_INDEX_DIRECTION_COUNTS = 8
 
+# A tile has PORT_INDEX_DIRECTION_COUNTS data ports. Links between
+# non-adjacent tiles ("skip links") take ports their tile leaves unused, so the
+# number of distinct neighbor offsets a tile links to is capped. The cap comes
+# from the architecture file (cgra_defaults.max_ports_per_tile, which Neura and
+# CGRA-Flow read too); this is its default and its upper bound.
+MAX_TILE_PORTS = PORT_INDEX_DIRECTION_COUNTS
+
+# (dx, dy) offset of the neighbor each compass port faces (x right, y up).
+PORT_INDEX_OFFSETS = {
+  PORT_INDEX_NORTH:     ( 0,  1),
+  PORT_INDEX_SOUTH:     ( 0, -1),
+  PORT_INDEX_WEST:      (-1,  0),
+  PORT_INDEX_EAST:      ( 1,  0),
+  PORT_INDEX_NORTHWEST: (-1,  1),
+  PORT_INDEX_NORTHEAST: ( 1,  1),
+  PORT_INDEX_SOUTHEAST: ( 1, -1),
+  PORT_INDEX_SOUTHWEST: (-1, -1),
+}
+OFFSET_TO_PORT_INDEX = {offset: idx for idx, offset in PORT_INDEX_OFFSETS.items()}
+PORT_INDEX_NAMES = {
+  PORT_INDEX_NORTH:     'NORTH',
+  PORT_INDEX_SOUTH:     'SOUTH',
+  PORT_INDEX_WEST:      'WEST',
+  PORT_INDEX_EAST:      'EAST',
+  PORT_INDEX_NORTHWEST: 'NORTHWEST',
+  PORT_INDEX_NORTHEAST: 'NORTHEAST',
+  PORT_INDEX_SOUTHEAST: 'SOUTHEAST',
+  PORT_INDEX_SOUTHWEST: 'SOUTHWEST',
+}
+
+def port_name(dx, dy):
+  """Returns the name Neura gives the port facing offset (dx, dy): a compass
+  name for adjacent tiles, "X<dx>Y<dy>" (e.g. "X2Y0", "X-2Y0") otherwise."""
+  assert (dx, dy) != (0, 0), "A port must lead to another tile."
+  idx = OFFSET_TO_PORT_INDEX.get((dx, dy))
+  if idx is not None:
+    return PORT_INDEX_NAMES[idx]
+  return f"X{dx}Y{dy}"
+
 # Constants for routing directions.
 PORT_NAH = 0
 PORT_NORTH     = PORT_INDEX_NORTH + 1

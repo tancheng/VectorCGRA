@@ -24,15 +24,42 @@ from ...lib.util.data_struct_attr import *
 
 class FpAddRTL(Fu):
 
+  # Default (exp_nbits, sig_nbits) per payload bitwidth, where HardFloat
+  # receives (expWidth = exp_nbits + 1, sigWidth = sig_nbits).
+  # Note: Berkeley HardFloat AddRecFN requires sigWidth >= 5 (alignDistWidth >= 3),
+  # so 8-bit uses FP8 E3M4 (expWidth=3, sigWidth=5):
+  #   32-bit -> (8, 23) -> AddFN(9, 23)
+  #   16-bit -> (4, 11) -> AddFN(5, 11) (IEEE-754 FP16)
+  #    8-bit -> (2,  5) -> AddFN(3,  5) (FP8 E3M4)
+  _FP_FORMATS = {
+      32: (8, 23),
+      16: (4, 11),
+       8: (2,  5),
+  }
+
   def construct(s, CtrlPktType,
-                num_inports, num_outports, 
-                exp_nbits = 8,
-                sig_nbits = 23):
+                num_inports, num_outports,
+                exp_nbits = None,
+                sig_nbits = None):
 
     super(FpAddRTL, s).construct(CtrlPktType, num_inports, num_outports)
 
     # Local parameters
-    assert s.DataType.get_field_type(kAttrPayload).nbits == exp_nbits + sig_nbits + 1
+    payload_nbits = s.DataType.get_field_type(kAttrPayload).nbits
+    if exp_nbits is None and sig_nbits is None:
+      if payload_nbits not in FpAddRTL._FP_FORMATS:
+        raise ValueError(
+            f"Unsupported floating-point payload width {payload_nbits}; "
+            f"expected one of {sorted(FpAddRTL._FP_FORMATS)} or explicit (exp_nbits, sig_nbits)."
+        )
+      exp_nbits, sig_nbits = FpAddRTL._FP_FORMATS[payload_nbits]
+    elif exp_nbits is None:
+      exp_nbits = payload_nbits - 1 - sig_nbits
+    elif sig_nbits is None:
+      sig_nbits = payload_nbits - 1 - exp_nbits
+
+    assert exp_nbits > 0 and sig_nbits > 0
+    assert payload_nbits == exp_nbits + sig_nbits + 1
 
     num_entries = 2
     FuInType    = mk_bits(clog2(num_inports + 1))

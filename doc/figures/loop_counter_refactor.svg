@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="-3 0 740 267" width="740" height="267" role="img">
+  <title>LoopCounterRTL Refactoring &amp; Translation Fix (Before vs. After)</title>
+  <desc>Hardware schematic comparing LoopCounterRTL before (monolithic comb_logic, 8x DataType(0,0) SV crash, 3x BLKSEQ) vs. after (separate Step/Bound, Forward Output, CMD Decode, Ready/Enables, and ticked state arrays).</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="5" spacingy="5" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+    <marker id="arrow_4588d6_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#4588d6"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="-3" y="0" width="740" height="267" fill="#ffffff" stroke="none"/>
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="328" y1="8" x2="328" y2="240" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  </g>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="before_cont" data-kind="container">
+    <rect x="60" y="8" width="206" height="202" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  </g>
+    <g id="after_cont" data-kind="container">
+    <rect x="404" y="8" width="272" height="202" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 91,94 L 91,134" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 107,134 L 107,94" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 155,94 L 155,134" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 171,134 L 171,94" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 219,94 L 219,134" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 235,134 L 235,94" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 6,45 L 70,45" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 6,64 L 70,64" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 6,83 L 70,83" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 256,52 L 314,52" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 256,76 L 314,76" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 342,55 L 414,55" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 342,122 L 414,122" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 496,55 L 542,55" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 508,122 L 532,122" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 566,100 L 566,76" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="566" cy="89" r="1.8" fill="#000000"/>
+    <path d="M 566,89 L 455,89 L 455,76" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 612,76 L 612,100" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 656,76 L 656,166" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 666,45 L 728,45" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 666,65 L 728,65" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 728,183 L 666,183" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 589,166 L 589,144" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 414,183 L 342,183" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="a_comb" data-kind="node">
+    <rect x="70" y="34" width="186" height="60" fill="#fed9d9" stroke="#800000" stroke-width="1.15"/>
+  </g>
+    <text x="163" y="61.27" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Monolithic comb_logic</text>
+  <text x="163" y="73.87" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">CMD · Exec · rdy</text>
+    <g id="a_ff1" data-kind="array">
+    <rect x="70" y="134" width="58" height="64" fill="#ccf59f" stroke="#2b5400" stroke-width="1.1"/>
+    <line x1="70" y1="150" x2="74.5" y2="150" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="123.5" y1="150" x2="128" y2="150" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="70" y1="166" x2="74.5" y2="166" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="123.5" y1="166" x2="128" y2="166" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="70" y1="182" x2="74.5" y2="182" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="123.5" y1="182" x2="128" y2="182" stroke="#2b5400" stroke-width="0.94"/>
+  </g>
+    <text x="99" y="163.8" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">Leaf[N]</text>
+  <text x="99" y="175" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">BLKSEQ</text>
+    <g id="a_ff2" data-kind="array">
+    <rect x="134" y="134" width="58" height="64" fill="#ccf59f" stroke="#2b5400" stroke-width="1.1"/>
+    <line x1="134" y1="150" x2="138.5" y2="150" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="187.5" y1="150" x2="192" y2="150" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="134" y1="166" x2="138.5" y2="166" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="187.5" y1="166" x2="192" y2="166" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="134" y1="182" x2="138.5" y2="182" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="187.5" y1="182" x2="192" y2="182" stroke="#2b5400" stroke-width="0.94"/>
+  </g>
+    <text x="163" y="163.8" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">Shadow[N]</text>
+  <text x="163" y="175" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">BLKSEQ</text>
+    <g id="a_ff3" data-kind="array">
+    <rect x="198" y="134" width="58" height="64" fill="#ccf59f" stroke="#2b5400" stroke-width="1.1"/>
+    <line x1="198" y1="150" x2="202.5" y2="150" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="251.5" y1="150" x2="256" y2="150" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="198" y1="166" x2="202.5" y2="166" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="251.5" y1="166" x2="256" y2="166" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="198" y1="182" x2="202.5" y2="182" stroke="#2b5400" stroke-width="0.94"/>
+    <line x1="251.5" y1="182" x2="256" y2="182" stroke="#2b5400" stroke-width="0.94"/>
+  </g>
+    <text x="227" y="163.8" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">Done[N]</text>
+  <text x="227" y="175" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">BLKSEQ</text>
+    <polygon points="70,188 75.5,191.5 70,195" fill="#ffffff" stroke="#2b5400" stroke-width="0.85"/>
+    <polygon points="134,188 139.5,191.5 134,195" fill="#ffffff" stroke="#2b5400" stroke-width="0.85"/>
+    <polygon points="198,188 203.5,191.5 198,195" fill="#ffffff" stroke="#2b5400" stroke-width="0.85"/>
+    <g id="b_arith" data-kind="node">
+    <rect x="414" y="34" width="82" height="42" fill="#ffffff" stroke="#000000" stroke-width="0.95"/>
+  </g>
+    <text x="455" y="52.6" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">Step &amp; Bound</text>
+  <text x="455" y="64.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">+ step · ≥ ub</text>
+    <g id="b_out" data-kind="node">
+    <rect x="542" y="34" width="124" height="42" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="604" y="52.48" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Forward Output</text>
+  <text x="604" y="64.66" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">up_send_out</text>
+    <g id="b_cmd" data-kind="node">
+    <rect x="414" y="100" width="94" height="44" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="461" y="119.48" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">CMD Decode</text>
+  <text x="461" y="131.66" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">up_cmd_decode</text>
+    <g id="b_arr" data-kind="node">
+    <rect x="532" y="100" width="114" height="44" fill="#ccf59f" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="589" y="119.6" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">State Arrays (N×)</text>
+  <text x="589" y="131.2" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">Leaf · Shadow · Done</text>
+    <line x1="532" y1="113" x2="536.5" y2="113" stroke="#2b5400" stroke-width="0.9"/>
+    <line x1="641.5" y1="113" x2="646" y2="113" stroke="#2b5400" stroke-width="0.9"/>
+    <line x1="532" y1="127" x2="536.5" y2="127" stroke="#2b5400" stroke-width="0.9"/>
+    <line x1="641.5" y1="127" x2="646" y2="127" stroke="#2b5400" stroke-width="0.9"/>
+    <polygon points="532,134 537.5,137.5 532,141" fill="#ffffff" stroke="#2b5400" stroke-width="0.85"/>
+    <g id="b_rdy" data-kind="node">
+    <rect x="414" y="166" width="252" height="34" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="540" y="180.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Ready &amp; Enables</text>
+  <text x="540" y="192.55" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">up_rdy_and_en</text>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="66" y="20.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">LoopCounterRTL</text>
+    <text x="86" y="117.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">wr</text>
+    <text x="112" y="117.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">rd</text>
+    <text x="54" y="40.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">ctrl_cmd</text>
+    <text x="54" y="59.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">recv_opt</text>
+    <text x="54" y="78.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">ctrl_addr</text>
+    <text x="272" y="47.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">out[0]</text>
+    <text x="272" y="71.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">to_ctrl</text>
+    <text x="163" y="229.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#c51717" text-anchor="middle">SV crash (8× DataType(0,0)) · 3× BLKSEQ</text>
+    <text x="163" y="256.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(a) Before: Monolithic comb_logic &amp; 3× BLKSEQ</text>
+    <text x="410" y="20.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">LoopCounterRTL</text>
+    <text x="398" y="50.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">opt, addr</text>
+    <text x="398" y="117.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">ctrl_cmd</text>
+    <text x="519" y="50.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">next, term</text>
+    <text x="520" y="117.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">cmd</text>
+    <text x="572" y="91.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">rd</text>
+    <text x="618" y="91.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">next</text>
+    <text x="650" y="157.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">mode/req</text>
+    <text x="684" y="40.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">out[0]</text>
+    <text x="684" y="60.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">to_ctrl</text>
+    <text x="684" y="162.79" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="start">out/ctrl</text>
+  <text x="684" y="174.34" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="start">rdy</text>
+    <text x="583" y="157.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="end">inc/done_en</text>
+    <text x="398" y="178.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="end">opt.rdy</text>
+    <text x="540" y="229.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#2b5400" text-anchor="middle">Clean SV · 0 BLKSEQ · 0 UNOPTFLAT · 100% NFC</text>
+    <text x="540" y="256.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(b) After: Decoupled Forward / CMD / Ready &amp; Arrays</text>
+  </g>
+</svg>

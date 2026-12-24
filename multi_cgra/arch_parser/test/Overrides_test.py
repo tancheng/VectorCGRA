@@ -12,3 +12,7 @@ def test_single_cgra_overrides(cmdline_opts):
 def test_multi_cgra_overrides(cmdline_opts):
     arch_file_path = os.path.join(os.path.dirname(__file__), "arch_multi_cgra_overrides.yaml")
     MeshMultiCgraTemplateRTL_test.test_mesh_multi_cgra_universal(cmdline_opts, arch_file_path)
+
+def test_single_cgra_skip_links(cmdline_opts):
+    arch_file_path = os.path.join(os.path.dirname(__file__), "arch_single_cgra_skip_links.yaml")
+    CgraTemplateRTL_test.test_cgra_universal(cmdline_opts, arch_file_path)

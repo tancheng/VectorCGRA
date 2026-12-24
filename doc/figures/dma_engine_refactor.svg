@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="-3 0 740 263" width="740" height="263" role="img">
+  <title>DmaEngineRTL Moore FSM &amp; Datapath Refactoring (Before vs. After)</title>
+  <desc>Hardware schematic comparing DmaEngineRTL before (monolithic seq_state with BLKSEQ beat packing and 9x alias bridge) vs. after (explicit Pack/Unpack combinational datapath, Pure Moore FSM Outputs, 9-State Next-State logic, and 8x clocked DMA registers).</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="5" spacingy="5" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+    <marker id="arrow_4588d6_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#4588d6"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="-3" y="0" width="740" height="263" fill="#ffffff" stroke="none"/>
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="328" y1="8" x2="328" y2="236" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  </g>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="before_cont" data-kind="container">
+    <rect x="62" y="8" width="200" height="198" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  </g>
+    <g id="after_cont" data-kind="container">
+    <rect x="402" y="8" width="276" height="198" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 162,144 L 162,126" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 162,106 L 162,86" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 6,151 L 72,151" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 6,165 L 72,165" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 6,179 L 72,179" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 252,43 L 314,43" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 252,60 L 314,60" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 252,77 L 314,77" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 342,60 L 412,60" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 342,148 L 412,148" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 342,176 L 412,176" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 524,60 L 558,60" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 428,86 L 428,128" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 524,148 L 558,148" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 558,176 L 524,176" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 613,128 L 613,86" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="613" cy="108" r="2.1" fill="#000000"/>
+    <path d="M 613,108 L 454,108 L 454,86" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="498" cy="108" r="1.8" fill="#000000"/>
+    <path d="M 498,108 L 498,86" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 668,43 L 728,43" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 668,60 L 728,60" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 668,77 L 728,77" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="a_out" data-kind="node">
+    <rect x="72" y="34" width="180" height="52" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="162" y="57.38" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">comb_outputs</text>
+  <text x="162" y="69.77" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Moore + Unpack</text>
+    <g id="a_alias" data-kind="node">
+    <rect x="72" y="106" width="180" height="20" fill="#ffffff" stroke="#000000" stroke-width="0.85"/>
+  </g>
+    <text x="162" y="119.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">9× *_reg / *_ff aliases</text>
+    <g id="a_seq" data-kind="node">
+    <rect x="72" y="144" width="180" height="52" fill="#fed9d9" stroke="#800000" stroke-width="1.15"/>
+  </g>
+    <text x="162" y="167.27" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Monolithic seq_state</text>
+  <text x="162" y="179.87" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">FSM + Pack (BLKSEQ)</text>
+    <polygon points="72,186 78,190.0 72,194" fill="#ffffff" stroke="#800000" stroke-width="0.9"/>
+    <g id="b_pack" data-kind="node">
+    <rect x="412" y="34" width="54" height="52" fill="#ffffff" stroke="#000000" stroke-width="0.95"/>
+  </g>
+    <text x="439" y="57.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">Pack</text>
+  <text x="439" y="69.3" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">&lt;&lt; | beat</text>
+    <g id="b_unpk" data-kind="node">
+    <rect x="472" y="34" width="52" height="52" fill="#ffffff" stroke="#000000" stroke-width="0.95"/>
+  </g>
+    <text x="498" y="57.5" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">Unpack</text>
+  <text x="498" y="69.3" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">&gt;&gt; shift</text>
+    <g id="b_out" data-kind="node">
+    <rect x="558" y="34" width="110" height="52" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="613" y="57.38" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">FSM Outputs</text>
+  <text x="613" y="69.77" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Pure Moore</text>
+    <g id="b_nxt" data-kind="node">
+    <rect x="412" y="128" width="112" height="68" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="468" y="159.27" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">FSM Next-State</text>
+  <text x="468" y="171.87" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">9-State Comb</text>
+    <g id="b_reg" data-kind="node">
+    <rect x="558" y="128" width="110" height="68" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="613" y="159.27" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">DMA Regs (8×)</text>
+  <text x="613" y="171.87" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">State &amp; Beat</text>
+    <polygon points="558,186 564,190.0 558,194" fill="#ffffff" stroke="#2b5400" stroke-width="0.9"/>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="68" y="20.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">DmaEngineRTL</text>
+    <text x="168" y="139.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">*_ff</text>
+    <text x="168" y="100.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">*_reg</text>
+    <text x="56" y="146.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">dma_cmd</text>
+    <text x="56" y="160.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">resp.val/d</text>
+    <text x="56" y="174.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="end">req.rdy</text>
+    <text x="268" y="38.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">dma_done</text>
+    <text x="268" y="55.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">dram_req</text>
+    <text x="268" y="72.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">spm_req</text>
+    <text x="162" y="225.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#c51717" text-anchor="middle">BLKSEQ · dead opcode &amp; state_next · 9× aliases</text>
+    <text x="162" y="252.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(a) Before: Monolithic seq_state &amp; Dead Boilerplate</text>
+    <text x="408" y="20.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">DmaEngineRTL</text>
+    <text x="396" y="55.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">spm_rdata</text>
+    <text x="396" y="131.9" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">dma_cmd,</text>
+  <text x="396" y="142.9" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">resp.val/d</text>
+    <text x="396" y="171.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="end">req.rdy</text>
+    <text x="541" y="55.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">wdata</text>
+    <text x="433" y="121.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">packed</text>
+    <text x="541" y="142.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">next</text>
+    <text x="541" y="187.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">regs</text>
+    <text x="619" y="111.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">state, regs</text>
+    <text x="556" y="103.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">beat_buf, idx</text>
+    <text x="684" y="38.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">dma_done</text>
+    <text x="684" y="55.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">dram_req</text>
+    <text x="684" y="72.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">spm_req</text>
+    <text x="540" y="225.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#2b5400" text-anchor="middle">0 BLKSEQ · 0 UNOPTFLAT · 0 aliases/dead regs · 100% NFC</text>
+    <text x="540" y="252.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(b) After: Clean Moore FSM + Combinational Beat Datapath</text>
+  </g>
+</svg>

@@ -70,7 +70,8 @@ class TestHarness(Component):
                 TileList, LinkList, dataSPM,
                 controller2addr_map, idTo2d_map,
                 complete_signal_sink_out,
-                width, height):
+                width, height,
+                DmaDataType = mk_dma_data()):
 
     CgraPayloadType = CtrlPktType.get_field_type(kAttrPayload)
     DataAddrType = mk_bits(clog2(data_mem_size_global))
@@ -91,7 +92,8 @@ class TestHarness(Component):
                 FunctionUnit, FuList,
                 TileList, LinkList, dataSPM, controller2addr_map,
                 idTo2d_map,
-                is_multi_cgra = False)
+                is_multi_cgra = False,
+                DmaDataType = DmaDataType)
 
 
     # Connections
@@ -109,7 +111,8 @@ class TestHarness(Component):
   def line_trace(s):
     return s.dut.line_trace()
 
-def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param = None):
+def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param = None,
+                        data_nbits = 32):
   if cgra_param is None:
     arch_file = os.path.join(os.path.dirname(__file__), arch_yaml_path)
     arch_parser = ArchParser(arch_file)
@@ -145,7 +148,6 @@ def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param =
   DUT = CgraTemplateRTL
   FunctionUnit = FlexibleFuRTL
   FuList = [PhiRTL, AdderRTL, ShifterRTL, MemUnitRTL, SelRTL, CompRTL, SeqMulAdderRTL, RetRTL, MulRTL, LogicRTL, GrantRTL, ExclusiveDivRTL]
-  data_nbits = 32
   DataType = mk_data(data_nbits, 1)
   PredicateType = mk_predicate(1, 1)
 
@@ -167,7 +169,6 @@ def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param =
   }
 
   cgra_id_nbits = 2
-  data_nbits = 32
   addr_nbits = clog2(data_mem_size_global)
   predicate_nbits = 1
 
@@ -285,6 +286,12 @@ def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param =
   # Non-combinational memory access to improve the timing and P&R.
   mem_access_is_combinational = False
 
+  # Keep the DMA-facing SPM word as wide as the CGRA data payload;
+  # DataMemControllerRTL zero-extends it into the payload, which fails to
+  # elaborate when the payload is narrower than the default 32-bit SPM word.
+  DmaDataType = mk_dma_data(spm_data_nbits = data_nbits,
+                            spm_mask_nbits = max(1, data_nbits // 8))
+
   th = TestHarness(DUT, FunctionUnit, FuList,
                    IntraCgraPktType,
                    cgra_id,
@@ -295,12 +302,13 @@ def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param =
                    mem_access_is_combinational,
                    tiles, links, dataSPM,
                    controller2addr_map, idTo2d_map, complete_signal_sink_out,
-                   width, height)
+                   width, height, DmaDataType)
 
   th.elaborate()
 
+  module_name = 'CgraTemplateRTL' if (cgra_param is not None or data_nbits == 32) else f'CgraTemplateRTL_d{data_nbits}'
   th.dut.set_metadata(VerilogTranslationPass.explicit_module_name,
-                      f'CgraTemplateRTL')
+                      module_name)
   if cgra_param is not None:
     th.dut.set_metadata(VerilogTranslationPass.explicit_file_name, 'CgraTemplateRTL__provided__pickled.v')
   
@@ -311,4 +319,16 @@ def test_cgra_universal(cmdline_opts, arch_yaml_path = "arch.yaml", cgra_param =
 
 
   run_sim(th)
+
+def test_cgra_universal_data16(cmdline_opts):
+  # Narrower datapath (e.g., for quick physical-design exploration). FP units
+  # assume a 32-bit payload, so use integer-only tiles.
+  test_cgra_universal(cmdline_opts, arch_yaml_path = "arch_int.yaml",
+                      data_nbits = 16)
+
+def test_cgra_universal_data8(cmdline_opts):
+  # 8-bit integer-only datapath (tests zero-extension of narrower data payload
+  # into CtrlMemDynamicRTL's TimeType).
+  test_cgra_universal(cmdline_opts, arch_yaml_path = "arch_int.yaml",
+                      data_nbits = 8)
 

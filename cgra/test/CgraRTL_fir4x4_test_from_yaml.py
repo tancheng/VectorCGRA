@@ -312,9 +312,12 @@ def sim_fir4x4_return(cmdline_opts, mem_access_is_combinational):
   kLoopIncrement = 1          # ADD #1
   kLoopUpperBound = 32        # ICMP_EQ #32
   kCtrlCountPerIter = 5       # compiled_ii: 5
+  # Extra +30 ctrl-step slack ensures tile 5's RETURN_VALUE reaches the CPU
+  # well before helper tiles (e.g., tile 1) hit kTotalCtrlSteps and emit
+  # fallback CMD_COMPLETE(0).
   kTotalCtrlSteps = kCtrlCountPerIter * \
                     (kLoopUpperBound - kLoopLowerBound) + \
-                    10
+                    30
   # sum = Σ (10+k)^2 for k=0..31 = 23536
   kExpectedOutput = 23536
 

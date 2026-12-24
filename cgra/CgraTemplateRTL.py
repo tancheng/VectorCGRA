@@ -13,8 +13,8 @@ from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
-from ..noc.PyOCN.pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from ..noc.PyOCN.pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
+from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 from ..tile.TileRTL import TileRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
@@ -35,6 +35,7 @@ from ..fu.single.LoopControlRTL import LoopControlRTL
 from ..fu.single.ConstRTL import ConstRTL
 from ..fu.float.FpAddRTL import FpAddRTL
 from ..fu.float.FpMulRTL import FpMulRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 fu_map = {
   "add": AdderRTL,
@@ -199,12 +200,19 @@ class CgraTemplateRTL(Component):
                                       DmaCmdType,
                                       DmaDataType)
     s.cgra_id = InPort(CgraIdType)
+    # Only VectorAllReduceRTL sends global-reduce packets; without it in
+    # any tile the controller leaves its reduce unit out.
+    has_global_reduce = any(
+      isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL)
+      for i in range(s.num_tiles)
+      for fu in map_fu2rtl(TileList[i].getAllValidFuTypes()))
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   max_num_tiles, controller2addr_map, idTo2d_map,
                                   has_dma_ports,
                                   DmaDataType,
-                                  DmaCmdType)
+                                  DmaCmdType,
+                                  has_global_reduce = has_global_reduce)
     # Connects controller id.
     s.controller.cgra_id //= s.cgra_id
     # Tie off the controller's im2col ports (no engine attached here).
@@ -212,8 +220,8 @@ class CgraTemplateRTL(Component):
     s.controller.recv_from_im2col_pkt.val      //= 0
     s.controller.recv_from_im2col_pkt.msg      //= CtrlPktType()
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    # The last argument of 1 is for the latency per hop.
-    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, 1)
+    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
+    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, chl_lat = 0)
 
     # Address lower and upper bound.
     s.address_lower = InPort(DataAddrType)
@@ -221,6 +229,7 @@ class CgraTemplateRTL(Component):
 
     # Connections data mem cgra ID.
     s.data_mem.cgra_id //= s.cgra_id
+    s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
     s.data_mem.address_lower //= s.address_lower
@@ -295,6 +304,8 @@ class CgraTemplateRTL(Component):
     # to avoid PyMTL3 MultiWriterError.
     recv_data_grounded_for_from_mem = set()
     send_data_rdy_grounded_for_to_mem = set()
+    connected_rd_mem_ports = set()
+    connected_wr_mem_ports = set()
 
     for link in LinkList:
 
@@ -304,6 +315,7 @@ class CgraTemplateRTL(Component):
         if not link.disabled:
           s.data_mem.recv_raddr[memPort] //= s.tile[dstTileIndex].to_mem_raddr
           s.data_mem.send_rdata[memPort] //= s.tile[dstTileIndex].from_mem_rdata
+          connected_rd_mem_ports.add(memPort)
 
         # Grounds the generic routing port since it is unused for memory links when in single-CGRA mode.
         # NOTE `recv_data` is used to receive data between multiple CGRAs.
@@ -319,6 +331,7 @@ class CgraTemplateRTL(Component):
         if not link.disabled:
           s.tile[srcTileIndex].to_mem_waddr //= s.data_mem.recv_waddr[memPort]
           s.tile[srcTileIndex].to_mem_wdata //= s.data_mem.recv_wdata[memPort]
+          connected_wr_mem_ports.add(memPort)
 
         # Grounds the generic routing port ready signal when in single-CGRA mode.
         # NOTE `send_data` is used to send data between multiple CGRAs.
@@ -332,6 +345,20 @@ class CgraTemplateRTL(Component):
         dstTileIndex = link.dstTile.getIndex(TileList)
         if not link.disabled:
           s.tile[srcTileIndex].send_data[link.srcPort] //= s.tile[dstTileIndex].recv_data[link.dstPort]
+
+    # Grounds unused data_mem tile ports (disabled links or heterogeneous
+    # CGRAs with fewer local memory tiles than max_num_{rd,wr}_tiles).
+    for mem_port in range(max_num_rd_tiles):
+      if mem_port not in connected_rd_mem_ports:
+        s.data_mem.recv_raddr[mem_port].val //= 0
+        s.data_mem.recv_raddr[mem_port].msg //= DataAddrType(0)
+        s.data_mem.send_rdata[mem_port].rdy //= 0
+    for mem_port in range(max_num_wr_tiles):
+      if mem_port not in connected_wr_mem_ports:
+        s.data_mem.recv_waddr[mem_port].val //= 0
+        s.data_mem.recv_waddr[mem_port].msg //= DataAddrType(0)
+        s.data_mem.recv_wdata[mem_port].val //= 0
+        s.data_mem.recv_wdata[mem_port].msg //= DataType()
 
     # (cgra_idx_x, cgra_idx_y) is the coordinate of the current cgra in multi-cgra(Cartesian coordinate system).
     """

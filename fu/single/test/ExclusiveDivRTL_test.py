@@ -56,9 +56,9 @@ class TestHarness(Component):
   def line_trace(s):
     return s.dut.line_trace()
 
-def test_mul():
+@pytest.mark.parametrize('data_bitwidth', [8, 16, 32])
+def test_mul(data_bitwidth):
   FU = ExclusiveDivRTL
-  data_bitwidth = 32
   DataType = mk_data(data_bitwidth, 1)
   PredicateType = mk_predicate(1, 1)
   num_inports = 4

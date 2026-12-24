@@ -13,12 +13,13 @@ from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
-from ..noc.PyOCN.pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from ..noc.PyOCN.pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
+from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 from ..tile.TileRTL import TileRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
 from ..lib.util.common import *
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 
 class CgraRTL(Component):
@@ -122,14 +123,18 @@ class CgraRTL(Component):
                                       s.num_tiles,
                                       mem_access_is_combinational,
                                       idTo2d_map)
+    # Only VectorAllReduceRTL sends global-reduce packets; without it the
+    # controller leaves its reduce unit out.
+    has_global_reduce = any(isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL) for fu in FuList)
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   s.num_tiles, controller2addr_map, idTo2d_map,
-                                  has_im2col_engine = has_im2col_engine)
+                                  has_im2col_engine = has_im2col_engine,
+                                  has_global_reduce = has_global_reduce)
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    # The last argument of 1 is for the latency per hop.
+    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
     if has_ctrl_ring:
-      s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, s.num_tiles + 1, 1)
+      s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, s.num_tiles + 1, chl_lat = 0)
     s.cgra_id = InPort(CgraIdType)
 
     # Address lower and upper bound.
@@ -140,6 +145,7 @@ class CgraRTL(Component):
     # Connects the controller id.
     s.controller.cgra_id //= s.cgra_id
     s.data_mem.cgra_id //= s.cgra_id
+    s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
     s.data_mem.address_lower //= s.address_lower

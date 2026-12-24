@@ -62,6 +62,13 @@ class TwoSeqCombo(Component):
 
     s.Fu0.recv_const //= s.recv_const
 
+    for i in range(3, num_inports):
+      s.recv_in[i].rdy //= b1(0)
+
+    for j in range(1, num_outports):
+      s.send_out[j].val //= b1(0)
+      s.send_out[j].msg //= s.DataType()
+
     @update
     def update_signal():
 

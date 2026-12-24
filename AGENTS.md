@@ -13,13 +13,14 @@ translates to synthesizable Verilog via Verilator.
 
 ## Environment setup
 
-The project requires a **custom PyMTL3 fork**, not upstream pymtl3:
+The project uses upstream `pymtl3` and `pymtl3-net`:
 
 ```bash
 python3 -m venv ${HOME}/venv && source ${HOME}/venv/bin/activate
 pip install py==1.11.0 wheel hypothesis pytest py-markdown-table
-pip install -U git+https://github.com/tancheng/pymtl3.1@yo-struct-list-fix
-git submodule update --init   # fu/dp_fpfma, fu/pymtl3_hardfloat, noc/PyOCN
+pip install -U git+https://github.com/pymtl/pymtl3
+pip install -U git+https://github.com/cornell-brg/pymtl3-net
+git submodule update --init   # fu/dp_fpfma, fu/pymtl3_hardfloat
 ```
 
 Verilog translation/import additionally needs `verilator` and `pkg-config` on
@@ -51,7 +52,9 @@ python3 local_CI.py                           # mirrors CI locally (run from bui
   data was wrong.
 - CI (`.github/workflows/python-package.yml`) takes **~3.5–4.5 hours** per run
   and is the source of truth. It runs the full suite plus explicit
-  `--test-verilog --dump-vtb --dump-vcd` invocations, sv2v, and yosys synthesis.
+  `--test-verilog --dump-vtb --dump-vcd` invocations and yosys synthesis
+  (`.github/synth/synth.ys`: yosys-slang reads the PyMTL3 SystemVerilog
+  directly onto NanGate 45nm cells; no sv2v or mflowgen).
 
 ## PyMTL3 / RTLIR constraints (verified the hard way)
 

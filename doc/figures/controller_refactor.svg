@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="-9 0 746 311" width="746" height="311" role="img">
+  <title>ControllerRTL Directional Plane Refactoring (Before vs. After)</title>
+  <desc>Hardware schematic comparing ControllerRTL before (316-line monolithic update_received_msg coupling 7-input crossbar, NoC demux, GlobalReduce, DMA BLKSEQ regs, and undriven im2col.rdy) vs. after (5 acyclic directional planes, structural //= DMA&lt;-&gt;SPM pass-through bus, and zero BLKSEQ/UNDRIVEN).</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="1" spacingy="1" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+    <marker id="arrow_c51717_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/>
+  </marker>
+    <marker id="arrow_000000_xs_start" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#000000"/>
+  </marker>
+    <marker id="arrow_4588d6_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#4588d6"/>
+  </marker>
+    <marker id="arrow_4588d6_xs_start" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#4588d6"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="-9" y="0" width="746" height="311" fill="#ffffff" stroke="none"/>
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="330" y1="8" x2="330" y2="280" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  </g>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="before_cont" data-kind="container">
+    <rect x="64" y="8" width="196" height="248" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  </g>
+    <g id="after_cont" data-kind="container">
+    <rect x="408" y="8" width="258" height="248" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 250,52 L 320,52" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 82,130 L 82,70" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 94,70 L 94,130" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 230,130 L 230,70" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 242,70 L 242,130" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 0,141 L 74,141" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 0,158 L 74,158" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 0,175 L 74,175" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 250,147 L 320,147" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 250,171 L 320,171" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 101,184 L 101,208" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 127,208 L 127,184" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 154,227 L 170,227" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)" marker-start="url(#arrow_000000_xs_start)"/>
+    <path d="M 250,227 L 320,227" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)" marker-start="url(#arrow_000000_xs_start)"/>
+    <path d="M 336,52 L 418,52" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 488,52 L 502,52" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 576,52 L 728,52" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 453,70 L 453,93 L 502,93" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 336,114 L 502,114" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 576,103 L 590,103" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 656,103 L 728,103" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 336,170 L 418,170" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 488,156 L 502,156" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 539,140 L 539,124" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 488,183 L 590,183" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 656,160 L 728,160" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 728,183 L 656,183" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)"/>
+    <path d="M 453,194 L 453,208 L 728,208" fill="none" stroke="#000000" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 336,238 L 728,238" fill="none" stroke="#4588d6" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_4588d6_xs)" marker-start="url(#arrow_4588d6_xs_start)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="a_red" data-kind="node">
+    <rect x="74" y="34" width="80" height="36" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="114" y="49.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Global</text>
+  <text x="114" y="61.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Reduce</text>
+    <g id="a_xbar" data-kind="node">
+    <rect x="170" y="34" width="80" height="36" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="210" y="49.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">7×1 Xbar</text>
+  <text x="210" y="61.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">+ Addr LUT</text>
+    <g id="a_comb" data-kind="node">
+    <rect x="74" y="130" width="176" height="54" fill="#fed9d9" stroke="#800000" stroke-width="1.15"/>
+  </g>
+    <text x="162" y="154.38" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">update_received_msg</text>
+  <text x="162" y="166.76" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Xbar · CPU · NoC · Arb</text>
+    <g id="a_dma" data-kind="node">
+    <rect x="74" y="208" width="80" height="38" fill="#f2f2f2" stroke="#000000" stroke-width="0.95"/>
+  </g>
+    <text x="114" y="224.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">DMA Regs</text>
+  <text x="114" y="236.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(BLKSEQ)</text>
+    <polyline points="74.5,235 80.5,239.0 74.5,243" fill="none" stroke="#333333" stroke-width="0.95" stroke-linejoin="miter"/>
+    <g id="a_spm" data-kind="node">
+    <rect x="170" y="208" width="80" height="38" fill="#f2f2f2" stroke="#000000" stroke-width="0.95"/>
+  </g>
+    <text x="210" y="224.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">DMA SPM</text>
+  <text x="210" y="236.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">@update</text>
+    <g id="b_cpu" data-kind="node">
+    <rect x="418" y="34" width="70" height="36" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="453" y="49.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">CPU Demux</text>
+  <text x="453" y="61.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">fwd / rdy</text>
+    <g id="b_dma" data-kind="node">
+    <rect x="502" y="34" width="74" height="36" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="539" y="49.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">DMA/Im2col</text>
+  <text x="539" y="61.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">5× Regs</text>
+    <polyline points="502.5,59 508.5,63.0 502.5,67" fill="none" stroke="#2b5400" stroke-width="0.95" stroke-linejoin="miter"/>
+    <g id="b_xbar" data-kind="node">
+    <rect x="502" y="82" width="74" height="42" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="539" y="100.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">7×1 Xbar</text>
+  <text x="539" y="112.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">val/rdy //=</text>
+    <g id="b_lut" data-kind="node">
+    <rect x="590" y="82" width="66" height="42" fill="#ffffff" stroke="#000000" stroke-width="0.95"/>
+  </g>
+    <text x="623" y="100.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Addr LUT</text>
+  <text x="623" y="112.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">dst remap</text>
+    <g id="b_noc" data-kind="node">
+    <rect x="418" y="146" width="70" height="48" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="453" y="167.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">NoC Demux</text>
+  <text x="453" y="179.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Inter→Intra</text>
+    <g id="b_red" data-kind="node">
+    <rect x="502" y="140" width="74" height="32" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="539" y="153.69" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Global</text>
+  <text x="539" y="165.45" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">Reduce</text>
+    <g id="b_arb" data-kind="node">
+    <rect x="590" y="146" width="66" height="48" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="623" y="167.53" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">CPU Arb</text>
+  <text x="623" y="179.61" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">DMA &gt; NoC</text>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="70" y="20.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">ControllerRTL</text>
+    <text x="266" y="46.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">to_noc</text>
+    <g id="a_cyc_badge" data-kind="node">
+    <rect x="101" y="84" width="122" height="32" fill="#ffffff" stroke="#c51717" stroke-width="0.95" stroke-dasharray="3.5,2.2"/>
+  </g>
+    <text x="162" y="97.8" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">val, msg, rdy</text>
+  <text x="162" y="109" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle">BypassQ cycle</text>
+    <text x="58" y="135.9" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">CPU/Ring</text>
+    <text x="58" y="152.9" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">Tile/Im2col</text>
+    <text x="58" y="169.9" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">from_noc</text>
+    <text x="266" y="140.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">to_cpu/ring</text>
+    <text x="266" y="165.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">to_mem</text>
+    <text x="266" y="221.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">dma_spm</text>
+    <text x="162" y="275.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#c51717" text-anchor="middle">316-line @update · BLKSEQ · undriven im2col.rdy</text>
+    <text x="162" y="300.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(a) Before: Monolithic Block &amp; Coupled Paths</text>
+    <text x="414" y="20.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">ControllerRTL</text>
+    <text x="402" y="46.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">CPU pkt</text>
+    <text x="672" y="46.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">dma/im2col</text>
+    <text x="402" y="108.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="end">Tile/Ring/Im2col</text>
+    <text x="672" y="97.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">to_noc</text>
+    <text x="402" y="164.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="end">from_noc</text>
+    <text x="544" y="134.9" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">//=</text>
+    <text x="672" y="154.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">to_cpu</text>
+    <text x="672" y="177.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#4588d6" text-anchor="start">dma_done</text>
+    <text x="672" y="201.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start">to_mem/ring</text>
+    <text x="402" y="232.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="end">DMA</text>
+    <text x="672" y="232.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#4588d6" text-anchor="start">SPM</text>
+    <text x="537" y="232.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#4588d6" text-anchor="middle">DMA ↔ SPM: 3× //= (0 @update)</text>
+    <text x="537" y="275.4" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#2b5400" text-anchor="middle">0 BLKSEQ · 0 UNDRIVEN · 0 UNOPTFLAT · 100% NFC</text>
+    <text x="537" y="300.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(b) After: 5 Directional Planes &amp; Structural //=</text>
+  </g>
+</svg>

@@ -13,6 +13,7 @@ import hypothesis
 from hypothesis import strategies as st
 from itertools import product
 from pymtl3 import *
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..MulRTL import MulRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
@@ -104,3 +105,34 @@ def test_mul0(input_a, input_b):
                    src_in0, src_in1, src_const, src_opt,
                    sink_out)
   run_sim(th)
+
+
+def test_mul_rhs(cmdline_opts):
+  DataType = mk_data(32, 1)
+  CtrlType = mk_ctrl(2, 1)
+  Payload = mk_cgra_payload(DataType, mk_bits(3), CtrlType, mk_bits(3))
+  Packet = mk_intra_cgra_pkt(1, 1, 1, Payload)
+  dut = config_model_with_cmdline_opts(MulRTL(Packet, 2, 1), cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_in[0].msg @= DataType(7, 1)
+  dut.recv_in[1].msg @= DataType(3, 0)
+  dut.recv_const.msg @= DataType(5, 0)
+
+  for opcode, result in ((OPT_MUL, DataType(21, 0)), (OPT_MUL_CONST, DataType(35, 1))):
+    dut.recv_opt.msg @= CtrlType(opcode, [b2(1), b2(2)])
+    rhs, unused = (dut.recv_const, dut.recv_in[1]) if opcode == OPT_MUL_CONST else (dut.recv_in[1], dut.recv_const)
+    unused.val @= 1
+    for valid, ready in ((0, 1), (1, 0), (1, 1)):
+      rhs.val @= valid
+      dut.send_out[0].rdy @= ready
+      dut.sim_eval_combinational()
+      fire = valid & ready
+      observed = tuple(int(bit) for bit in (dut.send_out[0].val, dut.recv_opt.rdy, dut.recv_in[0].rdy, rhs.rdy, unused.rdy))
+      if observed != (valid, fire, fire, fire, 0):
+        pytest.fail(f"Unexpected handshake for opcode {opcode}: {observed}")
+      if valid and dut.send_out[0].msg != result:
+        pytest.fail(f"Expected {result}, got {dut.send_out[0].msg}")
+      dut.sim_tick()

@@ -79,12 +79,11 @@ class TestHarness(Component):
     for i in range(num_tile_outports):
       connect(s.dut.send_data[i], s.sink_out[i].recv)
 
-    if MemUnitRTL in FuList:
-      s.dut.to_mem_raddr.rdy //= 0
-      s.dut.from_mem_rdata.val //= 0
-      s.dut.from_mem_rdata.msg //= DataType(0, 0)
-      s.dut.to_mem_waddr.rdy //= 0
-      s.dut.to_mem_wdata.rdy //= 0
+    s.dut.to_mem_raddr.rdy //= 0
+    s.dut.from_mem_rdata.val //= 0
+    s.dut.from_mem_rdata.msg //= DataType(0, 0)
+    s.dut.to_mem_waddr.rdy //= 0
+    s.dut.to_mem_wdata.rdy //= 0
 
   def done(s):
     for i in range(s.num_tile_inports):
@@ -252,3 +251,84 @@ def test_tile_alu(cmdline_opts):
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
 
+
+def test_tile_grant_once_per_slot(cmdline_opts):
+  num_tile_inports = 4
+  num_tile_outports = 4
+  num_fu_inports = 4
+  num_fu_outports = 2
+  ctrl_mem_size = 2
+  data_mem_size_global = 16
+  num_cgra_rows = 1
+  num_cgra_columns = 1
+  num_tiles = 4
+  num_registers_per_reg_bank = 16
+  TileInType = mk_bits(clog2(num_tile_inports + num_fu_inports + 1))
+  FuInType = mk_bits(clog2(num_fu_inports + 1))
+  FuOutType = mk_bits(clog2(num_fu_outports + 1))
+  DUT = TileWithContextSwitchRTL
+  FunctionUnit = FlexibleFuRTL
+  FuList = [GrantRTL]
+  DataType = mk_data(64, 1)
+  addr_nbits = clog2(data_mem_size_global)
+
+  CtrlType = mk_ctrl(num_fu_inports,
+                     num_fu_outports,
+                     num_tile_inports,
+                     num_tile_outports,
+                     num_registers_per_reg_bank)
+
+  CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
+  DataAddrType = mk_bits(addr_nbits)
+
+  CgraPayloadType = mk_cgra_payload(DataType,
+                                    DataAddrType,
+                                    CtrlType,
+                                    CtrlAddrType)
+
+  IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
+                                       num_cgra_rows,
+                                       num_tiles,
+                                       CgraPayloadType)
+
+  # Two GRANT_ONCE in two ctrl slots, each passing tile port 0 to tile port 0.
+  grant_once = CtrlType(OPT_GRT_ONCE,
+                        [FuInType(1), FuInType(0), FuInType(0), FuInType(0)],
+                        [TileInType(0), TileInType(0), TileInType(0), TileInType(0),
+                         TileInType(1), TileInType(0), TileInType(0), TileInType(0)],
+                        [FuOutType(1), FuOutType(0), FuOutType(0), FuOutType(0),
+                         FuOutType(0), FuOutType(0), FuOutType(0), FuOutType(0)])
+
+  src_ctrl_pkt = [
+      #                src  dst  src cgra  dst cgra  src x  src y  dst x  dst y
+      IntraCgraPktType(0,   0,   0,        0,        0,     0,     0,     0,
+                       payload = CgraPayloadType(CMD_CONFIG, ctrl_addr = 0, ctrl = grant_once)),
+      IntraCgraPktType(0,   0,   0,        0,        0,     0,     0,     0,
+                       payload = CgraPayloadType(CMD_CONFIG, ctrl_addr = 1, ctrl = grant_once)),
+      IntraCgraPktType(0,   0,   0,        0,        0,     0,     0,     0,
+                       payload = CgraPayloadType(CMD_CONFIG_COUNT_PER_ITER, data = DataType(2, 1))),
+      IntraCgraPktType(0,   0,   0,        0,        0,     0,     0,     0,
+                       payload = CgraPayloadType(CMD_CONFIG_TOTAL_CTRL_COUNT, data = DataType(4, 1))),
+      IntraCgraPktType(0,   0,   0,        0,        0,     0,     0,     0,     payload = CgraPayloadType(CMD_LAUNCH))]
+
+  src_data = [[DataType(1, 1), DataType(2, 1), DataType(3, 1), DataType(4, 1)], [], [], []]
+
+  # Each slot grants once: the first pass of both slots is valid, the second pass of both is not.
+  sink_out = [[DataType(1, 1), DataType(2, 1), DataType(3, 0), DataType(4, 0)], [], [], []]
+
+                                             # src  dst        src cgra  dst cgra  src x  src y  dst x  dst y
+  complete_signal_sink_out = [IntraCgraPktType(0,   num_tiles, 0,        0,        0,     0,     0,     0,     payload = CgraPayloadType(CMD_COMPLETE))]
+
+  th = TestHarness(DUT, FunctionUnit, FuList,
+                   IntraCgraPktType,
+                   ctrl_mem_size,
+                   data_mem_size_global, num_fu_inports, num_fu_outports,
+                   num_tile_inports, num_tile_outports,
+                   num_registers_per_reg_bank, src_data,
+                   src_ctrl_pkt, sink_out, num_tiles, complete_signal_sink_out)
+  th.elaborate()
+  th.dut.set_metadata(VerilogVerilatorImportPass.vl_Wno_list,
+                      ['UNSIGNED', 'UNOPTFLAT', 'WIDTH', 'WIDTHCONCAT',
+                       'ALWCOMBORDER'])
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)

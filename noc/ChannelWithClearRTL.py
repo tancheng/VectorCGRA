@@ -12,7 +12,7 @@ Author : Yufei Yang
 
 
 from pymtl3 import *
-from ..noc.PyOCN.pymtl3_net.ocnlib.ifcs.PhysicalDimension import PhysicalDimension
+from pymtl3_net.ocnlib.ifcs.PhysicalDimension import PhysicalDimension
 from ..lib.basic.val_rdy.ifcs import RecvIfcRTL, SendIfcRTL
 from ..lib.basic.val_rdy.queues import NormalQueueWithClearRTL
 

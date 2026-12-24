@@ -72,10 +72,25 @@ class MemUnitRTL(Component):
     s.already_sent_raddr = Wire(1)
     s.vector_factor_power = Wire(VectorFactorPowerType)
     s.vector_factor_counter = Wire(VectorFactorType)
+    s.next_vector_count = Wire(VectorFactorType)
     s.reached_vector_factor = Wire(1)
 
     # Connections.
     s.vector_factor_power //= vector_factor_power
+
+    PayloadType = DataType.get_field_type(kAttrPayload)
+    s.in0_addr = Wire(AddrType)
+    s.const_addr = Wire(AddrType)
+    if PayloadType.nbits < AddrType.nbits:
+      @update
+      def cast_addr_inputs_zext():
+        s.in0_addr @= zext(s.recv_in[s.in0_idx].msg.payload, AddrType)
+        s.const_addr @= zext(s.recv_const.msg.payload, AddrType)
+    else:
+      @update
+      def cast_addr_inputs_trunc():
+        s.in0_addr @= trunc(s.recv_in[s.in0_idx].msg.payload, AddrType)
+        s.const_addr @= trunc(s.recv_const.msg.payload, AddrType)
 
     @update
     def comb_logic():
@@ -115,7 +130,7 @@ class MemUnitRTL(Component):
         if s.recv_opt.msg.operation == OPT_LD:
           s.recv_all_val @= s.recv_in[s.in0_idx].val
           s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.to_mem_raddr.rdy
-          s.to_mem_raddr.msg @= AddrType(s.recv_in[s.in0_idx].msg.payload[0:AddrType.nbits])
+          s.to_mem_raddr.msg @= s.in0_addr
           # Do not access memory by setting raddr.val=0 if the raddr has predicate=0.
           # Note that this only happends "once" when all the required inputs are arrived.
           if s.recv_all_val & (s.recv_in[s.in0_idx].msg.predicate == 0):
@@ -149,8 +164,7 @@ class MemUnitRTL(Component):
           # It is okay to always set recv_const.rdy=1 here, because the const queue
           # would only proceed once the operation is done executing.
           s.recv_const.rdy @= 1
-          s.to_mem_raddr.msg @= AddrType(s.recv_in[s.in0_idx].msg.payload[0:AddrType.nbits] +
-                                         s.recv_const.msg.payload[0:AddrType.nbits])
+          s.to_mem_raddr.msg @= AddrType(s.in0_addr + s.const_addr)
           # Do not access memory by setting raddr.val=0 if the raddr has predicate=0.
           # Note that this only happends "once" when all the required inputs are arrived.
           if s.recv_all_val & (s.recv_in[s.in0_idx].msg.predicate == 0):
@@ -183,7 +197,7 @@ class MemUnitRTL(Component):
           # It is okay to always set recv_const.rdy=1 here, because the const queue
           # would only proceed once the operation is done executing.
           s.recv_const.rdy @= 1
-          s.to_mem_raddr.msg @= AddrType(s.recv_const.msg.payload[0:AddrType.nbits])
+          s.to_mem_raddr.msg @= s.const_addr
           s.to_mem_raddr.val @= s.recv_all_val & ~s.already_sent_raddr
           s.from_mem_rdata.rdy @= s.send_out[0].rdy
           s.send_out[0].val @= s.from_mem_rdata.val
@@ -198,7 +212,7 @@ class MemUnitRTL(Component):
                             s.recv_in[s.in1_idx].val
           s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
           s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-          s.to_mem_waddr.msg @= AddrType(s.recv_in[s.in0_idx].msg.payload[0:AddrType.nbits])
+          s.to_mem_waddr.msg @= s.in0_addr
           s.to_mem_waddr.val @= s.recv_all_val & \
                                 s.recv_in[s.in0_idx].msg.predicate & \
                                 s.recv_in[s.in1_idx].msg.predicate
@@ -221,7 +235,7 @@ class MemUnitRTL(Component):
           s.recv_const.rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
           # Only needs one input register to indicate the storing data.
           s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-          s.to_mem_waddr.msg @= AddrType(s.recv_const.msg.payload[0:AddrType.nbits])
+          s.to_mem_waddr.msg @= s.const_addr
           s.to_mem_waddr.val @= s.recv_all_val & \
                                 s.recv_in[s.in0_idx].msg.predicate & \
                                 s.recv_const.msg.predicate
@@ -247,27 +261,16 @@ class MemUnitRTL(Component):
 
     @update
     def update_reached_vector_factor():
-      s.reached_vector_factor @= 0
-      if s.recv_opt.val & (s.vector_factor_counter + \
-                           (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType)) >= \
-                           (VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType))):
-        s.reached_vector_factor @= 1
+      s.next_vector_count @= s.vector_factor_counter + (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType))
+      target = VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType)
+      s.reached_vector_factor @= s.recv_opt.val & (s.next_vector_count >= target)
 
     @update_ff
     def update_vector_factor_counter():
       if s.reset:
         s.vector_factor_counter <<= 0
-      else:
-        if s.recv_opt.val:
-          if s.recv_opt.msg.is_last_ctrl & \
-             (s.vector_factor_counter + \
-              (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType)) < \
-             (VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType))):
-            s.vector_factor_counter <<= s.vector_factor_counter + \
-                                        (VectorFactorType(1) << zext(s.vector_factor_power, \
-                                                                     VectorFactorType))
-          elif s.recv_opt.msg.is_last_ctrl & s.reached_vector_factor:
-            s.vector_factor_counter <<= 0
+      elif s.recv_opt.val & s.recv_opt.msg.is_last_ctrl:
+        s.vector_factor_counter <<= VectorFactorType(0) if s.reached_vector_factor else s.next_vector_count
 
     @update_ff
     def update_already_sent_raddr():

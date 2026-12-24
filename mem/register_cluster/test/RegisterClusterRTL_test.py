@@ -9,9 +9,10 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
+from pymtl3.stdlib.stream.SinkRTL import SinkRTL as TestSinkRTL
+from pymtl3.stdlib.stream.SourceRTL import SourceRTL as TestSrcRTL
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..RegisterClusterRTL import RegisterClusterRTL
-from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
-from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ....lib.messages import *
 from ....lib.opt_type import *
 from ....lib.util.common import (
@@ -116,8 +117,11 @@ class TestHarness(Component):
   def line_trace(s):
     return s.reg_cluster.line_trace()
 
-def run_sim(test_harness, max_cycles = 10):
+def run_sim(test_harness, cmdline_opts = None, max_cycles = 10):
   test_harness.elaborate()
+  if cmdline_opts is not None:
+    test_harness = config_model_with_cmdline_opts(
+        test_harness, cmdline_opts, duts = ['reg_cluster'])
   test_harness.apply(DefaultPassGroup())
   test_harness.sim_reset()
 
@@ -137,7 +141,7 @@ def run_sim(test_harness, max_cycles = 10):
   test_harness.sim_tick()
   test_harness.sim_tick()
 
-def test_reg_bank():
+def test_reg_bank(cmdline_opts):
   DataType = mk_data(16, 1)
   data_mem_size = 20
   AddrType = mk_bits(clog2(data_mem_size))
@@ -207,7 +211,7 @@ def test_reg_bank():
                    src_data_from_fu_xbar,
                    src_data_from_const,
                    expected_sink_data)
-  run_sim(th)
+  run_sim(th, cmdline_opts)
 
 #-------------------------------------------------------------------------
 # Extended test harness that also sinks send_data_to_routing_crossbar
@@ -314,7 +318,7 @@ class TestHarnessWithXbarSink(Component):
 # test: read_reg_towards=2 => data goes to routing_xbar only, not FU
 #-------------------------------------------------------------------------
 
-def test_reg_cluster_read_towards_routing_xbar():
+def test_reg_cluster_read_towards_routing_xbar(cmdline_opts):
   """
   Writes a value into reg[3] of bank 0 via the FU-crossbar path, then on
   the next control word set read_reg_towards[0]=2 (READ_TOWARDS_ROUTING_XBAR).
@@ -365,13 +369,13 @@ def test_reg_cluster_read_towards_routing_xbar():
       src_data_from_const,
       sink_msgs_fu,
       sink_msgs_xbar)
-  run_sim(th, max_cycles = 15)
+  run_sim(th, cmdline_opts, max_cycles = 15)
 
 #-------------------------------------------------------------------------
 # test: read_reg_towards=3 => data goes to BOTH FU and routing_xbar
 #-------------------------------------------------------------------------
 
-def test_reg_cluster_read_towards_both():
+def test_reg_cluster_read_towards_both(cmdline_opts):
   """
   Writes a value into reg[7] of bank 2 via the routing-crossbar path, then
   set read_reg_towards[2]=3 (READ_TOWARDS_BOTH).
@@ -418,13 +422,13 @@ def test_reg_cluster_read_towards_both():
       src_data_from_const,
       sink_msgs_fu,
       sink_msgs_xbar)
-  run_sim(th, max_cycles = 15)
+  run_sim(th, cmdline_opts, max_cycles = 15)
 
 #-------------------------------------------------------------------------
 # test: read_reg_towards=1 => data goes to FU only, xbar output stays idle
 #-------------------------------------------------------------------------
 
-def test_reg_cluster_read_towards_fu_no_xbar_output():
+def test_reg_cluster_read_towards_fu_no_xbar_output(cmdline_opts):
   """
   Sets read_reg_towards[1]=1 (READ_TOWARDS_FU).
   Verifies send_data_to_routing_crossbar[1] never fires (empty sink).
@@ -469,13 +473,13 @@ def test_reg_cluster_read_towards_fu_no_xbar_output():
       src_data_from_const,
       sink_msgs_fu,
       sink_msgs_xbar)
-  run_sim(th, max_cycles = 15)
+  run_sim(th, cmdline_opts, max_cycles = 15)
 
 #-------------------------------------------------------------------------
 # test: a register holding an unconsumed token must not be overwritten
 #-------------------------------------------------------------------------
 
-def test_reg_cluster_token_not_overwritten():
+def test_reg_cluster_token_not_overwritten(cmdline_opts):
   """
   Sends two values (100, then 200) back-to-back into reg[5] of bank 0 via
   the FU-crossbar path while the FU sink stalls for several cycles
@@ -524,14 +528,14 @@ def test_reg_cluster_token_not_overwritten():
       sink_msgs_fu,
       sink_msgs_xbar,
       sink_fu_initial_delay = 5)
-  run_sim(th, max_cycles = 25)
+  run_sim(th, cmdline_opts, max_cycles = 25)
 
 #-------------------------------------------------------------------------
 # test: read_reg_towards=BOTH releases the token only after both paths
 # accept, even when the two paths accept in different cycles
 #-------------------------------------------------------------------------
 
-def test_reg_cluster_both_paths_skewed_acceptance():
+def test_reg_cluster_both_paths_skewed_acceptance(cmdline_opts):
   """
   Sends two values (55, then 66) into reg[7] of bank 2 via the FU-crossbar
   path with read_reg_towards=BOTH, while the routing-crossbar sink stalls
@@ -586,13 +590,13 @@ def test_reg_cluster_both_paths_skewed_acceptance():
       # Both sinks pace themselves so neither re-accepts a token that is
       # held for the other (slower) path within the same pseudo-step.
       sink_xbar_interval_delay = 4)
-  run_sim(th, max_cycles = 30)
+  run_sim(th, cmdline_opts, max_cycles = 30)
 #-------------------------------------------------------------------------
 # test: the write skid buffer parks a blocked write and commits it once
 # the target register's token is consumed
 #-------------------------------------------------------------------------
 
-def test_reg_cluster_write_skid_buffer():
+def test_reg_cluster_write_skid_buffer(cmdline_opts):
   """
   Sends three values (100, 200, 300) back-to-back into reg[5] of bank 0
   via the FU-crossbar path while the FU sink stalls for several cycles.
@@ -641,4 +645,4 @@ def test_reg_cluster_write_skid_buffer():
       sink_msgs_fu,
       sink_msgs_xbar,
       sink_fu_initial_delay = 5)
-  run_sim(th, max_cycles = 30)
+  run_sim(th, cmdline_opts, max_cycles = 30)

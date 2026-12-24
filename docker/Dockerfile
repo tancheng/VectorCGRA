@@ -16,7 +16,8 @@ RUN mkdir ${HOME}/cgra \
     && python3 -m venv ${HOME}/venv \
     && pip install py==1.11.0 \
     && pip install wheel \
-    && pip install -U git+https://github.com/tancheng/pymtl3.1@yo-struct-list-fix \
+    && pip install -U git+https://github.com/pymtl/pymtl3 \
+    && pip install -U git+https://github.com/cornell-brg/pymtl3-net \
     && pip install hypothesis \
     && pip install pytest \
     && pip install py-markdown-table \

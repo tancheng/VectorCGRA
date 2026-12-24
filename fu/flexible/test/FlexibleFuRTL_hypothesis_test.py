@@ -53,18 +53,27 @@ class TestHarness( Component ):
     connect(s.src_opt.send,       s.dut.recv_opt      )
     connect(s.dut.send_out[0],    s.sink_out0.recv    )
 
+    CgraPayloadType = IntraCgraPktType.get_field_type(kAttrPayload)
     AddrType = mk_bits(clog2(data_mem_size))
-    s.to_mem_raddr   = [TestSinkRTL(AddrType, []) for _ in FuList]
-    s.from_mem_rdata = [TestSrcRTL (DataType, []) for _ in FuList]
-    s.to_mem_waddr   = [TestSinkRTL(AddrType, []) for _ in FuList]
-    s.to_mem_wdata   = [TestSinkRTL(DataType, []) for _ in FuList]
+    s.to_mem_raddr   = TestSinkRTL(AddrType, [])
+    s.from_mem_rdata = TestSrcRTL (DataType, [])
+    s.to_mem_waddr   = TestSinkRTL(AddrType, [])
+    s.to_mem_wdata   = TestSinkRTL(DataType, [])
 
-    for i in range(s.dut.fu_list_size):
-      s.to_mem_raddr[i].recv   //= s.dut.to_mem_raddr[i]
-      s.from_mem_rdata[i].send //= s.dut.from_mem_rdata[i]
-      s.to_mem_waddr[i].recv   //= s.dut.to_mem_waddr[i]
-      s.to_mem_wdata[i].recv   //= s.dut.to_mem_wdata[i]
-      s.dut.clear[i] //= 0
+    s.to_mem_raddr.recv   //= s.dut.to_mem_raddr
+    s.from_mem_rdata.send //= s.dut.from_mem_rdata
+    s.to_mem_waddr.recv   //= s.dut.to_mem_waddr
+    s.to_mem_wdata.recv   //= s.dut.to_mem_wdata
+    s.dut.clear           //= 0
+    s.dut.send_out[1].rdy //= 0
+    s.dut.send_to_ctrl_mem.rdy //= 0
+    s.dut.recv_from_ctrl_mem.val //= 0
+    s.dut.recv_from_ctrl_mem.msg //= CgraPayloadType()
+    s.dut.recv_pkt_from_controller.val //= 0
+    s.dut.recv_pkt_from_controller.msg //= IntraCgraPktType()
+    s.dut.ctrl_addr_inport //= 0
+    s.dut.prologue_count_inport //= 0
+    s.dut.tile_id //= 0
 
   def done(s):
     return s.src_in0.done() and s.src_in1.done() and \
@@ -101,8 +110,8 @@ func_opt = {AdderRTL : OPT_ADD,
 
 @st.composite
 def inputs_strat(draw, functions):
-  input_a = draw(st.integers(0, 8), label="input_a")
-  input_b = draw(st.integers(0, 8), label="input_b")
+  input_a = draw(st.integers(0, 8))
+  input_b = draw(st.integers(0, 8))
   opt = draw(st.sampled_from([func_opt[function] for function in functions]))
   return input_a, input_b, opt
 

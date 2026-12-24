@@ -64,6 +64,12 @@ class ThreeCombo(Component):
     s.Fu1.send_out[0].msg //= s.Fu2.recv_in[1].msg
     s.Fu2.send_out[0].msg //= s.send_out[0].msg
     s.Fu2.send_out[0].msg //= s.send_out[1].msg
+    s.recv_const.rdy //= b1(0)
+
+    for j in range(1, num_outports):
+      s.send_out[j].val //= b1(0)
+      if j > 1:
+        s.send_out[j].msg //= s.DataType()
 
     @update
     def update_signal():

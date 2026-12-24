@@ -76,6 +76,8 @@ class VectorMulComboRTL(Component):
     # Connections.
     s.in0_idx //= s.in0[0:idx_nbits]
     s.in1_idx //= s.in1[0:idx_nbits]
+    for j in range(1, num_outports):
+      s.send_out[j].msg //= s.DataType()
 
     # Redundant interface, only used by PhiRTL.
     s.clear = InPort(b1)

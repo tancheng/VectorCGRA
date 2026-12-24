@@ -82,12 +82,11 @@ class TestHarness(Component):
     for i in range(num_tile_outports):
       connect(s.dut.send_data[i], s.sink_out[i].recv)
 
-    if MemUnitRTL in FuList:
-      s.dut.to_mem_raddr.rdy //= 0
-      s.dut.from_mem_rdata.val //= 0
-      s.dut.from_mem_rdata.msg //= DataType(0, 0)
-      s.dut.to_mem_waddr.rdy //= 0
-      s.dut.to_mem_wdata.rdy //= 0
+    s.dut.to_mem_raddr.rdy //= 0
+    s.dut.from_mem_rdata.val //= 0
+    s.dut.from_mem_rdata.msg //= DataType(0, 0)
+    s.dut.to_mem_waddr.rdy //= 0
+    s.dut.to_mem_wdata.rdy //= 0
 
   def done(s):
     for i in range(s.num_tile_inports):

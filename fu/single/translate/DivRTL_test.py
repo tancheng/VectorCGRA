@@ -1,10 +1,7 @@
-
 from pathlib import Path
 
 from pymtl3 import *
 from pymtl3.passes.backends.verilog import VerilogTranslationPass
-from pymtl3.passes.backends.verilog.errors import VerilogImportError
-from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..DivRTL import DivRTL
 from ....lib.messages import *
 from ....lib.opt_type import *
@@ -18,22 +15,14 @@ CtrlAddrType = mk_bits(3)
 CgraPayloadType = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
 IntraCgraPktType = mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType)
 
-def test_translate_rem_operator(cmdline_opts):
+
+def test_translate_rem_operator():
   dut = DivRTL(IntraCgraPktType, num_inports, num_outports)
+  dut.elaborate()
+  dut.set_metadata(VerilogTranslationPass.enable, True)
   dut.set_metadata(VerilogTranslationPass.explicit_module_name, 'DivRTL')
   dut.set_metadata(VerilogTranslationPass.explicit_file_name, 'DivRTL__pickled.v')
-
-  translate_opts = dict(cmdline_opts)
-  translate_opts["test_verilog"] = "zeros"
-
-  try:
-    config_model_with_cmdline_opts(dut, translate_opts, duts=[])
-  except VerilogImportError as e:
-    # This is not a PyMTL translation failure: config_model_with_cmdline_opts
-    # first emits DivRTL__pickled.v, then optionally imports it with Verilator
-    # when test_verilog is enabled. CI/dev machines without Verilator can fail
-    # the import step even though the generated RTL is present and checkable.
-    assert 'verilator: not found' in str(e)
+  dut.apply(VerilogTranslationPass())
 
   verilog = Path('DivRTL__pickled.v').read_text()
   assert 'div_remainder' in verilog

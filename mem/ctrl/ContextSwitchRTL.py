@@ -7,7 +7,7 @@ Records/resumes progress (itertion / accumulation) for functional unit (FU).
 Author : Yufei Yang
   Date : Aug 11, 2025
 """
-from pymtl3.stdlib.primitive import *
+from pymtl3.stdlib.basic_rtl import *
 from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ...lib.cmd_type import *
