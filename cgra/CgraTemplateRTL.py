@@ -13,8 +13,8 @@ from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
-from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from ..noc.CtrlRingRTL import CtrlRingRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 from ..tile.TileRTL import TileRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
@@ -60,6 +60,7 @@ fu_map = {
   "mem_indexed": MemUnitRTL,
   "alloca": None,
   "shift": ShifterRTL,
+  "vector_all_reduce": VectorAllReduceRTL,
 }
 
 def map_fu2rtl(fu_type: list[str]):
@@ -126,8 +127,6 @@ class CgraTemplateRTL(Component):
     # tile number of the current cgra.
     s.num_tiles = len(TileList)
     num_cgras = multi_cgra_rows * multi_cgra_columns
-    # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    CtrlRingPos = mk_ring_pos(max_num_tiles + 1)
     CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
     DataAddrType = mk_bits(clog2(data_mem_size_global))
     DmaTagType = DmaCmdType.get_field_type(kAttrDmaTag)
@@ -220,8 +219,9 @@ class CgraTemplateRTL(Component):
     s.controller.recv_from_im2col_pkt.val      //= 0
     s.controller.recv_from_im2col_pkt.msg      //= CtrlPktType()
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
-    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, chl_lat = 0)
+    s.ctrl_ring = CtrlRingRTL(CtrlPktType, max_num_tiles + 1,
+                              has_reduce=any(VectorAllReduceRTL in map_fu2rtl(tile.getAllValidFuTypes()) for tile in TileList),
+                              controller_id=s.num_tiles)
 
     # Address lower and upper bound.
     s.address_lower = InPort(DataAddrType)

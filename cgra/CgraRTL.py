@@ -13,8 +13,8 @@ from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
-from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
+from ..noc.CtrlRingRTL import CtrlRingRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 from ..tile.TileRTL import TileRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
@@ -73,8 +73,6 @@ class CgraRTL(Component):
     data_mem_num_wr_tiles = height + width - 1
 
     num_cgras = multi_cgra_rows * multi_cgra_columns
-    # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    CtrlRingPos = mk_ring_pos(s.num_tiles + 1)
     CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
     DataAddrType = mk_bits(clog2(data_mem_size_global))
     assert(data_mem_size_per_bank * num_banks_per_cgra <= \
@@ -132,9 +130,9 @@ class CgraRTL(Component):
                                   has_im2col_engine = has_im2col_engine,
                                   has_global_reduce = has_global_reduce)
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
     if has_ctrl_ring:
-      s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, s.num_tiles + 1, chl_lat = 0)
+      s.ctrl_ring = CtrlRingRTL(CtrlPktType, s.num_tiles + 1,
+                                has_reduce=VectorAllReduceRTL in FuList)
     s.cgra_id = InPort(CgraIdType)
 
     # Address lower and upper bound.
