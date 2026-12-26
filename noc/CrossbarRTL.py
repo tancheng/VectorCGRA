@@ -164,10 +164,13 @@ class CrossbarRTL( Component ):
         s.send_data[j].val @= 0
         s.send_data[j].msg @= DataType()
         if active & all_val & s.out_req[j] & ~s.send_accepted[j]:
-          src = s.out_src[j]
           s.send_data[j].val           @= 1
-          s.send_data[j].msg.payload   @= s.recv_data_msg[src].payload
-          s.send_data[j].msg.predicate @= s.recv_data_msg[src].predicate
+          s.send_data[j].msg.payload   @= (
+            s.recv_data_msg[s.out_src[j]].payload
+          )
+          s.send_data[j].msg.predicate @= (
+            s.recv_data_msg[s.out_src[j]].predicate
+          )
 
     #---------------------------------------------------------------------
     # Plane 2B: Barrier completion, backpressure, and next scoreboard
@@ -175,7 +178,8 @@ class CrossbarRTL( Component ):
 
     @update
     def up_complete():
-      all_done = b1(1)
+      all_done    = b1(1)
+      rdy_or_skip = b1(0)
       for j in range( num_outports ):
         if j >= outport_towards_local_base_id:
           rdy_or_skip = s.send_data[j].rdy | s.compute_done
