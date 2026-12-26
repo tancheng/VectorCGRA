@@ -228,7 +228,8 @@ class StreamingMemUnitRTL( Component ):
       else:
         s.ctrl_addr_reg <<= s.ctrl_addr_inport
 
-        if s.recv_opt.val & s.recv_opt.msg.is_last_ctrl:
+        if ( s.recv_opt.val & s.recv_opt.msg.is_last_ctrl &
+             ( s.recv_opt.rdy | ~s.is_stream_ld ) ):
           if s.reached_vector_factor:
             s.vector_factor_counter <<= VectorFactorType(0)
           else:

@@ -307,7 +307,12 @@ class MemUnitRTL( Component ):
         s.vector_factor_counter <<= VectorFactorType(0)
         s.already_sent_raddr    <<= b1(0)
       else:
-        if s.recv_opt.val & s.recv_opt.msg.is_last_ctrl:
+        # Advance vector_factor_counter on handshake completion for memory
+        # ops (so stalls do not prematurely advance it), while still
+        # tracking is_last_ctrl when another FU in FlexibleFuRTL owns the
+        # last-control op (where this FU's own recv_opt.rdy is 0).
+        if ( s.recv_opt.val & s.recv_opt.msg.is_last_ctrl &
+             ( s.recv_opt.rdy | ~( s.is_any_ld | s.is_any_str ) ) ):
           if s.reached_vector_factor:
             s.vector_factor_counter <<= VectorFactorType(0)
           else:
