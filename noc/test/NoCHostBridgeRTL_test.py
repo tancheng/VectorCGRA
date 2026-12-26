@@ -1097,3 +1097,52 @@ def test_remote_dma_over_noc_from_host_bridge( cmdline_opts ):
     dut.sim_tick()
   assert captured_beat == int( beat ), 'DRAM MVOUT beat mismatch'
   assert got_mvout_done, 'Host 0 never received remote CMD_DMA_DONE for MVOUT'
+
+
+def test_dedicated_host_rejects_host_slot_in_addr_map():
+  # Passing a host slot inside controller2addr_map must fail fast at
+  # construction rather than silently routing requests to the bridge.
+  bad_addr_map = { 0: [ 0, 15 ], 1: [ 16, 31 ], 2: [ 32, 47 ], 3: [ 48, 63 ] }
+  with pytest.raises( AssertionError, match = 'host slots' ):
+    th = DedicatedHostMeshHarness( [ 0 ], [ [] ], [ [] ], bad_addr_map )
+    th.elaborate()
+
+
+def test_trace_logger_reads_host_bridge_cpu_ports( tmp_path ):
+  # Standalone CgraRTL strips CPU ports from controller and exposes them
+  # on host_bridge; CgraTraceLogger must extract live CPU telemetry.
+  from types import SimpleNamespace
+  from ...lib.trace_logger import CgraTraceLogger
+
+  mock_ctrl = SimpleNamespace(
+    send_to_ctrl_ring_pkt   = SimpleNamespace( val = 0, rdy = 1 ),
+    recv_from_ctrl_ring_pkt = SimpleNamespace(
+      val = 1, rdy = 1,
+      msg = SimpleNamespace( payload = SimpleNamespace( cmd = 7 ) ),
+    ),
+  )
+  mock_hb = SimpleNamespace(
+    recv_from_cpu_pkt = SimpleNamespace(
+      val = 1, rdy = 1,
+      msg = SimpleNamespace( payload = SimpleNamespace( cmd = 5 ) ),
+    ),
+    send_to_cpu_pkt = SimpleNamespace( val = 1, rdy = 0 ),
+  )
+  mock_cgra = SimpleNamespace(
+    cgra_id     = 0,
+    tile        = [],
+    controller  = mock_ctrl,
+    host_bridge = mock_hb,
+    data_mem    = SimpleNamespace( num_rd_tiles = 0, num_wr_tiles = 0,
+                                   num_banks_per_cgra = 0 ),
+  )
+
+  trace_path = tmp_path / 'trace.jsonl'
+  with CgraTraceLogger( str( trace_path ), 2, 2, 'Mesh', 0 ) as logger:
+    logger.log_cycle( mock_cgra )
+
+  import json
+  rec = json.loads( trace_path.read_text().strip() )
+  assert rec['controller']['cpu_recv'] == { 'val': 1, 'rdy': 1, 'cmd': 5 }
+  assert rec['controller']['cpu_send'] == { 'val': 1, 'rdy': 0 }
+  assert rec['controller']['ring_recv']['cmd'] == 7

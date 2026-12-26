@@ -73,6 +73,11 @@ class MeshMultiCgraRTL( Component ):
         f'host_node_ids must be within [0, {total_nodes})'
     assert len( host_ids ) < total_nodes, \
         'at least one mesh slot must remain a CGRA'
+    stale_map_ids = host_node_set & set( controller2addr_map )
+    assert not stale_map_ids, (
+      f'controller2addr_map must not contain host slots: '
+      f'{sorted( stale_map_ids )}'
+    )
 
     cgra_ids = [
       i for i in range( total_nodes ) if i not in host_node_set
