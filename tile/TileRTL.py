@@ -16,6 +16,11 @@ Supports optional microarchitectural features via constructor flags:
     done flags until `element_done` so multi-beat `OPT_STREAM_LD` streams
     without stalling the crossbars.
 
+  - `const_mem_size`: optional override for constant-queue depth; must be
+    `>= ctrl_mem_size` so `ctrl_addr`-indexed constant lookups never
+    narrow or alias (defaults to `ctrl_mem_size + 10` when
+    `support_context_switch=True`, else `ctrl_mem_size`).
+
 Detailed in: https://github.com/tancheng/VectorCGRA/issues/13 (Option 2).
 
 Author : Cheng Tan, Yufei Yang, Yanghui Ou
@@ -89,6 +94,10 @@ class TileRTL( Component ):
       const_mem_size = (
         ctrl_mem_size + 10 if support_context_switch else ctrl_mem_size
       )
+    assert const_mem_size >= ctrl_mem_size, (
+      f"const_mem_size ({const_mem_size}) must be >= ctrl_mem_size "
+      f"({ctrl_mem_size}) for ctrl_addr-indexed constant lookup."
+    )
 
     ctrl_addr_nbits  = max( 1, clog2( ctrl_mem_size ) )
     const_addr_nbits = max( 1, clog2( const_mem_size ) )
