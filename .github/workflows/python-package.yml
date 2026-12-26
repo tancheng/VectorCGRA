@@ -88,6 +88,8 @@ jobs:
         pytest ../noc/test/NoCNiRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Controller
         pytest ../controller/test/ControllerRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # NoC accelerator wrapper (network interface for NoC-attached accelerators).
+        pytest ../multi_cgra/test/NoCAccelWrapperRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # TODO: Need to check vector/heterogneous modules exist in the generated Verilog.
         # CGRA simulation/translation (including heterogeneous, kingmesh, vector).
         pytest ../cgra/test/CgraRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
