@@ -192,8 +192,15 @@ class TileRTL( Component ):
     s.routing_crossbar.crossbar_id //= PORT_INDEX_ROUTING_CROSSBAR
     s.fu_crossbar.crossbar_id      //= PORT_INDEX_FU_CROSSBAR
 
-    # Controller response path (pure structural passthrough)
-    s.send_to_controller_pkt //= s.ctrl_mem.send_pkt_to_controller
+    # Controller response path (forward val/msg structurally; keep rdy in
+    # @update so has_ctrl_ring=False callers that leave the response port
+    # unconnected do not trigger PyMTL3 NoWriterError on a merged net).
+    s.send_to_controller_pkt.val //= s.ctrl_mem.send_pkt_to_controller.val
+    s.send_to_controller_pkt.msg //= s.ctrl_mem.send_pkt_to_controller.msg
+
+    @update
+    def up_send_to_ctrl_rdy():
+      s.ctrl_mem.send_pkt_to_controller.rdy @= s.send_to_controller_pkt.rdy
 
     # Constant queue and FU <-> ctrl_mem sideband
     s.element.recv_const         //= s.const_mem.send_const
