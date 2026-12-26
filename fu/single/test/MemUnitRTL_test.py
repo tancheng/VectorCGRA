@@ -166,3 +166,54 @@ def test_PseudoMem():
                    src_in1, src_const, src_opt, sink_out)
   run_sim(th)
 
+
+def test_mem_all_ops_and_pred_zero_ld( cmdline_opts ):
+  DataType        = mk_data( 16, 1 )
+  num_inports     = 2
+  num_outports    = 1
+  ConfigType      = mk_ctrl( num_inports, num_outports )
+  data_mem_size   = 8
+  DataAddrType    = mk_bits( clog2( data_mem_size ) )
+  CtrlAddrType    = mk_bits( 3 )
+  CgraPayloadType = mk_cgra_payload(
+    DataType, DataAddrType, ConfigType, CtrlAddrType,
+  )
+  IntraCgraPktType = mk_intra_cgra_pkt( 1, 1, 1, CgraPayloadType )
+  FuInType         = mk_bits( clog2( num_inports + 1 ) )
+  pick             = [ FuInType( x + 1 ) for x in range( num_inports ) ]
+
+  # Exercises OPT_STR_CONST, OPT_LD_CONST, OPT_ADD_CONST_LD, and
+  # predicate-0 OPT_LD / OPT_ADD_CONST_LD (must bypass SRAM cleanly).
+  src_in0 = [
+    DataType( 42, 1 ),  # STR_CONST data -> addr 5
+    DataType( 2,  1 ),  # ADD_CONST_LD base=2 + const=3 -> addr 5
+    DataType( 5,  0 ),  # LD with pred=0 -> fake DataType(0, 0)
+    DataType( 2,  0 ),  # ADD_CONST_LD with pred=0 -> fake DataType(0, 0)
+  ]
+  src_const = [
+    DataType( 5, 1 ),  # STR_CONST addr
+    DataType( 5, 1 ),  # LD_CONST addr
+    DataType( 3, 1 ),  # ADD_CONST_LD offset
+    DataType( 3, 1 ),  # ADD_CONST_LD (pred=0) offset
+  ]
+  src_opt = [
+    ConfigType( OPT_STR_CONST,    pick ),
+    ConfigType( OPT_LD_CONST,     pick ),
+    ConfigType( OPT_ADD_CONST_LD, pick ),
+    ConfigType( OPT_LD,           pick ),
+    ConfigType( OPT_ADD_CONST_LD, pick ),
+  ]
+  sink_out = [
+    DataType( 42, 1 ),
+    DataType( 42, 1 ),
+    DataType( 0,  0 ),
+    DataType( 0,  0 ),
+  ]
+  th = TestHarness(
+    MemUnitRTL, DataMemRTL, IntraCgraPktType, DataType, ConfigType,
+    num_inports, num_outports, data_mem_size,
+    src_in0, [], src_const, src_opt, sink_out,
+  )
+  run_test_sim( th, cmdline_opts, duts = [ 'dut' ] )
+
+

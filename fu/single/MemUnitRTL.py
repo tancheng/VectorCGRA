@@ -2,299 +2,334 @@
 ==========================================================================
 MemUnitRTL.py
 ==========================================================================
-Scratchpad memory access unit for CGRA tiles.
+Scratchpad memory access functional unit for CGRA tiles.
 
-Author : Cheng Tan
-  Date : November 29, 2019
+Supports predicated scratchpad loads (OPT_LD, OPT_ADD_CONST_LD,
+OPT_LD_CONST) and stores (OPT_STR, OPT_STR_CONST), separated into:
+  - Plane 1: Opcode and operand-port decode + effective address/data mux
+  - Plane 2: Unified load/store memory-request and output handshaking
+  - Plane 3: In-flight load-request guard and vector-factor tracking
+
+Author : Cheng Tan, Yanghui Ou
+  Date : Nov 29, 2019; Dec 25, 2026
 """
 
 from pymtl3 import *
-from ..basic.Fu import Fu
-from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL, ValRdyRecvIfcRTL
+
+from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL, ValRdySendIfcRTL
 from ...lib.messages import *
 from ...lib.opt_type import *
 
-class MemUnitRTL(Component):
 
-  def construct(s, CtrlPktType, num_inports, num_outports, vector_factor_power = 0):
+#-------------------------------------------------------------------------
+# MemUnitRTL
+#-------------------------------------------------------------------------
 
-    # Constant
-    num_entries = 2
-    DataType = CtrlPktType.get_field_type(kAttrPayload).get_field_type(kAttrData)
-    AddrType = CtrlPktType.get_field_type(kAttrPayload).get_field_type(kAttrDataAddr)
-    CtrlType = CtrlPktType.get_field_type(kAttrPayload).get_field_type(kAttrCtrl)
-    CtrlAddrType = CtrlPktType.get_field_type(kAttrPayload).get_field_type(kAttrCtrlAddr)
-    s.ctrl_addr_inport = InPort(CtrlAddrType)
-    CountType = mk_bits(clog2(num_entries + 1))
-    FuInType = mk_bits(clog2(num_inports + 1))
-    # 3 indicates at most 7, i.e., 2^7 vectorization factor -> 128
-    VectorFactorPowerType = mk_bits(3)
-    VectorFactorType = mk_bits(8)
-    s.CgraPayloadType = mk_cgra_payload(DataType,
-                                        AddrType,
-                                        CtrlType,
-                                        CtrlAddrType)
+class MemUnitRTL( Component ):
 
-    # Interfaces.
-    s.recv_in = [ValRdyRecvIfcRTL(DataType) for _ in range(num_inports)]
-    s.recv_const = ValRdyRecvIfcRTL(DataType)
-    s.recv_opt = ValRdyRecvIfcRTL(CtrlType)
-    s.send_out = [ValRdySendIfcRTL(DataType) for _ in range(num_outports)]
-    s.send_to_ctrl_mem = ValRdySendIfcRTL(s.CgraPayloadType)
-    s.recv_from_ctrl_mem = ValRdyRecvIfcRTL(s.CgraPayloadType)
+  def construct( s, CtrlPktType, num_inports, num_outports,
+                 vector_factor_power = 0 ):
 
-    # Interfaces to the data sram, need to interface them with
-    # the data memory module in top level.
-    s.to_mem_raddr = ValRdySendIfcRTL(AddrType)
-    s.from_mem_rdata = ValRdyRecvIfcRTL(DataType)
-    s.to_mem_waddr = ValRdySendIfcRTL(AddrType)
-    s.to_mem_wdata = ValRdySendIfcRTL(DataType)
+    #---------------------------------------------------------------------
+    # Derived types and constants
+    #---------------------------------------------------------------------
 
-    # Redundant interface, only used by PhiRTL.
-    s.clear = InPort(b1)
+    CgraPayloadType       = CtrlPktType.get_field_type( kAttrPayload )
+    DataType              = CgraPayloadType.get_field_type( kAttrData )
+    PayloadType           = DataType.get_field_type( kAttrPayload )
+    AddrType              = CgraPayloadType.get_field_type( kAttrDataAddr )
+    CtrlType              = CgraPayloadType.get_field_type( kAttrCtrl )
+    CtrlAddrType          = CgraPayloadType.get_field_type( kAttrCtrlAddr )
+    FuInType              = mk_bits( clog2( num_inports + 1 ) )
+    idx_nbits             = clog2( num_inports )
+    VectorFactorPowerType = mk_bits( 3 )
+    VectorFactorType      = mk_bits( 8 )
+    s.CgraPayloadType     = mk_cgra_payload(
+      DataType, AddrType, CtrlType, CtrlAddrType,
+    )
 
-    s.in0 = Wire(FuInType)
-    s.in1 = Wire(FuInType)
+    #---------------------------------------------------------------------
+    # Interfaces
+    #---------------------------------------------------------------------
 
-    idx_nbits = clog2(num_inports)
-    s.in0_idx = Wire(idx_nbits)
-    s.in1_idx = Wire(idx_nbits)
+    s.recv_in            = [ ValRdyRecvIfcRTL( DataType )
+                             for _ in range( num_inports ) ]
+    s.recv_const         = ValRdyRecvIfcRTL( DataType )
+    s.recv_opt           = ValRdyRecvIfcRTL( CtrlType )
+    s.send_out           = [ ValRdySendIfcRTL( DataType )
+                             for _ in range( num_outports ) ]
+    s.send_to_ctrl_mem   = ValRdySendIfcRTL( s.CgraPayloadType )
+    s.recv_from_ctrl_mem = ValRdyRecvIfcRTL( s.CgraPayloadType )
+    s.ctrl_addr_inport   = InPort( CtrlAddrType )
 
+    # Scratchpad memory ports wired to DataMemControllerRTL at top level.
+    s.to_mem_raddr   = ValRdySendIfcRTL( AddrType )
+    s.from_mem_rdata = ValRdyRecvIfcRTL( DataType )
+    s.to_mem_waddr   = ValRdySendIfcRTL( AddrType )
+    s.to_mem_wdata   = ValRdySendIfcRTL( DataType )
+
+    # Shared FU interface port (used by PhiRTL during context switch).
+    s.clear = InPort( b1 )
+
+    # Tie-offs for unused control-memory and extra output ports.
+    s.send_to_ctrl_mem.val   //= b1(0)
+    s.send_to_ctrl_mem.msg   //= s.CgraPayloadType( 0, 0, 0, 0, 0, 0 )
+    s.recv_from_ctrl_mem.rdy //= b1(0)
+    for j in range( 1, num_outports ):
+      s.send_out[j].val //= b1(0)
+      s.send_out[j].msg //= DataType()
+
+    #---------------------------------------------------------------------
+    # Internal signals and state
+    #---------------------------------------------------------------------
+
+    s.in0     = Wire( FuInType )
+    s.in1     = Wire( FuInType )
+    s.in0_idx = Wire( idx_nbits )
+    s.in1_idx = Wire( idx_nbits )
     s.in0_idx //= s.in0[0:idx_nbits]
     s.in1_idx //= s.in1[0:idx_nbits]
 
-    # Components.
-    s.recv_in_val_vector = Wire(num_inports)
-    s.recv_all_val = Wire(1)
-    # Indicates whether the raddr has been sent to memory as request,
-    # to avoid repeatly sending the same request when the response has not
-    # yet returned.
-    s.already_sent_raddr = Wire(1)
-    s.vector_factor_power = Wire(VectorFactorPowerType)
-    s.vector_factor_counter = Wire(VectorFactorType)
-    s.next_vector_count = Wire(VectorFactorType)
-    s.reached_vector_factor = Wire(1)
+    s.in0_val = Wire( b1 )
+    s.in1_val = Wire( b1 )
+    s.in0_msg = Wire( DataType )
+    s.in1_msg = Wire( DataType )
 
-    # Connections.
+    s.is_ld           = Wire( b1 )
+    s.is_add_const_ld = Wire( b1 )
+    s.is_ld_const     = Wire( b1 )
+    s.is_str          = Wire( b1 )
+    s.is_str_const    = Wire( b1 )
+    s.is_any_ld       = Wire( b1 )
+    s.is_any_str      = Wire( b1 )
+
+    s.in0_addr     = Wire( AddrType )
+    s.const_addr   = Wire( AddrType )
+    s.eff_raddr    = Wire( AddrType )
+    s.eff_waddr    = Wire( AddrType )
+    s.eff_wdata    = Wire( DataType )
+    s.recv_all_val = Wire( b1 )
+    s.ld_pred_zero = Wire( b1 )
+    s.str_pred     = Wire( b1 )
+
+    # Guard against duplicate load-address requests while awaiting rdata.
+    s.already_sent_raddr    = Wire( b1 )
+    s.vector_factor_power   = Wire( VectorFactorPowerType )
+    s.vector_factor_counter = Wire( VectorFactorType )
+    s.next_vector_count     = Wire( VectorFactorType )
+    s.reached_vector_factor = Wire( b1 )
     s.vector_factor_power //= vector_factor_power
 
-    PayloadType = DataType.get_field_type(kAttrPayload)
-    s.in0_addr = Wire(AddrType)
-    s.const_addr = Wire(AddrType)
-    if PayloadType.nbits < AddrType.nbits:
-      @update
-      def cast_addr_inputs_zext():
-        s.in0_addr @= zext(s.recv_in[s.in0_idx].msg.payload, AddrType)
-        s.const_addr @= zext(s.recv_const.msg.payload, AddrType)
-    else:
-      @update
-      def cast_addr_inputs_trunc():
-        s.in0_addr @= trunc(s.recv_in[s.in0_idx].msg.payload, AddrType)
-        s.const_addr @= trunc(s.recv_const.msg.payload, AddrType)
+    #---------------------------------------------------------------------
+    # Plane 1: Opcode / operand decode and effective address/data mux
+    #---------------------------------------------------------------------
 
     @update
-    def comb_logic():
+    def up_decode():
+      opt_val = s.recv_opt.val
+      op      = s.recv_opt.msg.operation
 
-      s.recv_all_val @= 0
-      # For pick input register
+      s.is_ld           @= opt_val & ( op == OPT_LD )
+      s.is_add_const_ld @= opt_val & ( op == OPT_ADD_CONST_LD )
+      s.is_ld_const     @= opt_val & ( op == OPT_LD_CONST )
+      s.is_str          @= opt_val & ( op == OPT_STR )
+      s.is_str_const    @= opt_val & ( op == OPT_STR_CONST )
+      s.is_any_ld       @= s.is_ld | s.is_add_const_ld | s.is_ld_const
+      s.is_any_str      @= s.is_str | s.is_str_const
+
       s.in0 @= FuInType(0)
       s.in1 @= FuInType(0)
-      for i in range(num_inports):
-        s.recv_in[i].rdy @= b1(0)
-      for i in range(num_outports):
-        s.send_out[i].val @= 0
-        s.send_out[i].msg @= DataType()
-
-      s.recv_const.rdy @= 0
-      s.recv_opt.rdy @= 0
-
-      s.send_to_ctrl_mem.val @= 0
-      s.send_to_ctrl_mem.msg @= s.CgraPayloadType(0, 0, 0, 0, 0, 0)
-      s.recv_from_ctrl_mem.rdy @= 0
-
-      if s.recv_opt.val:
-        if s.recv_opt.msg.fu_in[0] != 0:
-          s.in0 @= zext(s.recv_opt.msg.fu_in[0] - 1, FuInType)
-        if s.recv_opt.msg.fu_in[1] != 0:
-          s.in1 @= zext(s.recv_opt.msg.fu_in[1] - 1, FuInType)
-
-      s.to_mem_waddr.val @= 0
-      s.to_mem_waddr.msg @= AddrType()
-      s.to_mem_wdata.val @= 0
-      s.to_mem_wdata.msg @= DataType()
-      s.to_mem_raddr.val @= 0
-      s.to_mem_raddr.msg @= AddrType()
-      s.from_mem_rdata.rdy @= 0
-
-      if s.recv_opt.val:
-        if s.recv_opt.msg.operation == OPT_LD:
-          s.recv_all_val @= s.recv_in[s.in0_idx].val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.to_mem_raddr.rdy
-          s.to_mem_raddr.msg @= s.in0_addr
-          # Do not access memory by setting raddr.val=0 if the raddr has predicate=0.
-          # Note that this only happends "once" when all the required inputs are arrived.
-          if s.recv_all_val & (s.recv_in[s.in0_idx].msg.predicate == 0):
-            s.to_mem_raddr.val @= 0
-          else:
-            s.to_mem_raddr.val @= s.recv_all_val & ~s.already_sent_raddr
-          s.from_mem_rdata.rdy @= s.send_out[0].rdy
-          # Although we do not access memory when raddr has predicate=0,
-          # we still need to simulate that memory returns a fake data with predicate=0,
-          # so that the consumer will not block due to the lack of data.
-          # Then all initiated iterations can be normally drained.
-          # Note that this only happends "after" all the required inputs are arrived.
-          # Otherwise, the recv_opt's opcode would be consumed at the wrong timing.
-          if s.recv_all_val & (s.recv_in[s.in0_idx].msg.predicate == 0):
-            s.send_out[0].val @= s.recv_all_val
-            s.send_out[0].msg.predicate @= 0
-            s.recv_opt.rdy @= s.send_out[0].rdy
-          else:
-            s.send_out[0].val @= s.from_mem_rdata.val
-            s.send_out[0].msg @= s.from_mem_rdata.msg
-            # Predicate of 0 is already handled and returned with fake data. So just
-            # use the from_mem_rdata's predicate here.
-            s.send_out[0].msg.predicate @= s.from_mem_rdata.msg.predicate & \
-                                           s.reached_vector_factor
-            s.recv_opt.rdy @= s.send_out[0].rdy & s.from_mem_rdata.val
-
-        # ADD_CONST_LD indicates the address is added on a const, then perform load.
-        elif s.recv_opt.msg.operation == OPT_ADD_CONST_LD:
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.to_mem_raddr.rdy
-          # It is okay to always set recv_const.rdy=1 here, because the const queue
-          # would only proceed once the operation is done executing.
-          s.recv_const.rdy @= 1
-          s.to_mem_raddr.msg @= AddrType(s.in0_addr + s.const_addr)
-          # Do not access memory by setting raddr.val=0 if the raddr has predicate=0.
-          # Note that this only happends "once" when all the required inputs are arrived.
-          if s.recv_all_val & (s.recv_in[s.in0_idx].msg.predicate == 0):
-            s.to_mem_raddr.val @= 0
-          else:
-            s.to_mem_raddr.val @= s.recv_all_val & ~s.already_sent_raddr
-          s.from_mem_rdata.rdy @= s.send_out[0].rdy
-          # Although we do not access memory when raddr has predicate=0,
-          # we still need to simulate that memory returns a fake data with predicate=0,
-          # so that the consumer will not block due to the lack of data.
-          # Then all initiated iterations can be normally drained.
-          # Note that this only happends "after" all the required inputs are arrived.
-          # Otherwise, the recv_opt's opcode would be consumed at the wrong timing.
-          if s.recv_all_val & (s.recv_in[s.in0_idx].msg.predicate == 0):
-            s.send_out[0].val @= s.recv_all_val
-            s.send_out[0].msg.predicate @= 0
-            s.recv_opt.rdy @= s.send_out[0].rdy
-          else:
-            s.send_out[0].val @= s.from_mem_rdata.val
-            s.send_out[0].msg @= s.from_mem_rdata.msg
-            # Predicate of 0 is already handled and returned with fake data. So just
-            # use the from_mem_rdata's predicate here.
-            s.send_out[0].msg.predicate @= s.from_mem_rdata.msg.predicate & \
-                                           s.reached_vector_factor
-            s.recv_opt.rdy @= s.send_out[0].rdy & s.from_mem_rdata.val
-
-        # LD_CONST indicates the address is a const.
-        elif s.recv_opt.msg.operation == OPT_LD_CONST:
-          s.recv_all_val @= s.recv_const.val
-          # It is okay to always set recv_const.rdy=1 here, because the const queue
-          # would only proceed once the operation is done executing.
-          s.recv_const.rdy @= 1
-          s.to_mem_raddr.msg @= s.const_addr
-          s.to_mem_raddr.val @= s.recv_all_val & ~s.already_sent_raddr
-          s.from_mem_rdata.rdy @= s.send_out[0].rdy
-          s.send_out[0].val @= s.from_mem_rdata.val
-          s.send_out[0].msg @= s.from_mem_rdata.msg
-          s.send_out[0].msg.predicate @= s.recv_const.msg.predicate & \
-                                         s.from_mem_rdata.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_opt.rdy @= s.send_out[0].rdy & s.from_mem_rdata.val
-
-        elif s.recv_opt.msg.operation == OPT_STR:
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & \
-                            s.recv_in[s.in1_idx].val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-          s.to_mem_waddr.msg @= s.in0_addr
-          s.to_mem_waddr.val @= s.recv_all_val & \
-                                s.recv_in[s.in0_idx].msg.predicate & \
-                                s.recv_in[s.in1_idx].msg.predicate
-          s.to_mem_wdata.msg @= s.recv_in[s.in1_idx].msg
-          s.to_mem_wdata.msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                          s.recv_in[s.in1_idx].msg.predicate & \
-                                          s.reached_vector_factor
-          s.to_mem_wdata.val @= s.recv_all_val & \
-                                s.recv_in[s.in0_idx].msg.predicate & \
-                                s.recv_in[s.in1_idx].msg.predicate
-
-          # `send_out` is meaningless for store operation.
-          s.send_out[0].val @= b1(0)
-
-          s.recv_opt.rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-
-        # STR_CONST indicates the address is a const.
-        elif s.recv_opt.msg.operation == OPT_STR_CONST:
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.recv_const.rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-          # Only needs one input register to indicate the storing data.
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-          s.to_mem_waddr.msg @= s.const_addr
-          s.to_mem_waddr.val @= s.recv_all_val & \
-                                s.recv_in[s.in0_idx].msg.predicate & \
-                                s.recv_const.msg.predicate
-          s.to_mem_wdata.msg @= s.recv_in[s.in0_idx].msg
-          s.to_mem_wdata.msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                          s.recv_const.msg.predicate & \
-                                          s.reached_vector_factor
-          s.to_mem_wdata.val @= s.recv_all_val & \
-                                s.recv_in[s.in0_idx].msg.predicate & \
-                                s.recv_const.msg.predicate
-
-          # `send_out` is meaningless for store operation.
-          s.send_out[0].val @= b1(0)
-
-          s.recv_opt.rdy @= s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
-
-        else:
-          for j in range(num_outports):
-            s.send_out[j].val @= b1(0)
-          s.recv_opt.rdy @= 0
-          s.recv_in[s.in0_idx].rdy @= 0
-          s.recv_in[s.in1_idx].rdy @= 0
+      if opt_val:
+        if s.recv_opt.msg.fu_in[0] != FuInType(0):
+          s.in0 @= zext( s.recv_opt.msg.fu_in[0] - FuInType(1), FuInType )
+        if s.recv_opt.msg.fu_in[1] != FuInType(0):
+          s.in1 @= zext( s.recv_opt.msg.fu_in[1] - FuInType(1), FuInType )
 
     @update
-    def update_reached_vector_factor():
-      s.next_vector_count @= s.vector_factor_counter + (VectorFactorType(1) << zext(s.vector_factor_power, VectorFactorType))
-      target = VectorFactorType(1) << zext(s.recv_opt.msg.vector_factor_power, VectorFactorType)
-      s.reached_vector_factor @= s.recv_opt.val & (s.next_vector_count >= target)
+    def up_operand_select():
+      s.in0_val @= s.recv_in[s.in0_idx].val
+      s.in1_val @= s.recv_in[s.in1_idx].val
+      s.in0_msg @= s.recv_in[s.in0_idx].msg
+      s.in1_msg @= s.recv_in[s.in1_idx].msg
 
-    @update_ff
-    def update_vector_factor_counter():
-      if s.reset:
-        s.vector_factor_counter <<= 0
-      elif s.recv_opt.val & s.recv_opt.msg.is_last_ctrl:
-        s.vector_factor_counter <<= VectorFactorType(0) if s.reached_vector_factor else s.next_vector_count
+    if PayloadType.nbits < AddrType.nbits:
+      @update
+      def up_cast_addr_zext():
+        s.in0_addr   @= zext( s.in0_msg.payload, AddrType )
+        s.const_addr @= zext( s.recv_const.msg.payload, AddrType )
+    else:
+      @update
+      def up_cast_addr_trunc():
+        s.in0_addr   @= trunc( s.in0_msg.payload, AddrType )
+        s.const_addr @= trunc( s.recv_const.msg.payload, AddrType )
 
-    @update_ff
-    def update_already_sent_raddr():
-      if s.reset:
-        s.already_sent_raddr <<= 0
+    @update
+    def up_eff_operands():
+      if s.is_ld:
+        s.eff_raddr    @= s.in0_addr
+        s.eff_waddr    @= AddrType(0)
+        s.eff_wdata    @= DataType()
+        s.recv_all_val @= s.in0_val
+        s.ld_pred_zero @= s.in0_val & ~s.in0_msg.predicate
+        s.str_pred     @= b1(0)
+      elif s.is_add_const_ld:
+        s.eff_raddr    @= AddrType( s.in0_addr + s.const_addr )
+        s.eff_waddr    @= AddrType(0)
+        s.eff_wdata    @= DataType()
+        s.recv_all_val @= s.in0_val & s.recv_const.val
+        s.ld_pred_zero @= (
+          s.in0_val & s.recv_const.val & ~s.in0_msg.predicate
+        )
+        s.str_pred     @= b1(0)
+      elif s.is_ld_const:
+        s.eff_raddr    @= s.const_addr
+        s.eff_waddr    @= AddrType(0)
+        s.eff_wdata    @= DataType()
+        s.recv_all_val @= s.recv_const.val
+        s.ld_pred_zero @= b1(0)
+        s.str_pred     @= b1(0)
+      elif s.is_str:
+        s.eff_raddr    @= AddrType(0)
+        s.eff_waddr    @= s.in0_addr
+        s.eff_wdata    @= s.in1_msg
+        s.recv_all_val @= s.in0_val & s.in1_val
+        s.ld_pred_zero @= b1(0)
+        s.str_pred     @= s.in0_msg.predicate & s.in1_msg.predicate
+      elif s.is_str_const:
+        s.eff_raddr    @= AddrType(0)
+        s.eff_waddr    @= s.const_addr
+        s.eff_wdata    @= s.in0_msg
+        s.recv_all_val @= s.in0_val & s.recv_const.val
+        s.ld_pred_zero @= b1(0)
+        s.str_pred     @= s.in0_msg.predicate & s.recv_const.msg.predicate
       else:
-        if ~s.recv_opt.val:
-          s.already_sent_raddr <<= 0
-        elif s.from_mem_rdata.val & s.from_mem_rdata.rdy:
-          # Clears the flag when the data has returned (s.from_mem_rdata.val)
-          # and successfully delivered to the destination (s.from_mem_rdata.rdy).
-          s.already_sent_raddr <<= 0
-        elif s.to_mem_raddr.val & \
-             s.to_mem_raddr.rdy & \
-             ~s.already_sent_raddr:
-          s.already_sent_raddr <<= 1
-        else:
-          s.already_sent_raddr <<= s.already_sent_raddr
+        s.eff_raddr    @= AddrType(0)
+        s.eff_waddr    @= AddrType(0)
+        s.eff_wdata    @= DataType()
+        s.recv_all_val @= b1(0)
+        s.ld_pred_zero @= b1(0)
+        s.str_pred     @= b1(0)
 
-  def line_trace(s):
-    opt_str = " #"
+    #---------------------------------------------------------------------
+    # Plane 2: Unified load / store memory and output handshaking
+    #---------------------------------------------------------------------
+
+    @update
+    def up_mem_and_out():
+      # Read request & response channel.
+      s.to_mem_raddr.val   @= (
+        s.is_any_ld & s.recv_all_val &
+        ~s.ld_pred_zero & ~s.already_sent_raddr
+      )
+      s.to_mem_raddr.msg   @= s.eff_raddr
+      s.from_mem_rdata.rdy @= s.is_any_ld & s.send_out[0].rdy
+
+      # Write request channel (suppressed when predicate is 0).
+      s.to_mem_waddr.val           @= (
+        s.is_any_str & s.recv_all_val & s.str_pred
+      )
+      s.to_mem_waddr.msg           @= s.eff_waddr
+      s.to_mem_wdata.val           @= (
+        s.is_any_str & s.recv_all_val & s.str_pred
+      )
+      s.to_mem_wdata.msg           @= s.eff_wdata
+      s.to_mem_wdata.msg.predicate @= (
+        s.str_pred & s.reached_vector_factor
+      )
+
+      # Output port 0: predicated-off load synthesizes a predicate-0 token
+      # without touching memory so downstream consumers drain cleanly.
+      if s.ld_pred_zero:
+        s.send_out[0].val           @= b1(1)
+        s.send_out[0].msg           @= DataType()
+        s.send_out[0].msg.predicate @= b1(0)
+      elif s.is_any_ld:
+        s.send_out[0].val           @= s.from_mem_rdata.val
+        s.send_out[0].msg           @= s.from_mem_rdata.msg
+        s.send_out[0].msg.predicate @= (
+          s.from_mem_rdata.msg.predicate &
+          s.reached_vector_factor &
+          ( ~s.is_ld_const | s.recv_const.msg.predicate )
+        )
+      else:
+        s.send_out[0].val           @= b1(0)
+        s.send_out[0].msg           @= DataType()
+
+    @update
+    def up_input_rdy():
+      str_fire   = s.recv_all_val & s.to_mem_waddr.rdy & s.to_mem_wdata.rdy
+      ld_in0_rdy = (
+        ( s.is_ld | s.is_add_const_ld ) &
+        s.recv_all_val & s.to_mem_raddr.rdy
+      )
+      in0_take = ld_in0_rdy | ( s.is_any_str & str_fire )
+      in1_take = s.is_str & str_fire
+
+      for i in range( num_inports ):
+        s.recv_in[i].rdy @= (
+          ( ( i == s.in0_idx ) & in0_take ) |
+          ( ( i == s.in1_idx ) & in1_take )
+        )
+
+      # Const queue advances on ctrl_proceed, so const loads keep rdy=1.
+      s.recv_const.rdy @= (
+        s.is_add_const_ld | s.is_ld_const | ( s.is_str_const & str_fire )
+      )
+
+      if s.ld_pred_zero:
+        s.recv_opt.rdy @= s.send_out[0].rdy
+      elif s.is_any_ld:
+        s.recv_opt.rdy @= s.send_out[0].rdy & s.from_mem_rdata.val
+      elif s.is_any_str:
+        s.recv_opt.rdy @= str_fire
+      else:
+        s.recv_opt.rdy @= b1(0)
+
+    #---------------------------------------------------------------------
+    # Plane 3: Vector-factor counter and in-flight load-request guard
+    #---------------------------------------------------------------------
+
+    @update
+    def up_reached_vector_factor():
+      step   = VectorFactorType(1) << zext( s.vector_factor_power,
+                                            VectorFactorType )
+      target = VectorFactorType(1) << zext(
+        s.recv_opt.msg.vector_factor_power, VectorFactorType,
+      )
+      s.next_vector_count     @= s.vector_factor_counter + step
+      s.reached_vector_factor @= (
+        s.recv_opt.val & ( s.next_vector_count >= target )
+      )
+
+    @update_ff
+    def up_state_ff():
+      if s.reset:
+        s.vector_factor_counter <<= VectorFactorType(0)
+        s.already_sent_raddr    <<= b1(0)
+      else:
+        if s.recv_opt.val & s.recv_opt.msg.is_last_ctrl:
+          if s.reached_vector_factor:
+            s.vector_factor_counter <<= VectorFactorType(0)
+          else:
+            s.vector_factor_counter <<= s.next_vector_count
+
+        if ~s.recv_opt.val:
+          s.already_sent_raddr <<= b1(0)
+        elif s.from_mem_rdata.val & s.from_mem_rdata.rdy:
+          s.already_sent_raddr <<= b1(0)
+        elif s.to_mem_raddr.val & s.to_mem_raddr.rdy & ~s.already_sent_raddr:
+          s.already_sent_raddr <<= b1(1)
+
+  def line_trace( s ):
+    opt_str = ' #'
     if s.recv_opt.val:
       opt_str = OPT_SYMBOL_DICT[s.recv_opt.msg.operation]
-    out_str = ",".join([str(x.msg) for x in s.send_out])
-    recv_str = ",".join([str(x.msg) for x in s.recv_in])
-    return f'[recv: {recv_str}] {opt_str} (const: {s.recv_const.msg}) ] = [out: {out_str}] (s.recv_opt.rdy: {s.recv_opt.rdy}, {OPT_SYMBOL_DICT[s.recv_opt.msg.operation]}, send[0].val: {s.send_out[0].val}) <{s.recv_const.val}|{s.recv_const.msg}>'
-
+    out_str  = ','.join( [ str( x.msg ) for x in s.send_out ] )
+    recv_str = ','.join( [ str( x.msg ) for x in s.recv_in ] )
+    op_sym   = OPT_SYMBOL_DICT[s.recv_opt.msg.operation]
+    return (
+      f'[recv: {recv_str}] {opt_str} (const: {s.recv_const.msg}) ] = '
+      f'[out: {out_str}] (s.recv_opt.rdy: {s.recv_opt.rdy}, {op_sym}, '
+      f'send[0].val: {s.send_out[0].val}) '
+      f'<{s.recv_const.val}|{s.recv_const.msg}>'
+    )
