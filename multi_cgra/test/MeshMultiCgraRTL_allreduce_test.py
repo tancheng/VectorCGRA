@@ -158,7 +158,7 @@ IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
 # Kernel (compiled into allreduce.yaml)
 #-------------------------------------------------------------------------
 #
-#   int kernel(int input[], int coefficient[]) {     // arg0, arg1
+#   int kernel(int input[], int coefficient[]) {     // ptr0, ptr1
 #     int partial = 0;
 #     for (int i = 0; i < 32; ++i)
 #       partial += input[i] * coefficient[i];
@@ -192,7 +192,7 @@ def coefficient_of(cgra_id):
 
 def arg_values_of(cgra_id):
   base = controller2addr_map[cgra_id][0]
-  return {"arg0": base, "arg1": base + 1}
+  return {"ptr0": base, "ptr1": base + 1}
 
 def mk_preload_pkts(cgra_id, cgra_x, cgra_y, base, elements):
   pkts = []
@@ -238,8 +238,8 @@ def test_multi_CGRA_allreduce(cmdline_opts):
   expected_total = 0
   for cgra_id, cgra_x, cgra_y in kParticipatingCgras:
     arg_values = arg_values_of(cgra_id)
-    src_ctrl_pkt.extend(mk_preload_pkts(cgra_id, cgra_x, cgra_y, arg_values["arg0"], input_of(cgra_id)))
-    src_ctrl_pkt.extend(mk_preload_pkts(cgra_id, cgra_x, cgra_y, arg_values["arg1"], coefficient_of(cgra_id)))
+    src_ctrl_pkt.extend(mk_preload_pkts(cgra_id, cgra_x, cgra_y, arg_values["ptr0"], input_of(cgra_id)))
+    src_ctrl_pkt.extend(mk_preload_pkts(cgra_id, cgra_x, cgra_y, arg_values["ptr1"], coefficient_of(cgra_id)))
     expected_total += sum(a * b for a, b in zip(input_of(cgra_id), coefficient_of(cgra_id)))
 
   src_ctrl_pkt.extend(script_factory.makeGlobalReduceCountPkts(len(kParticipatingCgras)))
