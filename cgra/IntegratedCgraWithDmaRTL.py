@@ -49,9 +49,10 @@ class IntegratedCgraWithDmaRTL( Component ):
                 # For heterogeneous multi-cgra support.(maybe remove it in IntegratedCgraWithDmaRTL for simplicity?)
                 provided_max_per_cgra_rows = None,
                 provided_max_per_cgra_cols = None,
-                provided_max_num_rd_tiles = None,
-                provided_max_num_wr_tiles = None,
-                dram_data_nbits = 128):
+                provided_max_num_rd_tiles  = None,
+                provided_max_num_wr_tiles  = None,
+                dram_data_nbits            = 128,
+                num_noc_vcs                = 1 ):
 
     DataType = CgraPayloadType.get_field_type(kAttrData)
     data_bitwidth = DataType.get_field_type(kAttrPayload).nbits
@@ -94,8 +95,16 @@ class IntegratedCgraWithDmaRTL( Component ):
     s.send_to_cpu_pkt = SendIfcRTL(CtrlPktType)
 
     if is_multi_cgra:
-      s.recv_from_inter_cgra_noc = RecvIfcRTL(NocPktType)
-      s.send_to_inter_cgra_noc = SendIfcRTL(NocPktType)
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
+        s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
+      else:
+        s.recv_from_inter_cgra_noc = [
+          RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
+        s.send_to_inter_cgra_noc   = [
+          SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
 
       s.recv_data_on_boundary_north = [RecvIfcRTL(DataType) for _ in range(max_per_cgra_cols)]
       s.send_data_on_boundary_north = [SendIfcRTL(DataType) for _ in range(max_per_cgra_cols)]
@@ -139,7 +148,8 @@ class IntegratedCgraWithDmaRTL( Component ):
                              provided_max_num_wr_tiles,
                              has_dma_ports = True,
                              DmaDataType = DmaDataType,
-                             DmaCmdType = DmaCmdType)
+                             DmaCmdType = DmaCmdType,
+                             num_noc_vcs = num_noc_vcs)
 
     DmaSpmDataType = DmaDataType.get_field_type(kAttrSpmData)
     DmaSpmAddrType = DmaCmdType.get_field_type(kAttrSpmAddr)
@@ -158,8 +168,13 @@ class IntegratedCgraWithDmaRTL( Component ):
     s.send_to_cpu_pkt //= s.cgra.send_to_cpu_pkt
 
     if is_multi_cgra:
-      s.recv_from_inter_cgra_noc //= s.cgra.recv_from_inter_cgra_noc
-      s.send_to_inter_cgra_noc //= s.cgra.send_to_inter_cgra_noc
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc //= s.cgra.recv_from_inter_cgra_noc
+        s.send_to_inter_cgra_noc   //= s.cgra.send_to_inter_cgra_noc
+      else:
+        for v in range( num_noc_vcs ):
+          s.recv_from_inter_cgra_noc[v] //= s.cgra.recv_from_inter_cgra_noc[v]
+          s.send_to_inter_cgra_noc[v]   //= s.cgra.send_to_inter_cgra_noc[v]
 
       for i in range(max_per_cgra_cols):
         s.recv_data_on_boundary_north[i] //= s.cgra.recv_data_on_boundary_north[i]

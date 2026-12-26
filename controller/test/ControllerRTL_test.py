@@ -15,7 +15,14 @@ from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.messages import *
 from ...lib.opt_type import *
-from ...lib.util.common import DMA_MVIN, DMA_MVOUT
+from ...lib.util.common import (
+  DMA_MVIN,
+  DMA_MVOUT,
+  NOC_NUM_VCS,
+  kVcCtrl,
+  kVcReq,
+  kVcResp,
+)
 from ...lib.util.data_struct_attr import (
   kAttrDmaTag, kAttrSpmAddr, kAttrSpmData,
 )
@@ -254,19 +261,21 @@ from_noc_pkts = [
 
 ]
 
+# 1-VC round-robin order reflects NoCNiRTL's class-grouped egress inputs
+# ([ctrl, req(ld_req, st_req, cpu_req), resp(ld_resp, reduce)]).
 expected_to_noc_pkts = [
                    # src  dst src_x src_y dst_x dst_y src_tile dst_tile opq vc                 cmd
     InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_REQUEST,  data = DataType(0,   0), data_addr = 1)),
-    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(11,  1), data_addr = 11)),
     InterCgraPktType(0,   2,  0,    0,    2,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_STORE_REQUEST, data = DataType(110, 1), data_addr = 11)),
+    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(11,  1), data_addr = 11)),
 
     InterCgraPktType(0,   2,  0,    0,    2,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_REQUEST,  data = DataType(0,   0), data_addr = 8)),
-    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(14,  1), data_addr = 14)),
     InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_STORE_REQUEST, data = DataType(300, 1), data_addr = 3)),
+    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(14,  1), data_addr = 14)),
 
     InterCgraPktType(0,   3,  0,    0,    3,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_REQUEST,  data = DataType(0,   0), data_addr = 13)),
-    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(12,  1), data_addr = 12)),
     InterCgraPktType(0,   3,  0,    0,    3,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_STORE_REQUEST, data = DataType(150, 1), data_addr = 15)),
+    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(12,  1), data_addr = 12)),
 ]
 
 def test_simple(cmdline_opts):
@@ -870,3 +879,229 @@ def test_complete_waits_for_pending_writes( cmdline_opts ):
   held_cycle = _complete_out_cycle( 10, cmdline_opts )
   assert free_cycle < 10
   assert held_cycle >= 10
+
+
+#-------------------------------------------------------------------------
+# 3-VC ControllerRTL egress separation and Resp > Ctrl priority
+#-------------------------------------------------------------------------
+
+class MultiVcControllerHarness( Component ):
+
+  def construct( s, cpu_in_pkts, tile_ld_resp_pkts,
+                 noc_ctrl_in_pkts, noc_resp_in_pkts,
+                 exp_noc_ctrl_out, exp_noc_req_out, exp_noc_resp_out,
+                 exp_cpu_out, exp_tile_resp_out,
+                 has_global_reduce = True,
+                 noc_req_in_pkts   = None,
+                 exp_mem_ld_req    = None ):
+    s.dut = ControllerRTL(
+      InterCgraPktType,
+      num_cgra_rows, num_cgra_columns,
+      num_tiles, controller2addr_map, idTo2d_map,
+      has_global_reduce = has_global_reduce,
+      num_noc_vcs       = NOC_NUM_VCS,
+    )
+    s.dut.cgra_id           //= 0
+    s.dut.mem_write_pending //= 0
+
+    s.src_cpu      = TestSrcRTL( IntraCgraPktType, cpu_in_pkts )
+    s.src_ld_resp  = TestSrcRTL( InterCgraPktType, tile_ld_resp_pkts )
+    s.src_noc_ctrl = TestSrcRTL( InterCgraPktType, noc_ctrl_in_pkts )
+    s.src_noc_req  = TestSrcRTL( InterCgraPktType, noc_req_in_pkts or [] )
+    s.src_noc_resp = TestSrcRTL( InterCgraPktType, noc_resp_in_pkts )
+
+    cmp_inter = (
+      lambda a, b:
+        a.dst == b.dst and a.dst_x == b.dst_x and a.dst_y == b.dst_y and
+        a.payload.cmd == b.payload.cmd and
+        a.payload.data == b.payload.data and
+        a.payload.data_addr == b.payload.data_addr
+    )
+    cmp_intra = (
+      lambda a, b:
+        a.payload.cmd == b.payload.cmd and
+        a.payload.data == b.payload.data
+    )
+
+    s.snk_noc_ctrl  = TestSinkRTL( InterCgraPktType, exp_noc_ctrl_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_noc_req   = TestSinkRTL( InterCgraPktType, exp_noc_req_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_noc_resp  = TestSinkRTL( InterCgraPktType, exp_noc_resp_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_cpu       = TestSinkRTL( IntraCgraPktType, exp_cpu_out,
+                                   cmp_fn = cmp_intra )
+    s.snk_tile_resp = TestSinkRTL( InterCgraPktType, exp_tile_resp_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_mem_ld    = TestSinkRTL( InterCgraPktType, exp_mem_ld_req or [],
+                                   cmp_fn = cmp_inter )
+
+    s.src_cpu.send                   //= s.dut.recv_from_cpu_pkt
+    s.src_ld_resp.send               //= s.dut.recv_from_tile_load_response_pkt
+    s.dut.send_to_cpu_pkt            //= s.snk_cpu.recv
+    s.dut.send_to_tile_load_response //= s.snk_tile_resp.recv
+
+    s.src_noc_ctrl.send //= s.dut.recv_from_inter_cgra_noc[kVcCtrl]
+    s.src_noc_req.send  //= s.dut.recv_from_inter_cgra_noc[kVcReq]
+    s.src_noc_resp.send //= s.dut.recv_from_inter_cgra_noc[kVcResp]
+
+    s.dut.send_to_inter_cgra_noc[kVcCtrl] //= s.snk_noc_ctrl.recv
+    s.dut.send_to_inter_cgra_noc[kVcReq]  //= s.snk_noc_req.recv
+    s.dut.send_to_inter_cgra_noc[kVcResp] //= s.snk_noc_resp.recv
+
+    s.dut.recv_from_tile_load_request_pkt.val     //= 0
+    s.dut.recv_from_tile_load_request_pkt.msg     //= InterCgraPktType()
+    s.dut.recv_from_tile_store_request_pkt.val    //= 0
+    s.dut.recv_from_tile_store_request_pkt.msg    //= InterCgraPktType()
+    s.dut.send_to_sram_load_request_from_noc      //= s.snk_mem_ld.recv
+    s.dut.send_to_sram_store_request_from_noc.rdy //= 1
+    s.dut.send_to_ctrl_ring_pkt.rdy               //= 1
+    s.dut.recv_from_ctrl_ring_pkt.val             //= 0
+    s.dut.recv_from_ctrl_ring_pkt.msg             //= IntraCgraPktType()
+    s.dut.send_to_im2col_engine_pkt.rdy           //= 0
+    s.dut.recv_from_im2col_pkt.val                //= 0
+    s.dut.recv_from_im2col_pkt.msg                //= IntraCgraPktType()
+
+  def done( s ):
+    return (
+      s.src_cpu.done() and s.src_ld_resp.done() and
+      s.src_noc_ctrl.done() and s.src_noc_req.done() and
+      s.src_noc_resp.done() and
+      s.snk_noc_ctrl.done() and s.snk_noc_req.done() and
+      s.snk_noc_resp.done() and s.snk_cpu.done() and
+      s.snk_tile_resp.done() and s.snk_mem_ld.done()
+    )
+
+  def line_trace( s ):
+    return s.dut.line_trace()
+
+
+def test_controller_3vc_routing_and_resp_priority( cmdline_opts ):
+  # CPU sends one Ctrl cmd (VC0) and one Store req targeting addr 10 ->
+  # CGRA 2 (VC1, address-remapped); local tile sends a Load Resp (VC2).
+  cpu_in = [
+    IntraCgraPktType( 0, 1, 0, 1, 0, 0, 1, 0, 0, 0,
+                      CgraPayloadType( CMD_LAUNCH, DataType(0, 1) ) ),
+    IntraCgraPktType( 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_STORE_REQUEST,
+                                       data = DataType(55, 1),
+                                       data_addr = 10 ) ),
+  ]
+  tile_ld_resp = [
+    InterCgraPktType( 0, 1, 0, 0, 1, 0, 0, 2, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType(88, 1),
+                                       data_addr = 3 ) ),
+  ]
+
+  exp_noc_ctrl = [
+    InterCgraPktType( 0, 1, 0, 0, 1, 0, num_tiles, 1, 0, 0, 0,
+                      CgraPayloadType( CMD_LAUNCH, DataType(0, 1) ) ),
+  ]
+  exp_noc_req = [
+    InterCgraPktType( 0, 2, 0, 0, 2, 0, num_tiles, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_STORE_REQUEST,
+                                       data = DataType(55, 1),
+                                       data_addr = 10 ) ),
+  ]
+  exp_noc_resp = [ tile_ld_resp[0] ]
+
+  # Simultaneous VC0 CMD_COMPLETE and VC2 CPU-bound CMD_LOAD_RESPONSE:
+  # VC2 must win first without dropping VC0; tile-bound VC2 response
+  # drains directly to send_to_tile_load_response.
+  noc_ctrl_in = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(11, 1) ) ),
+  ]
+  noc_resp_in = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType(22, 1),
+                                       data_addr = 9 ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType(33, 1),
+                                       data_addr = 10 ) ),
+  ]
+  exp_cpu_out = [
+    IntraCgraPktType( 0, num_tiles, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType(22, 1),
+                                       data_addr = 9 ) ),
+    IntraCgraPktType( 0, num_tiles, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(11, 1) ) ),
+  ]
+  exp_tile_resp = [ noc_resp_in[1] ]
+
+  th = MultiVcControllerHarness(
+    cpu_in, tile_ld_resp, noc_ctrl_in, noc_resp_in,
+    exp_noc_ctrl, exp_noc_req, exp_noc_resp,
+    exp_cpu_out, exp_tile_resp,
+  )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+def test_controller_3vc_no_global_reduce_drains_reduce_pkts( cmdline_opts ):
+  # Built in 3-VC mode without the global reduce unit, stray reduce
+  # packets arriving on VC0 drain instead of stalling subsequent VC0
+  # control packets.
+  noc_ctrl_in = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_COUNT,
+                                       data = DataType(2, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD,
+                                       data = DataType(5, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(17, 1) ) ),
+  ]
+  exp_cpu_out = [
+    IntraCgraPktType( 0, num_tiles, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(17, 1) ) ),
+  ]
+  th = MultiVcControllerHarness(
+    [], [], noc_ctrl_in, [],
+    [], [], [],
+    exp_cpu_out, [],
+    has_global_reduce = False,
+  )
+  th.elaborate()
+  assert not hasattr( th.dut, 'global_reduce_unit' )
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+def test_controller_3vc_drains_unknown_vc_pkts( cmdline_opts ):
+  # Stray / unrecognized opcodes on any VC (e.g., an accelerator-only
+  # command arriving on Req, Resp, or Ctrl) must drain instead of
+  # head-of-line blocking subsequent valid packets on that VC.
+  stray = InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                            CgraPayloadType( CMD_DMA_DONE ) )
+  valid_ctrl = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+    CgraPayloadType( CMD_COMPLETE, DataType(41, 1) ),
+  )
+  valid_req = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    CgraPayloadType( CMD_LOAD_REQUEST, data_addr = 2 ),
+  )
+  valid_resp = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0,
+    CgraPayloadType( CMD_LOAD_RESPONSE, DataType(63, 1), data_addr = 3 ),
+  )
+  exp_cpu = [
+    IntraCgraPktType( 0, num_tiles, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(41, 1) ) ),
+  ]
+  th = MultiVcControllerHarness(
+    [], [], [ stray, valid_ctrl ], [ stray, valid_resp ],
+    [], [], [],
+    exp_cpu, [ valid_resp ],
+    noc_req_in_pkts = [ stray, valid_req ],
+    exp_mem_ld_req  = [ valid_req ],
+  )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )

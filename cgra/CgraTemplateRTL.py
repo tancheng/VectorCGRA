@@ -80,14 +80,16 @@ class CgraTemplateRTL(Component):
                 total_steps, mem_access_is_combinational,
                 FunctionUnit, FuList, TileList, LinkList,
                 dataSPM, controller2addr_map, idTo2d_map,
-                is_multi_cgra = True, cgra_id = 0,
+                is_multi_cgra              = True,
+                cgra_id                    = 0,
                 provided_max_per_cgra_rows = None,
                 provided_max_per_cgra_cols = None,
-                provided_max_num_rd_tiles = None,
-                provided_max_num_wr_tiles = None,
-                has_dma_ports = False,
-                DmaDataType = mk_dma_data(),
-                DmaCmdType = mk_dma_cmd()):
+                provided_max_num_rd_tiles  = None,
+                provided_max_num_wr_tiles  = None,
+                has_dma_ports              = False,
+                DmaDataType                = mk_dma_data(),
+                DmaCmdType                 = mk_dma_cmd(),
+                num_noc_vcs                = 1 ):
     """
     provided_max_per_cgra_rows: the row number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
     provided_max_per_cgra_cols: the column number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
@@ -144,8 +146,16 @@ class CgraTemplateRTL(Component):
     # Interfaces
     s.recv_from_cpu_pkt = RecvIfcRTL(CtrlPktType)
     s.send_to_cpu_pkt = SendIfcRTL(CtrlPktType)
-    s.recv_from_inter_cgra_noc = RecvIfcRTL(NocPktType)
-    s.send_to_inter_cgra_noc = SendIfcRTL(NocPktType)
+    if num_noc_vcs == 1:
+      s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
+      s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
+    else:
+      s.recv_from_inter_cgra_noc = [
+        RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+      ]
+      s.send_to_inter_cgra_noc   = [
+        SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+      ]
 
     # Optional DMA engine-facing ports. The controller owns command decode and
     # forwards DMA SPM access to the data memory.
@@ -212,7 +222,8 @@ class CgraTemplateRTL(Component):
                                   has_dma_ports,
                                   DmaDataType,
                                   DmaCmdType,
-                                  has_global_reduce = has_global_reduce)
+                                  has_global_reduce = has_global_reduce,
+                                  num_noc_vcs = num_noc_vcs)
     # Connects controller id.
     s.controller.cgra_id //= s.cgra_id
     # Tie off the controller's im2col ports (no engine attached here).
@@ -270,12 +281,29 @@ class CgraTemplateRTL(Component):
     s.data_mem.send_to_noc_store_pkt //= s.controller.recv_from_tile_store_request_pkt
 
     if is_multi_cgra:
-      s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
-      s.send_to_inter_cgra_noc //= s.controller.send_to_inter_cgra_noc
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
+        s.send_to_inter_cgra_noc   //= s.controller.send_to_inter_cgra_noc
+      else:
+        for v in range( num_noc_vcs ):
+          s.recv_from_inter_cgra_noc[v] //= (
+            s.controller.recv_from_inter_cgra_noc[v]
+          )
+          s.send_to_inter_cgra_noc[v] //= (
+            s.controller.send_to_inter_cgra_noc[v]
+          )
     else:
-      s.bypass_queue = BypassQueueRTL(NocPktType, 1)
-      s.bypass_queue.send //= s.controller.recv_from_inter_cgra_noc
-      s.bypass_queue.recv //= s.controller.send_to_inter_cgra_noc
+      if num_noc_vcs == 1:
+        s.bypass_queue = BypassQueueRTL( NocPktType, 1 )
+        s.bypass_queue.send //= s.controller.recv_from_inter_cgra_noc
+        s.bypass_queue.recv //= s.controller.send_to_inter_cgra_noc
+      else:
+        s.bypass_queue = [
+          BypassQueueRTL( NocPktType, 1 ) for _ in range( num_noc_vcs )
+        ]
+        for v in range( num_noc_vcs ):
+          s.bypass_queue[v].send //= s.controller.recv_from_inter_cgra_noc[v]
+          s.bypass_queue[v].recv //= s.controller.send_to_inter_cgra_noc[v]
 
     # Connects the ctrl interface between CPU and controller.
     s.recv_from_cpu_pkt //= s.controller.recv_from_cpu_pkt

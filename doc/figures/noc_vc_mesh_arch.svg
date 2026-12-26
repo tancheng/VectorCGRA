@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="0 2 776 312" width="776" height="312" role="img">
+  <title>Inter-CGRA NoC: Single-VC Mesh vs. 3-VC Credit-Based Mesh &amp; NoCNiRTL (#397)</title>
+  <desc>Hardware architecture comparison showing (a) legacy single-VC MeshNetworkRTL and shared 7x1 ControllerRTL crossbar where saturated LOAD_REQ traffic blocks LOAD_RESP and causes protocol deadlock, vs. (b) reusable NoCNiRTL isolating 3-VC credit-based MeshNetworkCreditRTL transport (VC0 Ctrl, VC1 Req, VC2 Resp) from node personalities (ControllerRTL / NoCAccel) with an acyclic Ctrl/Req -&gt; Resp -&gt; Sink path.</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="1" spacingy="1" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_c51717_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/>
+  </marker>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="0" y="2" width="776" height="312" fill="#ffffff" stroke="none"/>
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="332" y1="10" x2="332" y2="286" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  </g>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="a_ctrl" data-kind="container">
+    <rect x="8" y="10" width="126" height="240" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="a_mesh" data-kind="container">
+    <rect x="214" y="10" width="108" height="240" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="b_pers" data-kind="container">
+    <rect x="342" y="10" width="90" height="240" fill="#ffffff" stroke="#000000" stroke-width="1.1" stroke-dasharray="5,3.5"/>
+  </g>
+    <g id="b_ni" data-kind="container">
+    <rect x="450" y="10" width="138" height="240" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="b_mesh" data-kind="container">
+    <rect x="636" y="10" width="132" height="240" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 71,176 L 71,154" fill="none" stroke="#c51717" stroke-width="1.05" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 71,116 L 71,94" fill="none" stroke="#c51717" stroke-width="1.05" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 126,65 L 222,65" fill="none" stroke="#c51717" stroke-width="1.05" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 268,94 L 268,176" fill="none" stroke="#c51717" stroke-width="1.05" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 222,205 L 126,205" fill="none" stroke="#c51717" stroke-width="1.05" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 425,49.5 L 458,49.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 458,80.5 L 425,80.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 425,119.5 L 458,119.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 458,150.5 L 425,150.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 387,164 L 387,189.5 L 458,189.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 458,220.5 L 425,220.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 580,49.5 L 644,49.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 644,80.5 L 580,80.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 580,119.5 L 644,119.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 644,150.5 L 580,150.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 580,189.5 L 644,189.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 644,220.5 L 580,220.5" fill="none" stroke="#000000" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="a_xbar" data-kind="node">
+    <rect x="16" y="36" width="110" height="58" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="71" y="62.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">7×1 Shared Xbar</text>
+  <text x="71" y="75.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Ctrl + Req + Resp</text>
+    <g id="a_mem" data-kind="node">
+    <rect x="16" y="116" width="110" height="38" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="71" y="132.42" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">DataMemCtrl</text>
+  <text x="71" y="145.07" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Req → Resp</text>
+    <g id="a_demux" data-kind="node">
+    <rect x="16" y="176" width="110" height="58" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="71" y="202.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">1-Port Ingress</text>
+  <text x="71" y="215.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Demux (Shared)</text>
+    <g id="a_fifo" data-kind="node">
+    <rect x="222" y="36" width="92" height="58" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="268" y="62.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">1 Shared FIFO</text>
+  <text x="268" y="75.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(Req fills all)</text>
+    <g id="a_link" data-kind="node">
+    <rect x="222" y="176" width="92" height="58" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="268" y="202.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Peer Mesh Link</text>
+  <text x="268" y="215.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(HOL Blocked)</text>
+    <g id="b_p_ctrl" data-kind="node">
+    <rect x="349" y="36" width="76" height="58" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="387" y="62.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">CGRA / Accel</text>
+  <text x="387" y="75.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Ctrl · Ring</text>
+    <g id="b_p_mem" data-kind="node">
+    <rect x="349" y="106" width="76" height="58" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="387" y="132.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">DataMemCtrl</text>
+  <text x="387" y="145.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Req → Resp</text>
+    <g id="b_p_sink" data-kind="node">
+    <rect x="349" y="207" width="76" height="27" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="387" y="224.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Resp &gt; Ctrl</text>
+    <g id="b_vc0_eg" data-kind="node">
+    <rect x="458" y="36" width="122" height="27" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="519" y="53.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Ctrl Xbar · 2D LUT</text>
+    <g id="b_vc0_ig" data-kind="node">
+    <rect x="458" y="67" width="122" height="27" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="519" y="84.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Ctrl Ingress Demux</text>
+    <g id="b_vc0_m" data-kind="node">
+    <rect x="644" y="36" width="116" height="58" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="702" y="62.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">VC0 Credit Lane</text>
+  <text x="702" y="75.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">InputUnit · Ch</text>
+    <g id="b_vc1_eg" data-kind="node">
+    <rect x="458" y="106" width="122" height="27" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="519" y="123.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Req Xbar · Addr LUT</text>
+    <g id="b_vc1_ig" data-kind="node">
+    <rect x="458" y="137" width="122" height="27" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="519" y="154.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Req Ingress Demux</text>
+    <g id="b_vc1_m" data-kind="node">
+    <rect x="644" y="106" width="116" height="58" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="702" y="132.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">VC1 Credit Lane</text>
+  <text x="702" y="145.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">InputUnit · Ch</text>
+    <g id="b_vc2_eg" data-kind="node">
+    <rect x="458" y="176" width="122" height="27" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="519" y="193.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Resp Xbar · 2D LUT</text>
+    <g id="b_vc2_ig" data-kind="node">
+    <rect x="458" y="207" width="122" height="27" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="519" y="224.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Resp Ingress Demux</text>
+    <g id="b_vc2_m" data-kind="node">
+    <rect x="644" y="176" width="116" height="58" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="702" y="202.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">VC2 Credit Lane</text>
+  <text x="702" y="215.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">InputUnit · Ch</text>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="14" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">ControllerRTL (1-VC)</text>
+    <text x="220" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">MeshNetworkRTL</text>
+    <text x="78" y="169.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#c51717" text-anchor="start">Req</text>
+    <text x="78" y="108.57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#c51717" text-anchor="start">Resp</text>
+    <text x="174" y="58.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">1 port</text>
+    <text x="174" y="223.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">1 port</text>
+    <g id="a_badge" data-kind="node">
+    <rect x="140" y="116" width="68" height="38" fill="#ffffff" stroke="#c51717" stroke-width="1" stroke-dasharray="3.5,2.2"/>
+  </g>
+    <text x="174" y="132.42" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">Req→Resp</text>
+  <text x="174" y="145.07" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">Deadlock</text>
+    <text x="165" y="273.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">Shared buffers · Req stalls Resp · Hangs on incast</text>
+    <text x="165" y="302.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(a) Before: Single-VC Mesh (Protocol Deadlock)</text>
+    <text x="348" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">Personality</text>
+    <text x="456" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">NoCNiRTL (Shared)</text>
+    <text x="642" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">MeshNetworkCreditRTL</text>
+    <text x="612" y="44.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">VC0 Ctrl</text>
+    <text x="612" y="114.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">VC1 Req</text>
+    <text x="612" y="184.24" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">VC2 Resp</text>
+    <text x="555" y="273.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#2b5400" text-anchor="middle">Shared NoCNiRTL (1/2/3 VC) · Acyclic Ctrl/Req → Resp → Sink · 0 Deadlock</text>
+    <text x="555" y="302.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(b) After: Reusable NoCNiRTL &amp; 3-VC Credit-Based Mesh</text>
+  </g>
+</svg>
