@@ -147,14 +147,6 @@ class IntegratedIm2ColWithCgraRTL(Component):
 
     s.send_to_cpu_pkt //= s.cgra.send_to_cpu_pkt
 
-    # Tie off the inner CGRA's unused inter-CGRA NoC ports. With
-    # is_multi_cgra=False the inner CGRA bypasses inter-CGRA traffic
-    # internally but still exposes these top-level ports; we drive
-    # them to a quiescent state so elaboration sees a writer.
-    s.cgra.recv_from_inter_cgra_noc.val //= 0
-    s.cgra.recv_from_inter_cgra_noc.msg //= NocPktType()
-    s.cgra.send_to_inter_cgra_noc.rdy   //= 0
-
     for i in range(width):
       s.recv_data_on_boundary_south[i] //= s.cgra.recv_data_on_boundary_south[i]
       s.send_data_on_boundary_south[i] //= s.cgra.send_data_on_boundary_south[i]
@@ -196,9 +188,11 @@ class IntegratedIm2ColWithCgraRTL(Component):
       else:
         # Only the LAUNCH handshake activates the engine; the preceding
         # CONFIG handshakes stay in S_IDLE and must not gate the CPU
-        # stream.
-        if s.engine.recv_cmd_pkt.val & s.engine.recv_cmd_pkt.rdy & (
-            s.engine.recv_cmd_pkt.msg.payload.cmd
+        # stream. Latching at the CPU-facing ingress prevents post-LAUNCH
+        # packets from entering the host bridge / tap pipeline ahead of
+        # engine.done.
+        if s.recv_from_cpu_pkt.val & s.recv_from_cpu_pkt.rdy & (
+            s.recv_from_cpu_pkt.msg.payload.cmd
             == CmdType(CMD_IM2COL_LAUNCH)):
           s.engine_active <<= b1(1)
         elif s.engine.done:
