@@ -515,6 +515,10 @@ class ControllerRTL( Component ):
           s.ni.send_req.rdy @= s.send_to_mem_load_request_queue.recv.rdy
         elif s.req_is_st:
           s.ni.send_req.rdy @= s.send_to_mem_store_request_queue.recv.rdy
+        else:
+          # Drain unrecognized Req-class packets (e.g., stray stream
+          # packets) so they cannot stall this CGRA's Req VC.
+          s.ni.send_req.rdy @= b1(1)
 
     # --- Resp ingress -> tile load-response / CPU / ctrl-ring ---
 
@@ -573,6 +577,9 @@ class ControllerRTL( Component ):
           )
         elif s.resp_is_red_resp:
           s.ni.send_resp.rdy @= s.send_to_ctrl_ring_pkt.rdy
+        else:
+          # Drain unrecognized Resp-class packets instead of stalling VC2.
+          s.ni.send_resp.rdy @= b1(1)
 
     # --- Ctrl ingress -> reduce unit / ctrl-ring / CPU / discard ---
 
@@ -719,6 +726,9 @@ class ControllerRTL( Component ):
           s.ni.send_ctrl.rdy @= (
             s.send_to_ctrl_ring_pkt.rdy & ~s.resp_to_ring_val
           )
+        else:
+          # Drain unrecognized Ctrl-class packets instead of stalling VC0.
+          s.ni.send_ctrl.rdy @= b1(1)
 
   def line_trace( s ):
     cpu_in_str   = f"recv_from_cpu_pkt: {s.recv_from_cpu_pkt.msg}"

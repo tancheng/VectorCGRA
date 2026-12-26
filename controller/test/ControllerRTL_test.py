@@ -891,7 +891,9 @@ class MultiVcControllerHarness( Component ):
                  noc_ctrl_in_pkts, noc_resp_in_pkts,
                  exp_noc_ctrl_out, exp_noc_req_out, exp_noc_resp_out,
                  exp_cpu_out, exp_tile_resp_out,
-                 has_global_reduce = True ):
+                 has_global_reduce = True,
+                 noc_req_in_pkts   = None,
+                 exp_mem_ld_req    = None ):
     s.dut = ControllerRTL(
       InterCgraPktType,
       num_cgra_rows, num_cgra_columns,
@@ -905,6 +907,7 @@ class MultiVcControllerHarness( Component ):
     s.src_cpu      = TestSrcRTL( IntraCgraPktType, cpu_in_pkts )
     s.src_ld_resp  = TestSrcRTL( InterCgraPktType, tile_ld_resp_pkts )
     s.src_noc_ctrl = TestSrcRTL( InterCgraPktType, noc_ctrl_in_pkts )
+    s.src_noc_req  = TestSrcRTL( InterCgraPktType, noc_req_in_pkts or [] )
     s.src_noc_resp = TestSrcRTL( InterCgraPktType, noc_resp_in_pkts )
 
     cmp_inter = (
@@ -930,20 +933,17 @@ class MultiVcControllerHarness( Component ):
                                    cmp_fn = cmp_intra )
     s.snk_tile_resp = TestSinkRTL( InterCgraPktType, exp_tile_resp_out,
                                    cmp_fn = cmp_inter )
+    s.snk_mem_ld    = TestSinkRTL( InterCgraPktType, exp_mem_ld_req or [],
+                                   cmp_fn = cmp_inter )
 
     s.src_cpu.send                   //= s.dut.recv_from_cpu_pkt
     s.src_ld_resp.send               //= s.dut.recv_from_tile_load_response_pkt
     s.dut.send_to_cpu_pkt            //= s.snk_cpu.recv
     s.dut.send_to_tile_load_response //= s.snk_tile_resp.recv
 
-    s.src_noc_ctrl.send                        //= (
-      s.dut.recv_from_inter_cgra_noc[kVcCtrl]
-    )
-    s.src_noc_resp.send                        //= (
-      s.dut.recv_from_inter_cgra_noc[kVcResp]
-    )
-    s.dut.recv_from_inter_cgra_noc[kVcReq].val //= 0
-    s.dut.recv_from_inter_cgra_noc[kVcReq].msg //= InterCgraPktType()
+    s.src_noc_ctrl.send //= s.dut.recv_from_inter_cgra_noc[kVcCtrl]
+    s.src_noc_req.send  //= s.dut.recv_from_inter_cgra_noc[kVcReq]
+    s.src_noc_resp.send //= s.dut.recv_from_inter_cgra_noc[kVcResp]
 
     s.dut.send_to_inter_cgra_noc[kVcCtrl] //= s.snk_noc_ctrl.recv
     s.dut.send_to_inter_cgra_noc[kVcReq]  //= s.snk_noc_req.recv
@@ -953,7 +953,7 @@ class MultiVcControllerHarness( Component ):
     s.dut.recv_from_tile_load_request_pkt.msg     //= InterCgraPktType()
     s.dut.recv_from_tile_store_request_pkt.val    //= 0
     s.dut.recv_from_tile_store_request_pkt.msg    //= InterCgraPktType()
-    s.dut.send_to_sram_load_request_from_noc.rdy  //= 1
+    s.dut.send_to_sram_load_request_from_noc      //= s.snk_mem_ld.recv
     s.dut.send_to_sram_store_request_from_noc.rdy //= 1
     s.dut.send_to_ctrl_ring_pkt.rdy               //= 1
     s.dut.recv_from_ctrl_ring_pkt.val             //= 0
@@ -965,10 +965,11 @@ class MultiVcControllerHarness( Component ):
   def done( s ):
     return (
       s.src_cpu.done() and s.src_ld_resp.done() and
-      s.src_noc_ctrl.done() and s.src_noc_resp.done() and
+      s.src_noc_ctrl.done() and s.src_noc_req.done() and
+      s.src_noc_resp.done() and
       s.snk_noc_ctrl.done() and s.snk_noc_req.done() and
       s.snk_noc_resp.done() and s.snk_cpu.done() and
-      s.snk_tile_resp.done()
+      s.snk_tile_resp.done() and s.snk_mem_ld.done()
     )
 
   def line_trace( s ):
@@ -1068,5 +1069,39 @@ def test_controller_3vc_no_global_reduce_drains_reduce_pkts( cmdline_opts ):
   )
   th.elaborate()
   assert not hasattr( th.dut, 'global_reduce_unit' )
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+def test_controller_3vc_drains_unknown_vc_pkts( cmdline_opts ):
+  # Stray / unrecognized opcodes on any VC (e.g., an accelerator-only
+  # command arriving on Req, Resp, or Ctrl) must drain instead of
+  # head-of-line blocking subsequent valid packets on that VC.
+  stray = InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                            CgraPayloadType( CMD_DMA_DONE ) )
+  valid_ctrl = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
+    CgraPayloadType( CMD_COMPLETE, DataType(41, 1) ),
+  )
+  valid_req = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    CgraPayloadType( CMD_LOAD_REQUEST, data_addr = 2 ),
+  )
+  valid_resp = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0,
+    CgraPayloadType( CMD_LOAD_RESPONSE, DataType(63, 1), data_addr = 3 ),
+  )
+  exp_cpu = [
+    IntraCgraPktType( 0, num_tiles, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(41, 1) ) ),
+  ]
+  th = MultiVcControllerHarness(
+    [], [], [ stray, valid_ctrl ], [ stray, valid_resp ],
+    [], [], [],
+    exp_cpu, [ valid_resp ],
+    noc_req_in_pkts = [ stray, valid_req ],
+    exp_mem_ld_req  = [ valid_req ],
+  )
+  th.elaborate()
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )
