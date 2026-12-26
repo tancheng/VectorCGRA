@@ -220,10 +220,15 @@ class CgraTraceLogger:
   def _extract_controller(self, controller):
     """Extract controller state."""
     try:
-      cpu_recv_val = self._safe_int(controller.recv_from_cpu_pkt.val)
-      cpu_recv_rdy = self._safe_int(controller.recv_from_cpu_pkt.rdy)
-      cpu_send_val = self._safe_int(controller.send_to_cpu_pkt.val)
-      cpu_send_rdy = self._safe_int(controller.send_to_cpu_pkt.rdy)
+      has_cpu = hasattr(controller, "recv_from_cpu_pkt")
+      cpu_recv_val = (self._safe_int(controller.recv_from_cpu_pkt.val)
+                      if has_cpu else 0)
+      cpu_recv_rdy = (self._safe_int(controller.recv_from_cpu_pkt.rdy)
+                      if has_cpu else 0)
+      cpu_send_val = (self._safe_int(controller.send_to_cpu_pkt.val)
+                      if has_cpu else 0)
+      cpu_send_rdy = (self._safe_int(controller.send_to_cpu_pkt.rdy)
+                      if has_cpu else 0)
 
       ring_send_val = self._safe_int(controller.send_to_ctrl_ring_pkt.val)
       ring_send_rdy = self._safe_int(controller.send_to_ctrl_ring_pkt.rdy)
@@ -231,8 +236,9 @@ class CgraTraceLogger:
       ring_recv_rdy = self._safe_int(controller.recv_from_ctrl_ring_pkt.rdy)
 
       try:
-        cpu_recv_cmd = self._safe_int(
+        cpu_recv_cmd = (self._safe_int(
             controller.recv_from_cpu_pkt.msg.payload.cmd)
+            if has_cpu else 0)
       except:
         cpu_recv_cmd = 0
 

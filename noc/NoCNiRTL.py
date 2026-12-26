@@ -30,6 +30,7 @@ from pymtl3.stdlib.stream.queues import NormalQueueRTL
 from pymtl3_net.xbar.XbarRTL import XbarRTL
 
 from ..lib.cmd_type import (
+  CMD_DMA_DONE,
   CMD_GLOBAL_REDUCE_ADD_RESPONSE,
   CMD_GLOBAL_REDUCE_MUL_RESPONSE,
   CMD_LOAD_REQUEST,
@@ -341,7 +342,8 @@ class NoCNiRTL( Component ):
                     ( cmd == CMD_STORE_REQUEST ) )
         is_resp = ( ( cmd == CMD_LOAD_RESPONSE ) |
                     ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
-                    ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) )
+                    ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) |
+                    ( cmd == CMD_DMA_DONE ) )
         s.vc0_is_req  @= is_req
         s.vc0_is_resp @= is_resp
         s.vc0_is_ctrl @= ~is_req & ~is_resp
