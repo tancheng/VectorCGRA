@@ -11,7 +11,7 @@ strictly independent of `send.rdy`).
 
 Organized into one submodule and three clean planes:
   - Submodule: `PrologueTrackerRTL` (per-slot/per-input prologue counters)
-  - Plane 1  : Source-index decode and prologue-masked requirement masks
+  - Plane 1  : Source-index decode and O(num_outports) requirement masks
   - Plane 2A : Output issue (`send_data.val`/`.msg`, no `send.rdy` path)
   - Plane 2B : Barrier completion, backpressure, and next scoreboard
   - Plane 3  : Registered multicast `send_accepted` scoreboard
@@ -52,6 +52,9 @@ class CrossbarRTL( Component ):
     CtrlAddrType      = mk_bits( max( 1, clog2( ctrl_mem_size ) ) )
     InMaskType        = mk_bits( num_inports )
     OutMaskType       = mk_bits( num_outports )
+    ZERO_IDX          = NumInportType(0)
+    B1_0              = b1(0)
+    B1_1              = b1(1)
 
     # Interface
 
@@ -78,6 +81,17 @@ class CrossbarRTL( Component ):
     #---------------------------------------------------------------------
     # Submodule: per-slot, per-input prologue counter table
     #---------------------------------------------------------------------
+    # Buffer the 2D `prologue_count_inport` array through wires once here
+    # for sv2v multi-dimensional port flattening, then pass only the
+    # active slot's 1D limit row into `PrologueTrackerRTL`.
+
+    s.prologue_count_wire = [
+      [ Wire( PrologueCountType ) for _ in range( num_inports ) ]
+      for _ in range( ctrl_mem_size )
+    ]
+    for addr in range( ctrl_mem_size ):
+      for i in range( num_inports ):
+        s.prologue_count_wire[addr][i] //= s.prologue_count_inport[addr][i]
 
     s.prologue = PrologueTrackerRTL(
       num_slots    = ctrl_mem_size,
@@ -87,9 +101,6 @@ class CrossbarRTL( Component ):
 
     s.prologue.slot_addr //= s.ctrl_addr_inport
     s.prologue.clear     //= s.clear
-    for addr in range( ctrl_mem_size ):
-      for i in range( num_inports ):
-        s.prologue.limit[addr][i] //= s.prologue_count_inport[addr][i]
 
     #---------------------------------------------------------------------
     # Internal signals
@@ -102,6 +113,10 @@ class CrossbarRTL( Component ):
     for i in range( num_inports ):
       s.recv_data_msg[i] //= s.recv_data[i].msg
       s.recv_data_val[i] //= s.recv_data[i].val
+
+    # Constant zero-data wire avoids per-cycle DataType() allocations.
+    s.zero_data = Wire( DataType )
+    s.zero_data //= DataType()
 
     # Plane 1 decoded routing & requirement masks
     s.out_src = [ Wire( NumInportType ) for _ in range( num_outports ) ]
@@ -120,7 +135,7 @@ class CrossbarRTL( Component ):
     s.send_accepted_next = Wire( OutMaskType )
 
     #---------------------------------------------------------------------
-    # Plane 1: Source-index decode and prologue-masked requirements
+    # Plane 1: Source-index decode, active-slot limits, and route masks
     #---------------------------------------------------------------------
 
     @update
@@ -129,21 +144,27 @@ class CrossbarRTL( Component ):
         if s.crossbar_outport[j] > 0:
           s.out_src[j] @= trunc( s.crossbar_outport[j] - 1, NumInportType )
         else:
-          s.out_src[j] @= NumInportType(0)
+          s.out_src[j] @= ZERO_IDX
+
+      for i in range( num_inports ):
+        s.prologue.slot_limit[i] @= (
+          s.prologue_count_wire[s.ctrl_addr_inport][i]
+        )
 
     @update
     def up_route_masks():
+      s.in_ref @= 0
+      s.in_req @= 0
       for j in range( num_outports ):
-        s.out_req[j] @= ( s.crossbar_outport[j] > 0 ) & \
-                        ~s.prologue.active[s.out_src[j]]
-
-      for i in range( num_inports ):
-        ref = b1(0)
-        for j in range( num_outports ):
-          ref = ref | ( ( s.crossbar_outport[j] > 0 ) &
-                        ( s.out_src[j] == NumInportType(i) ) )
-        s.in_ref[i] @= ref
-        s.in_req[i] @= ref & ~s.prologue.active[i]
+        if s.crossbar_outport[j] > 0:
+          s.in_ref[s.out_src[j]] @= 1
+          if ~s.prologue.active[s.out_src[j]]:
+            s.out_req[j]           @= 1
+            s.in_req[s.out_src[j]] @= 1
+          else:
+            s.out_req[j]           @= 0
+        else:
+          s.out_req[j] @= 0
 
     #---------------------------------------------------------------------
     # Plane 2A: Output issue (val-only; strictly independent of send.rdy)
@@ -154,15 +175,15 @@ class CrossbarRTL( Component ):
       active = s.recv_opt.val & ( s.recv_opt.msg.operation != OPT_START )
       s.opt_active @= active
 
-      all_val = b1(1)
+      all_val = B1_1
       for j in range( num_outports ):
         if s.out_req[j] & ~s.recv_data_val[s.out_src[j]]:
-          all_val = b1(0)
+          all_val = B1_0
       s.all_in_val @= all_val
 
       for j in range( num_outports ):
         s.send_data[j].val @= 0
-        s.send_data[j].msg @= DataType()
+        s.send_data[j].msg @= s.zero_data
         if active & all_val & s.out_req[j] & ~s.send_accepted[j]:
           s.send_data[j].val           @= 1
           s.send_data[j].msg.payload   @= (
@@ -178,15 +199,15 @@ class CrossbarRTL( Component ):
 
     @update
     def up_complete():
-      all_done    = b1(1)
-      rdy_or_skip = b1(0)
+      all_done    = B1_1
+      rdy_or_skip = B1_0
       for j in range( num_outports ):
         if j >= outport_towards_local_base_id:
           rdy_or_skip = s.send_data[j].rdy | s.compute_done
         else:
           rdy_or_skip = s.send_data[j].rdy
         if s.out_req[j] & ~s.send_accepted[j] & ~rdy_or_skip:
-          all_done = b1(0)
+          all_done = B1_0
 
       step_done       = s.opt_active & s.all_in_val & all_done
       s.all_send_done @= all_done

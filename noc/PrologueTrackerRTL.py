@@ -5,14 +5,16 @@ PrologueTrackerRTL.py
 Per-slot, per-channel saturating prologue counter table.
 
 Tracks how many prologue steps have completed for each
-`(slot, channel)` pair in a CGRA control schedule. While
-`counter[slot_addr][ch] < limit[slot_addr][ch]`, `active[ch]` is asserted
+`(slot, channel)` pair in a CGRA control schedule. The parent supplies
+only the active slot's 1D `slot_limit[ch]` row (avoiding duplicating the
+full 2D `num_slots x num_channels` port array across module boundaries).
+While `counter[slot_addr][ch] < slot_limit[ch]`, `active[ch]` is asserted
 so the parent crossbar/FU bypasses that channel without stalling on an
 empty or backpressured link.
 
-Write addresses use static slot loops to avoid dynamic-index write
-inference issues in Yosys (#148), and 2D limit input ports are buffered
-through internal wires for sv2v multi-dimensional port flattening.
+Write addresses use static slot loops (gated on `do_inc != 0`) to avoid
+dynamic-index write inference issues in Yosys (#148) while skipping the
+slot scan on idle cycles in Python simulation.
 
 Author : Yanghui Ou
   Date : Dec 25, 2026
@@ -37,33 +39,24 @@ class PrologueTrackerRTL( Component ):
     SlotAddrType = mk_bits( max( 1, clog2( num_slots ) ) )
     CountType    = mk_bits( clog2( max_count + 1 ) )
     ChMaskType   = mk_bits( num_channels )
+    ONE          = CountType(1)
 
-    # Interface
+    # Interface (1D slot_limit avoids duplicating a 2D port array)
 
-    s.slot_addr = InPort ( SlotAddrType )
-    s.clear     = InPort ( b1 )
-    s.limit     = [ [ InPort( CountType ) for _ in range( num_channels ) ]
-                    for _ in range( num_slots ) ]
-    s.inc_en    = InPort ( ChMaskType )
-    s.active    = OutPort( ChMaskType )
+    s.slot_addr  = InPort ( SlotAddrType )
+    s.clear      = InPort ( b1 )
+    s.slot_limit = [ InPort( CountType ) for _ in range( num_channels ) ]
+    s.inc_en     = InPort ( ChMaskType )
+    s.active     = OutPort( ChMaskType )
 
     #---------------------------------------------------------------------
     # Internal signals and state
     #---------------------------------------------------------------------
-    # Buffer the 2D `limit` InPort array through wires to work around
-    # sv2v flattening multi-dimensional port arrays into 1D vectors.
 
-    s.limit_wire = [ [ Wire( CountType ) for _ in range( num_channels ) ]
-                     for _ in range( num_slots ) ]
     s.counter    = [ [ Wire( CountType ) for _ in range( num_channels ) ]
                      for _ in range( num_slots ) ]
-    s.cur_count  = [ Wire( CountType ) for _ in range( num_channels ) ]
     s.next_count = [ Wire( CountType ) for _ in range( num_channels ) ]
     s.do_inc     = Wire( ChMaskType )
-
-    for slot in range( num_slots ):
-      for ch in range( num_channels ):
-        s.limit_wire[slot][ch] //= s.limit[slot][ch]
 
     #---------------------------------------------------------------------
     # Active-prologue lookup (depends only on registered count & inputs)
@@ -72,9 +65,8 @@ class PrologueTrackerRTL( Component ):
     @update
     def up_active():
       for ch in range( num_channels ):
-        s.cur_count[ch]  @= s.counter[s.slot_addr][ch]
-        s.active[ch]     @= s.cur_count[ch] < s.limit_wire[s.slot_addr][ch]
-        s.next_count[ch] @= s.cur_count[ch] + CountType(1)
+        s.active[ch]     @= s.counter[s.slot_addr][ch] < s.slot_limit[ch]
+        s.next_count[ch] @= s.counter[s.slot_addr][ch] + ONE
 
     #---------------------------------------------------------------------
     # Saturating increment gate (kept separate from up_active to avoid
@@ -86,7 +78,8 @@ class PrologueTrackerRTL( Component ):
       s.do_inc @= s.inc_en & s.active
 
     #---------------------------------------------------------------------
-    # Counter register array (static slot loop for Yosys #148 safety)
+    # Counter register array (static slot loop for Yosys #148 safety;
+    # guarded by do_inc != 0 so idle cycles skip scanning all slots)
     #---------------------------------------------------------------------
 
     @update_ff
@@ -95,7 +88,7 @@ class PrologueTrackerRTL( Component ):
         for slot in range( num_slots ):
           for ch in range( num_channels ):
             s.counter[slot][ch] <<= 0
-      else:
+      elif s.do_inc != 0:
         for slot in range( num_slots ):
           for ch in range( num_channels ):
             if ( slot == s.slot_addr ) & s.do_inc[ch]:
