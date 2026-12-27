@@ -4,8 +4,9 @@ MeshMultiCgraHeteroNode_test.py
 =========================================================================
 End-to-end tests for heterogeneous NoC nodes (CGRA + NoC-attached
 accelerator via NoCAccelWrapperRTL) inside MeshMultiCgraTemplateRTL,
-covering a 1x2 and a 2x2 mesh (3-VC, 2-VC, and legacy 1-VC), --test-verilog,
-and Yosys synthesis.
+covering a 1x2 and a 2x2 mesh (3-VC, 2-VC, and legacy 1-VC), dedicated
+host slots (#404 host_node_ids, including two hosts where CMD_COMPLETE
+must return to the launching one), --test-verilog, and Yosys synthesis.
 
 Author : Cheng Tan
 """
@@ -199,8 +200,10 @@ class VecAddConstNoCNodeRTL(Component):
 
 def build_hetero_multi_cgra(cgra_rows, cgra_cols, accel_node_id,
                             per_cgra_rows = 2, per_cgra_cols = 2,
-                            use_vc_mesh = True, num_noc_vcs = NOC_NUM_VCS):
+                            use_vc_mesh = True, num_noc_vcs = NOC_NUM_VCS,
+                            host_node_ids = None):
   num_nodes = cgra_rows * cgra_cols
+  non_cgra_ids = {accel_node_id} | set(host_node_ids or [])
   ctrl_mem_size = 16
   data_mem_size_per_bank = 16
   num_banks_per_cgra = 2
@@ -223,14 +226,14 @@ def build_hetero_multi_cgra(cgra_rows, cgra_cols, accel_node_id,
   id2dataSPM          = {}
 
   shape_map = {
-      i: (0, 0) if i == accel_node_id else (per_cgra_rows, per_cgra_cols)
+      i: (0, 0) if i in non_cgra_ids else (per_cgra_rows, per_cgra_cols)
       for i in range(num_nodes)
   }
 
   for node_id in range(num_nodes):
-    # An accelerator slot owns no SPM, so it has no address range (the
-    # same rule #404 applies to host slots).
-    if node_id == accel_node_id:
+    # Accelerator and host slots own no SPM, so they have no address
+    # range (#404 applies the same rule to host slots).
+    if node_id in non_cgra_ids:
       continue
     base = node_id * data_mem_size_per_cgra
     controller2addr_map[node_id] = [base, base + data_mem_size_per_cgra - 1]
@@ -262,6 +265,7 @@ def build_hetero_multi_cgra(cgra_rows, cgra_cols, accel_node_id,
       use_vc_mesh = use_vc_mesh,
       num_noc_vcs = num_noc_vcs,
       id2node_factory = {accel_node_id: VecAddConstNoCNodeRTL},
+      host_node_ids = host_node_ids,
   )
 
   max_num_tiles = per_cgra_rows * per_cgra_cols
@@ -269,40 +273,60 @@ def build_hetero_multi_cgra(cgra_rows, cgra_cols, accel_node_id,
   return dut, DataType, CtrlType, PayloadType, CtrlPktType
 
 
+def cpu_ports(dut, num_hosts):
+  """Returns [(recv_from_cpu_pkt, send_to_cpu_pkt)] per host."""
+  if num_hosts > 1:
+    return list(zip(dut.recv_from_cpu_pkt, dut.send_to_cpu_pkt))
+  return [(dut.recv_from_cpu_pkt, dut.send_to_cpu_pkt)]
+
+
 def send_cpu_pkts_and_wait(dut, pkts, wait_cmd, expected_count,
-                           max_cycles = 300):
-  """Drives CPU packets into dut.recv_from_cpu_pkt and collects responses."""
+                           max_cycles = 300, num_hosts = 1, host = 0):
+  """Drives CPU packets into host `host` and collects its responses. Any
+  wait_cmd packet seen at another host fails the test."""
+  ports = cpu_ports(dut, num_hosts)
+  recv_from_cpu, send_to_cpu = ports[host]
   idx = 0
   collected = []
   cycles = 0
   while len(collected) < expected_count and cycles < max_cycles:
-    dut.send_to_cpu_pkt.rdy @= 1
+    for k, (r, snd) in enumerate(ports):
+      snd.rdy @= 1
+      if k != host:
+        r.val @= 0
     if idx < len(pkts):
-      dut.recv_from_cpu_pkt.val @= 1
-      dut.recv_from_cpu_pkt.msg @= pkts[idx]
+      recv_from_cpu.val @= 1
+      recv_from_cpu.msg @= pkts[idx]
     else:
-      dut.recv_from_cpu_pkt.val @= 0
+      recv_from_cpu.val @= 0
     dut.sim_eval_combinational()
-    if idx < len(pkts) and dut.recv_from_cpu_pkt.rdy:
+    if idx < len(pkts) and recv_from_cpu.rdy:
       idx += 1
-    if dut.send_to_cpu_pkt.val:
-      msg = dut.send_to_cpu_pkt.msg
-      if msg.payload.cmd == wait_cmd:
-        collected.append(int(msg.payload.data.payload))
+    for k, (_, snd) in enumerate(ports):
+      if snd.val and snd.msg.payload.cmd == wait_cmd:
+        assert k == host, \
+            f"cmd {wait_cmd} went to host {k}, expected host {host}"
+        collected.append(int(snd.msg.payload.data.payload))
     dut.sim_tick()
     cycles += 1
 
-  dut.recv_from_cpu_pkt.val @= 0
+  recv_from_cpu.val @= 0
   assert len(collected) == expected_count, \
       f"Timed out waiting for {expected_count} responses (got {len(collected)})."
   return collected
 
 
 def run_hetero_e2e(cgra_rows, cgra_cols, accel_node_id, cmdline_opts,
-                   use_vc_mesh = True, num_noc_vcs = NOC_NUM_VCS):
+                   use_vc_mesh = True, num_noc_vcs = NOC_NUM_VCS,
+                   host_node_ids = None, spm_node_id = 0, host = 0):
+  """Host `host` (index into host_node_ids) preloads CGRA spm_node_id's
+  SPM, launches the accelerator, waits for its CMD_COMPLETE, and reads the
+  results back."""
   dut, DataType, CtrlType, PayloadType, CtrlPktType = build_hetero_multi_cgra(
       cgra_rows, cgra_cols, accel_node_id,
-      use_vc_mesh = use_vc_mesh, num_noc_vcs = num_noc_vcs)
+      use_vc_mesh = use_vc_mesh, num_noc_vcs = num_noc_vcs,
+      host_node_ids = host_node_ids)
+  num_hosts = len(host_node_ids) if host_node_ids else 1
   dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
   dut.elaborate()
   dut.apply(DefaultPassGroup())
@@ -310,14 +334,15 @@ def run_hetero_e2e(cgra_rows, cgra_cols, accel_node_id, cmdline_opts,
 
   input_vals = [10, 20, 30, 40]
   add_const  = 5
-  src_base   = 0
-  dst_base   = 4
+  # Each CGRA in build_hetero_multi_cgra owns 32 words.
+  src_base   = spm_node_id * 32
+  dst_base   = src_base + 4
 
-  # Phase 1: Preload CGRA 0 SPM[0..3], configure accel node CSRs, and launch.
+  # Phase 1: Preload the SPM, configure accel node CSRs, and launch.
   setup_and_launch_pkts = []
   for i, v in enumerate(input_vals):
     setup_and_launch_pkts.append(
-        CtrlPktType(0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        CtrlPktType(0, 0, 0, spm_node_id, 0, 0, 0, 0, 0, 0,
                     PayloadType(CMD_STORE_REQUEST, DataType(v, 1),
                                 src_base + i, CtrlType(), 0, 0)))
 
@@ -338,17 +363,19 @@ def run_hetero_e2e(cgra_rows, cgra_cols, accel_node_id, cmdline_opts,
                   PayloadType(CMD_LAUNCH, DataType(0, 0),
                               0, CtrlType(), 0, 0)))
 
-  send_cpu_pkts_and_wait(dut, setup_and_launch_pkts, CMD_COMPLETE, 1)
+  send_cpu_pkts_and_wait(dut, setup_and_launch_pkts, CMD_COMPLETE, 1,
+                         num_hosts = num_hosts, host = host)
 
-  # Phase 2: Read back CGRA 0 SPM[4..7] and verify transformed outputs.
+  # Phase 2: Read back the outputs and verify them.
   readback_pkts = [
-      CtrlPktType(0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      CtrlPktType(0, 0, 0, spm_node_id, 0, 0, 0, 0, 0, 0,
                   PayloadType(CMD_LOAD_REQUEST, DataType(0, 0),
                               dst_base + i, CtrlType(), 0, 0))
       for i in range(len(input_vals))
   ]
   results = send_cpu_pkts_and_wait(dut, readback_pkts, CMD_LOAD_RESPONSE,
-                                   len(input_vals))
+                                   len(input_vals),
+                                   num_hosts = num_hosts, host = host)
   assert results == [v + add_const for v in input_vals], \
       f"Expected {[v + add_const for v in input_vals]}, got {results}"
 
@@ -371,6 +398,33 @@ def test_2x2_mesh_cgra_plus_noc_accel_e2e(cmdline_opts, use_vc_mesh, num_noc_vcs
   """2x2 Mesh: CGRAs 0..2 + NoC-attached VecAddConst accelerator at node 3."""
   run_hetero_e2e(2, 2, accel_node_id = 3, cmdline_opts = cmdline_opts,
                  use_vc_mesh = use_vc_mesh, num_noc_vcs = num_noc_vcs)
+
+
+def test_2x2_dedicated_host_slot_plus_noc_accel_e2e(cmdline_opts):
+  """2x2 Mesh with a dedicated host slot (#404): host 0, CGRAs 1 and 2,
+  VecAddConst accelerator at node 3."""
+  run_hetero_e2e(2, 2, accel_node_id = 3, cmdline_opts = cmdline_opts,
+                 host_node_ids = [0], spm_node_id = 1)
+
+
+def test_2x2_two_hosts_complete_returns_to_launch_host_e2e(cmdline_opts):
+  """2x2 Mesh with host slots 0 and 3, CGRA 1, accelerator at node 2. The
+  second host (node 3) launches the accelerator, so its CMD_COMPLETE must
+  reach host 1's port and never host 0's."""
+  run_hetero_e2e(2, 2, accel_node_id = 2, cmdline_opts = cmdline_opts,
+                 host_node_ids = [0, 3], spm_node_id = 1, host = 1)
+
+
+def test_accel_slot_rejected_on_tap_or_host_slot():
+  """An accelerator may not take node 0 when the host is co-located with
+  CGRA 0 (NoCHostTapRTL), nor a slot listed in host_node_ids."""
+  for kwargs, msg in [
+      (dict(accel_node_id = 0), 'node 0 must be a CGRA'),
+      (dict(accel_node_id = 3, host_node_ids = [3]), 'overlap host_node_ids'),
+  ]:
+    dut, *_ = build_hetero_multi_cgra(2, 2, **kwargs)
+    with pytest.raises(AssertionError, match = msg):
+      dut.elaborate()
 
 
 def test_vec_add_const_noc_node_yosys_synth(tmp_path, cmdline_opts):
