@@ -74,9 +74,9 @@ def test_build_mesh_from_yaml_with_accel_node():
   CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
   PayloadType  = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
 
+  # Node 1 is an accelerator: it owns no SPM, so it has no address range.
   controller2addr_map = {
       0: [0, data_mem_size_per_cgra - 1],
-      1: [data_mem_size_per_cgra, data_mem_size_global - 1],
   }
 
   dut = MeshMultiCgraTemplateRTL(
