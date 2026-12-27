@@ -16,6 +16,18 @@ from pymtl3 import *
 # Needs to be updated once more commands are added/supported.
 NUM_CMDS = 59
 
+# Commands are interpreted by the DESTINATION node, so the same opcode may
+# carry node-specific payload semantics. In particular CMD_CONFIG and
+# CMD_LAUNCH are shared by CGRA nodes and NoC-attached accelerators
+# (NoCAccelWrapperRTL); which one a packet targets is determined by its
+# destination node id (see the node registry in multi_cgra/arch_parser):
+#   - CGRA node:        CMD_CONFIG writes a ctrl word (payload.ctrl) into the
+#                       dst tile's ctrl memory at payload.ctrl_addr;
+#                       CMD_LAUNCH starts the dst tile.
+#   - Accelerator node: CMD_CONFIG writes CSR[payload.data_addr] =
+#                       payload.data; CMD_LAUNCH starts the accelerator.
+# Intermediate controllers only forward by destination and must not
+# reinterpret these opcodes.
 CMD_LAUNCH                           = 0
 CMD_PAUSE                            = 1
 CMD_TERMINATE                        = 2
