@@ -87,7 +87,7 @@ commands will create and activate the virtual environment:
 ### Install PyMTL3 and Python requirements
 
 The pinned versions (including pymtl3 and pymtl3-net) live in
-[`requirements.txt`](requirements.txt); CI and CGRA-Flow install from the same file.
+[`requirements.txt`](requirements.txt); CI installs from the same file.
 
 ```
  % pip install --upgrade pip setuptools

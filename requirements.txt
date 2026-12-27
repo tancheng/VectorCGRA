@@ -1,7 +1,8 @@
 # Python dependencies for VectorCGRA. This file is the single source of truth
-# for the pymtl3 / pymtl3-net pins: VectorCGRA CI installs from it, and
-# CGRA-Flow installs from its VectorCGRA submodule's copy, so bumping a pin
-# here (and the submodule there) keeps both repos on the same versions.
+# for the pymtl3 / pymtl3-net pins: VectorCGRA CI installs from it.
+# CGRA-Flow is moving its installs onto its VectorCGRA submodule's copy
+# (tancheng/CGRA-Flow#159); once that lands, bumping a pin here (and the
+# submodule there) keeps both repos on the same versions.
 #
 #   pip install -r requirements.txt
 
