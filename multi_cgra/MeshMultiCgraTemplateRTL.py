@@ -3,7 +3,14 @@
 MeshMultiCgraTemplateRTL.py
 ==========================================================================
 Heterogeneous multi-CGRA mesh template supporting per-CGRA tile/FU/link
-configurations and optional dedicated NoCHostBridgeRTL host slot(s).
+configurations, optional dedicated NoCHostBridgeRTL host slot(s), and
+optional non-CGRA accelerator nodes (id2node_factory).
+
+Every mesh slot holds exactly one node, all of them built the same way:
+  CGRA node        = NoCNiRTL + ControllerRTL personality (in CgraTemplateRTL)
+  Host node        = NoCNiRTL + host personality (NoCHostBridgeRTL)
+  Accelerator node = NoCNiRTL + accelerator personality (e.g.
+                     NoCAccelWrapperRTL around the accelerator RTL)
 
 Author : Cheng Tan, Yanghui Ou
   Date : Jan 10, 2025; Dec 25, 2026
@@ -42,7 +49,8 @@ class MeshMultiCgraTemplateRTL( Component ):
                  num_noc_vcs     = NOC_NUM_VCS,
                  noc_credit_line = 2,
                  noc_chl_lat     = 0,
-                 host_node_ids   = None ):
+                 host_node_ids   = None,
+                 id2node_factory = None ):
 
     # Derives all types from CgraPayloadType.
     CgraDataType = CgraPayloadType.get_field_type( kAttrData )
@@ -64,7 +72,33 @@ class MeshMultiCgraTemplateRTL( Component ):
       f'{sorted( stale_map_ids )}'
     )
 
-    cgra_ids = [ i for i in range( total_nodes ) if i not in host_node_set ]
+    # Non-CGRA accelerator nodes: {node_id: factory}. A factory is called
+    # as factory(NocPktType, cgra_rows, cgra_columns, controller2addr_map,
+    # idTo2d_map, num_noc_vcs = ...) and must return a component with a
+    # node_id InPort and the same per-VC NoC ports as a CGRA node.
+    id2node_factory = dict( id2node_factory ) if id2node_factory else {}
+    accel_node_set  = set( id2node_factory )
+    assert all( 0 <= a < total_nodes for a in accel_node_set ), \
+        f'id2node_factory ids must be within [0, {total_nodes})'
+    clash_ids = accel_node_set & host_node_set
+    assert not clash_ids, (
+      f'id2node_factory ids must not overlap host_node_ids: '
+      f'{sorted( clash_ids )}'
+    )
+    assert host_ids or 0 not in accel_node_set, (
+      'without host_node_ids the host bridge is co-located with CGRA 0 '
+      '(NoCHostTapRTL), so node 0 must be a CGRA'
+    )
+    stale_map_ids = accel_node_set & set( controller2addr_map )
+    assert not stale_map_ids, (
+      f'controller2addr_map must not contain accelerator slots: '
+      f'{sorted( stale_map_ids )}'
+    )
+    # Slots that hold no CGRA (no tile boundary ports to stitch).
+    non_cgra_set = host_node_set | accel_node_set
+
+    cgra_ids = [ i for i in range( total_nodes ) if i not in non_cgra_set ]
+    assert cgra_ids, 'at least one mesh slot must remain a CGRA'
 
     # In heterogeneous multi-CGRA architectures, CtrlPktType and
     # NocPktType accommodate the largest CGRA shape for uniform width.
@@ -140,6 +174,22 @@ class MeshMultiCgraTemplateRTL( Component ):
       cgra_inst.address_lower //= DataAddrType( controller2addr_map[cid][0] )
       cgra_inst.address_upper //= DataAddrType( controller2addr_map[cid][1] )
 
+    # Accelerator nodes, each its own named attribute (accel_<id>) so
+    # heterogeneous accelerator types translate cleanly to Verilog.
+    accel_by_id = {}
+    for aid in sorted( id2node_factory ):
+      accel_inst = id2node_factory[aid](
+        NocPktType, cgra_rows, cgra_columns,
+        controller2addr_map, idTo2d_map,
+        num_noc_vcs = cgra_noc_vcs,
+      )
+      setattr( s, f'accel_{aid}', accel_inst )
+      accel_inst.node_id //= aid
+      accel_by_id[aid] = accel_inst
+
+    # Every non-host node attaches to the mesh the same way.
+    noc_node_by_id = { **cgra_by_id, **accel_by_id }
+
     # Inter-CGRA NoC (#397): pymtl3-net@c7b3d11 natively supports
     # 1x1, 1xN, Nx1, and MxN in both MeshNetworkCreditRTL and
     # MeshNetworkRTL, eliminating the legacy Mesh/Ring/Queue fallback.
@@ -195,11 +245,11 @@ class MeshMultiCgraTemplateRTL( Component ):
           s.recv_from_cpu_pkt[k] //= s.host_bridge[k].recv_from_cpu_pkt
           s.send_to_cpu_pkt[k]   //= s.host_bridge[k].send_to_cpu_pkt
 
-      for cid, cgra_inst in cgra_by_id.items():
+      for nid, node in noc_node_by_id.items():
         _wire_mesh_node(
-          cid,
-          cgra_inst.recv_from_inter_cgra_noc,
-          cgra_inst.send_to_inter_cgra_noc,
+          nid,
+          node.recv_from_inter_cgra_noc,
+          node.send_to_inter_cgra_noc,
         )
     else:
       s.host_bridge = NoCHostBridgeRTL(
@@ -231,18 +281,18 @@ class MeshMultiCgraTemplateRTL( Component ):
           ht.send_to_cgra[v]           //= c0.recv_from_inter_cgra_noc[v]
 
       _wire_mesh_node( 0, s.host_tap.recv_from_mesh, s.host_tap.send_to_mesh )
-      for cid in range( 1, total_nodes ):
+      for nid in range( 1, total_nodes ):
         _wire_mesh_node(
-          cid,
-          cgra_by_id[cid].recv_from_inter_cgra_noc,
-          cgra_by_id[cid].send_to_inter_cgra_noc,
+          nid,
+          noc_node_by_id[nid].recv_from_inter_cgra_noc,
+          noc_node_by_id[nid].send_to_inter_cgra_noc,
         )
 
     # Connects the tiles on the boundary of each two adjacent CGRAs.
     for cgra_row in range( cgra_rows ):
       for cgra_col in range( cgra_columns ):
         idx = cgra_row * cgra_columns + cgra_col
-        if idx in host_node_set:
+        if idx in non_cgra_set:
           continue
         cur              = cgra_by_id[idx]
         per_cgra_rows    = id2cgraSize_map[idx][0]
@@ -250,7 +300,7 @@ class MeshMultiCgraTemplateRTL( Component ):
 
         # North-South boundaries.
         south_idx = idx - cgra_columns
-        if cgra_row > 0 and south_idx not in host_node_set:
+        if cgra_row > 0 and south_idx not in non_cgra_set:
           south             = cgra_by_id[south_idx]
           per_neighbor_cols = id2cgraSize_map[south_idx][1]
           shared_cols       = min( per_cgra_columns, per_neighbor_cols )
@@ -276,7 +326,7 @@ class MeshMultiCgraTemplateRTL( Component ):
             cur.send_data_on_boundary_south[tile_col].rdy //= 0
 
         north_idx = idx + cgra_columns
-        if cgra_row == cgra_rows - 1 or north_idx in host_node_set:
+        if cgra_row == cgra_rows - 1 or north_idx in non_cgra_set:
           for tile_col in range( per_cgra_columns ):
             cur.recv_data_on_boundary_north[tile_col].val //= 0
             cur.recv_data_on_boundary_north[tile_col].msg //= CgraDataType()
@@ -284,7 +334,7 @@ class MeshMultiCgraTemplateRTL( Component ):
 
         # East-West boundaries.
         west_idx = idx - 1
-        if cgra_col > 0 and west_idx not in host_node_set:
+        if cgra_col > 0 and west_idx not in non_cgra_set:
           west              = cgra_by_id[west_idx]
           per_neighbor_rows = id2cgraSize_map[west_idx][0]
           shared_rows       = min( per_cgra_rows, per_neighbor_rows )
@@ -310,7 +360,7 @@ class MeshMultiCgraTemplateRTL( Component ):
             cur.send_data_on_boundary_west[tile_row].rdy //= 0
 
         east_idx = idx + 1
-        if cgra_col == cgra_columns - 1 or east_idx in host_node_set:
+        if cgra_col == cgra_columns - 1 or east_idx in non_cgra_set:
           for tile_row in range( per_cgra_rows ):
             cur.recv_data_on_boundary_east[tile_row].val //= 0
             cur.recv_data_on_boundary_east[tile_row].msg //= CgraDataType()
