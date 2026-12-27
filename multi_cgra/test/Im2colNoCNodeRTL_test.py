@@ -63,9 +63,9 @@ def run_im2col_noc_e2e(image, H, W, kH, kW, log2_stride, cmdline_opts):
   PayloadType  = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
   FuList       = [AdderRTL, MemUnitRTL, NahRTL]
 
+  # Node 1 is an accelerator: it owns no SPM, so it has no address range.
   controller2addr_map = {
       0: [0, data_mem_size_per_cgra - 1],
-      1: [data_mem_size_per_cgra, data_mem_size_global - 1],
   }
   shape_map = {0: (per_cgra_rows, per_cgra_cols), 1: (0, 0)}
 
