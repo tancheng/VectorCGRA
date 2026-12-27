@@ -1048,6 +1048,41 @@ def extract_snapshot(repo_root: Path, git_ref: Optional[str] = None) -> Dict[str
     for m in external_modules.values():
         m["used_by"].sort()
 
+    # Resolve true signal-flow direction (producer -> consumer) for every `//=` connection
+    def infer_port_role(owner_mod: Optional[Dict[str, Any]], owner_is_self: bool, port_expr: str) -> Optional[str]:
+        base = port_expr.split(".")[0]
+        if owner_mod and not owner_mod.get("external"):
+            for p in owner_mod.get("ports", []):
+                if p["name"] == base:
+                    if owner_is_self:
+                        return "src" if p["direction"] == "in" else "dst"
+                    return "src" if p["direction"] == "out" else "dst"
+        # Heuristic for external library components (pymtl3_net / pymtl3.stdlib)
+        low = base.lower()
+        if any(low.startswith(k) for k in ("send", "out", "rdata", "resp_out")) or low.endswith(("_out", "_outport", "outport", "done")):
+            return "dst" if owner_is_self else "src"
+        if any(low.startswith(k) for k in ("recv", "in", "raddr", "waddr", "wdata", "sel", "en", "wen", "clear")) or low.endswith(("_in", "_inport", "inport", "_id", "addr")):
+            return "src" if owner_is_self else "dst"
+        return None
+
+    for mod in modules_by_name.values():
+        attr_to_cls = {}
+        for sc in mod["subcomponents"]:
+            attr_to_cls.setdefault(sc["attr"], sc["module"])
+        for c in mod["connections"]:
+            so, sp, do, dp = c["src_owner"], c["src_port"], c["dst_owner"], c["dst_port"]
+            s_mod = mod if so == "self" else modules_by_name.get(attr_to_cls.get(so, ""))
+            d_mod = mod if do == "self" else modules_by_name.get(attr_to_cls.get(do, ""))
+            s_role = infer_port_role(s_mod, so == "self", sp)
+            d_role = infer_port_role(d_mod, do == "self", dp)
+            if (s_role == "dst" and d_role == "src") or (s_role == "dst" and d_role is None) or (s_role is None and d_role == "src"):
+                c["src_owner"], c["src_port"], c["dst_owner"], c["dst_port"] = do, dp, so, sp
+                c["directed"] = True
+            elif s_role == "src" or d_role == "dst":
+                c["directed"] = True
+            else:
+                c["directed"] = False
+
     # Scan and attach doc/figures/*.svg and *.png
     figures_list = []
     for rel_fig in provider.list_figures():
