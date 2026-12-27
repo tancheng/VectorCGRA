@@ -1,0 +1,22 @@
+# Python dependencies for VectorCGRA. This file is the single source of truth
+# for the pymtl3 / pymtl3-net pins: VectorCGRA CI installs from it, and
+# CGRA-Flow installs from its VectorCGRA submodule's copy, so bumping a pin
+# here (and the submodule there) keeps both repos on the same versions.
+#
+#   pip install -r requirements.txt
+
+py==1.11.0
+wheel
+
+# pymtl3 master as of 2026-12.
+pymtl3 @ git+https://github.com/pymtl/pymtl3.git@23b906c0ccb8ebe5577bf23eef4cba24c547aa36
+# First pymtl3-net commit with MeshNetworkCreditRTL (credit-based multi-VC
+# mesh, needed since VectorCGRA#401).
+pymtl3-net @ git+https://github.com/cornell-brg/pymtl3-net.git@c7b3d1197db84ead157b8761279ea022751b914d
+
+# hypothesis 6.177+ breaks pymtl3's hypothesis integration
+# (ConjectureData.draw label kwarg).
+hypothesis<6.177
+pytest
+py-markdown-table
+PyYAML
