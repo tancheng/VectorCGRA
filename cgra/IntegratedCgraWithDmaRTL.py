@@ -90,9 +90,9 @@ class IntegratedCgraWithDmaRTL( Component ):
     DmaDramWrReqType = mk_dma_dram_wr_req(DmaDramAddrType.nbits, DmaMemDataType.nbits, DmaMemMaskType.nbits)
 
     # Existing CGRA-facing interfaces.
-    # CGRA <-> CPU
-    s.recv_from_cpu_pkt = RecvIfcRTL(CtrlPktType)
-    s.send_to_cpu_pkt = SendIfcRTL(CtrlPktType)
+    if not is_multi_cgra:
+      s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
+      s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
 
     if is_multi_cgra:
       if num_noc_vcs == 1:
@@ -163,9 +163,9 @@ class IntegratedCgraWithDmaRTL( Component ):
                          tag_nbits = DmaTagType.nbits)
 
     # CGRA passthrough connections.
-
-    s.recv_from_cpu_pkt //= s.cgra.recv_from_cpu_pkt
-    s.send_to_cpu_pkt //= s.cgra.send_to_cpu_pkt
+    if not is_multi_cgra:
+      s.recv_from_cpu_pkt //= s.cgra.recv_from_cpu_pkt
+      s.send_to_cpu_pkt   //= s.cgra.send_to_cpu_pkt
 
     if is_multi_cgra:
       if num_noc_vcs == 1:

@@ -35,6 +35,8 @@ from ...lib.util.common import (
   kVcResp,
 )
 from ...mem.data.DataMemControllerRTL import DataMemControllerRTL
+from ...noc.NoCHostBridgeRTL import NoCHostBridgeRTL
+from ...noc.NoCHostTapRTL import NoCHostTapRTL
 
 #-------------------------------------------------------------------------
 # Helper: shared packet types and address map
@@ -120,28 +122,24 @@ class VcMeshNodeClusterRTL( Component ):
     MeshPos      = mk_mesh_pos( ncols, nrows )
 
     # Interfaces exposed per node for tile load/store and CPU/ctrl traffic.
-    s.recv_raddr = [
+    s.recv_raddr            = [
       [ RecvIfcRTL( AddrType ) for _ in range( num_rd_tiles ) ]
       for _ in range( num_cgras )
     ]
-    s.send_rdata = [
+    s.send_rdata            = [
       [ SendIfcRTL( DataType ) for _ in range( num_rd_tiles ) ]
       for _ in range( num_cgras )
     ]
-    s.recv_waddr = [
+    s.recv_waddr            = [
       [ RecvIfcRTL( AddrType ) for _ in range( num_wr_tiles ) ]
       for _ in range( num_cgras )
     ]
-    s.recv_wdata = [
+    s.recv_wdata            = [
       [ RecvIfcRTL( DataType ) for _ in range( num_wr_tiles ) ]
       for _ in range( num_cgras )
     ]
-    s.recv_from_cpu_pkt     = [
-      RecvIfcRTL( IntraCgraPktType ) for _ in range( num_cgras )
-    ]
-    s.send_to_cpu_pkt       = [
-      SendIfcRTL( IntraCgraPktType ) for _ in range( num_cgras )
-    ]
+    s.recv_from_cpu_pkt     = RecvIfcRTL( IntraCgraPktType )
+    s.send_to_cpu_pkt       = SendIfcRTL( IntraCgraPktType )
     s.send_to_ctrl_ring_pkt = [
       SendIfcRTL( IntraCgraPktType ) for _ in range( num_cgras )
     ]
@@ -172,6 +170,35 @@ class VcMeshNodeClusterRTL( Component ):
       for _ in range( num_cgras )
     ]
 
+    # Host bridge co-located at terminal 0 via per-VC NoCHostTapRTL.
+    s.host_bridge = NoCHostBridgeRTL(
+      InterCgraPktType, nrows, ncols, num_tiles,
+      controller2addr_map, idTo2d_map, num_noc_vcs = cgra_noc_vcs,
+    )
+    s.host_tap    = NoCHostTapRTL(
+      InterCgraPktType, num_tiles, nrows, ncols,
+      num_noc_vcs = cgra_noc_vcs, has_mesh = True,
+    )
+    hb = s.host_bridge
+    ht = s.host_tap
+    c0 = s.controller[0]
+    hb.node_id          //= 0
+    ht.tap_node_id      //= 0
+    s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt
+    s.send_to_cpu_pkt   //= hb.send_to_cpu_pkt
+
+    if cgra_noc_vcs == 1:
+      hb.send_to_inter_cgra_noc //= ht.recv_from_host
+      ht.send_to_host           //= hb.recv_from_inter_cgra_noc
+      c0.send_to_inter_cgra_noc //= ht.recv_from_cgra
+      ht.send_to_cgra           //= c0.recv_from_inter_cgra_noc
+    else:
+      for v in range( cgra_noc_vcs ):
+        hb.send_to_inter_cgra_noc[v] //= ht.recv_from_host[v]
+        ht.send_to_host[v]           //= hb.recv_from_inter_cgra_noc[v]
+        c0.send_to_inter_cgra_noc[v] //= ht.recv_from_cgra[v]
+        ht.send_to_cgra[v]           //= c0.recv_from_inter_cgra_noc[v]
+
     # Inter-CGRA mesh (credit-based VC mesh vs legacy single-VC mesh).
     if use_vc_mesh:
       mesh = MeshNetworkCreditRTL(
@@ -182,7 +209,15 @@ class VcMeshNodeClusterRTL( Component ):
         mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
       s.mesh = mesh
 
-      for i in range( num_cgras ):
+      if num_noc_vcs == 1:
+        s.mesh.send[0][0] //= s.host_tap.recv_from_mesh
+        s.mesh.recv[0][0] //= s.host_tap.send_to_mesh
+      else:
+        for v in range( num_noc_vcs ):
+          s.mesh.send[0][v] //= s.host_tap.recv_from_mesh[v]
+          s.mesh.recv[0][v] //= s.host_tap.send_to_mesh[v]
+
+      for i in range( 1, num_cgras ):
         if num_noc_vcs == 1:
           s.mesh.send[i][0] //= s.controller[i].recv_from_inter_cgra_noc
           s.mesh.recv[i][0] //= s.controller[i].send_to_inter_cgra_noc
@@ -194,7 +229,9 @@ class VcMeshNodeClusterRTL( Component ):
       s.mesh = MeshNetworkRTL(
         InterCgraPktType, MeshPos, ncols, nrows, 1
       )
-      for i in range( num_cgras ):
+      s.mesh.send[0] //= s.host_tap.recv_from_mesh
+      s.mesh.recv[0] //= s.host_tap.send_to_mesh
+      for i in range( 1, num_cgras ):
         s.mesh.send[i] //= s.controller[i].recv_from_inter_cgra_noc
         s.mesh.recv[i] //= s.controller[i].send_to_inter_cgra_noc
 
@@ -234,8 +271,6 @@ class VcMeshNodeClusterRTL( Component ):
         s.data_mem[i].send_to_controller_spm_rd_resp
       )
 
-      s.recv_from_cpu_pkt[i]     //= s.controller[i].recv_from_cpu_pkt
-      s.send_to_cpu_pkt[i]       //= s.controller[i].send_to_cpu_pkt
       s.send_to_ctrl_ring_pkt[i] //= s.controller[i].send_to_ctrl_ring_pkt
 
       # Tie off unused controller peripheral ports.
@@ -377,6 +412,13 @@ class MutualRemoteLoadHarness( Component ):
         for i in range( num_cgras )
       ]
 
+    s.dut.send_to_cpu_pkt.rdy //= 1
+    if s.has_ctrl_test:
+      s.cpu_src.send //= s.dut.recv_from_cpu_pkt
+    else:
+      s.dut.recv_from_cpu_pkt.val //= 0
+      s.dut.recv_from_cpu_pkt.msg //= IntraCgraPktType()
+
     for i in range( num_cgras ):
       s.waddr_src[i].send //= s.dut.recv_waddr[i][0]
       s.wdata_src[i].send //= s.dut.recv_wdata[i][0]
@@ -385,18 +427,10 @@ class MutualRemoteLoadHarness( Component ):
         s.dut.recv_waddr[i][p].msg //= AddrType(0)
         s.dut.recv_wdata[i][p].val //= 0
         s.dut.recv_wdata[i][p].msg //= DataType()
-      s.dut.send_to_cpu_pkt[i].rdy //= 1
 
       if s.has_ctrl_test:
-        if i == 0:
-          s.cpu_src.send //= s.dut.recv_from_cpu_pkt[0]
-        else:
-          s.dut.recv_from_cpu_pkt[i].val //= 0
-          s.dut.recv_from_cpu_pkt[i].msg //= IntraCgraPktType()
         s.dut.send_to_ctrl_ring_pkt[i] //= s.ctrl_snk[i].recv
       else:
-        s.dut.recv_from_cpu_pkt[i].val   //= 0
-        s.dut.recv_from_cpu_pkt[i].msg   //= IntraCgraPktType()
         s.dut.send_to_ctrl_ring_pkt[i].rdy //= 1
 
       for p in range( num_rd_tiles ):
@@ -590,8 +624,6 @@ class StalledReqVcHarness( Component ):
       s.ctrl[i].recv_from_tile_store_request_pkt.val  //= 0
       s.ctrl[i].recv_from_tile_store_request_pkt.msg  //= InterCgraPktType()
       s.ctrl[i].send_to_sram_store_request_from_noc.rdy //= 1
-      s.ctrl[i].recv_from_ctrl_ring_pkt.val           //= 0
-      s.ctrl[i].recv_from_ctrl_ring_pkt.msg           //= IntraCgraPktType()
       s.ctrl[i].send_to_im2col_engine_pkt.rdy         //= 0
       s.ctrl[i].recv_from_im2col_pkt.val              //= 0
       s.ctrl[i].recv_from_im2col_pkt.msg              //= IntraCgraPktType()
@@ -603,20 +635,20 @@ class StalledReqVcHarness( Component ):
       s.ctrl[i].recv_from_dma_spm_rd_req.val          //= 0
       s.ctrl[i].recv_from_dma_spm_rd_req.msg          //= mk_dma_spm_read_req()()
       s.ctrl[i].send_to_dma_spm_rd_resp.rdy           //= 0
-      s.ctrl[i].send_to_cpu_pkt.rdy                   //= 1
 
       if i != 0:
-        s.ctrl[i].recv_from_cpu_pkt.val                //= 0
-        s.ctrl[i].recv_from_cpu_pkt.msg                //= IntraCgraPktType()
-        s.ctrl[i].recv_from_tile_load_request_pkt.val  //= 0
-        s.ctrl[i].recv_from_tile_load_request_pkt.msg  //= InterCgraPktType()
+        s.ctrl[i].recv_from_ctrl_ring_pkt.val         //= 0
+        s.ctrl[i].recv_from_ctrl_ring_pkt.msg         //= IntraCgraPktType()
+        s.ctrl[i].recv_from_tile_load_request_pkt.val //= 0
+        s.ctrl[i].recv_from_tile_load_request_pkt.msg //= InterCgraPktType()
       if i != 1:
-        s.ctrl[i].recv_from_tile_load_response_pkt.val //= 0
-        s.ctrl[i].recv_from_tile_load_response_pkt.msg //= InterCgraPktType()
-        s.ctrl[i].send_to_sram_load_request_from_noc.rdy //= 1
-        s.ctrl[i].send_to_ctrl_ring_pkt.rdy            //= 1
+        c = s.ctrl[i]
+        c.recv_from_tile_load_response_pkt.val   //= 0
+        c.recv_from_tile_load_response_pkt.msg   //= InterCgraPktType()
+        c.send_to_sram_load_request_from_noc.rdy //= 1
+        c.send_to_ctrl_ring_pkt.rdy              //= 1
       if i != 0:
-        s.ctrl[i].send_to_tile_load_response.rdy       //= 1
+        s.ctrl[i].send_to_tile_load_response.rdy        //= 1
 
     # Permanently backpressure VC1 request sink on CGRA 1!
     s.ctrl[1].send_to_sram_load_request_from_noc.rdy //= 0
@@ -657,10 +689,12 @@ class StalledReqVcHarness( Component ):
     s.resp_src = StreamSrcRTL( InterCgraPktType, resp_pkts, initial_delay = 12 )
     s.resp_snk = StreamSinkRTL( InterCgraPktType, resp_pkts )
 
-    s.ctrl_src.send //= s.ctrl[0].recv_from_cpu_pkt
-    s.ctrl[1].send_to_ctrl_ring_pkt //= s.ctrl_snk.recv
-    s.resp_src.send //= s.ctrl[1].recv_from_tile_load_response_pkt
-    s.ctrl[0].send_to_tile_load_response //= s.resp_snk.recv
+    c0 = s.ctrl[0]
+    c1 = s.ctrl[1]
+    s.ctrl_src.send               //= c0.recv_from_ctrl_ring_pkt
+    c1.send_to_ctrl_ring_pkt      //= s.ctrl_snk.recv
+    s.resp_src.send               //= c1.recv_from_tile_load_response_pkt
+    c0.send_to_tile_load_response //= s.resp_snk.recv
 
   def done( s ):
     return (
