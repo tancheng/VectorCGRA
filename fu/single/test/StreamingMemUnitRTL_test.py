@@ -130,3 +130,53 @@ def test_streaming_load(cmdline_opts):
                    src_ctrl_addr, sink_out)
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
+
+
+def test_streaming_load_max_addr_and_stride( cmdline_opts ):
+  # Verifies streaming up to top of 3-bit address space (end=7) without
+  # unsigned wraparound, and clean non-multiple stride termination.
+  DataType        = mk_data( 16, 1 )
+  data_mem_size   = 8
+  ctrl_mem_size   = 8
+  num_inports     = 2
+  num_outports    = 1
+  DataAddrType    = mk_bits( clog2( data_mem_size ) )
+  CtrlType        = mk_ctrl( num_inports, num_outports )
+  CtrlAddrType    = mk_bits( clog2( ctrl_mem_size ) )
+  CgraPayloadType = mk_cgra_payload(
+    DataType, DataAddrType, CtrlType, CtrlAddrType,
+  )
+  CtrlPktType  = mk_intra_cgra_pkt( 1, 1, 1, CgraPayloadType )
+  FuInType     = mk_bits( clog2( num_inports + 1 ) )
+  pick         = [ FuInType( x + 1 ) for x in range( num_inports ) ]
+
+  src_waddr = [ DataAddrType( i ) for i in range( 8 ) ]
+  src_wdata = [ DataType( 10 + i, 1 ) for i in range( 8 ) ]
+
+  # Wait 8 cycles for preload, then configure start=3, stride=2, end=7
+  # -> reads addresses 3, 5, 7 (hits max 3-bit address 7 without wrap).
+  src_ctrl_pkt = [
+    CtrlPktType( 0, 0, payload = CgraPayloadType(
+      CMD_CONST, data = DataType( 0, 1 ) ) )
+    for _ in range( 8 )
+  ] + [
+    CtrlPktType( 0, 0, payload = CgraPayloadType(
+      CMD_CONFIG_STREAMING_LD_START_ADDR, data = DataType( 3, 1 ) ) ),
+    CtrlPktType( 0, 0, payload = CgraPayloadType(
+      CMD_CONFIG_STREAMING_LD_STRIDE, data = DataType( 2, 1 ) ) ),
+    CtrlPktType( 0, 0, payload = CgraPayloadType(
+      CMD_CONFIG_STREAMING_LD_END_ADDR, data = DataType( 7, 1 ) ) ),
+  ]
+  src_opt       = [ CtrlType( OPT_STREAM_LD, pick ) ]
+  src_ctrl_addr = [ CtrlAddrType( 0 ) ] * 11 + [ CtrlAddrType( 1 ) ]
+  sink_out      = [ DataType( 13, 1 ), DataType( 15, 1 ), DataType( 17, 1 ) ]
+
+  th = TestHarness(
+    StreamingMemUnitRTL, DataMemRTL, CtrlPktType, DataType, DataAddrType,
+    CtrlType, CtrlAddrType, num_inports, num_outports,
+    data_mem_size, ctrl_mem_size,
+    src_waddr, src_wdata, src_ctrl_pkt, src_opt, src_ctrl_addr, sink_out,
+  )
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th, max_cycles = 30 )
+
