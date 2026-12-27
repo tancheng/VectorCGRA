@@ -104,6 +104,24 @@ kFromInterTileRingIdx    = 4
 kFromReduceUnitIdx       = 5
 kFromIm2colIdx           = 6
 
+# Inter-CGRA NoC virtual channel assignment (#397).
+# Class ordering is strictly acyclic (Ctrl / Req -> Resp -> sink) so
+# response delivery can never be blocked by saturated request buffers.
+NOC_NUM_VCS = 3
+kVcCtrl     = 0  # Control (CONFIG, CONST, LAUNCH, COMPLETE, REDUCE_REQ)
+kVcReq      = 1  # Memory requests (LOAD_REQUEST, STORE_REQUEST)
+kVcResp     = 2  # Responses (LOAD_RESPONSE, GLOBAL_REDUCE_*_RESPONSE)
+
+
+def noc_vc_of_class( msg_class, num_noc_vcs ):
+  assert num_noc_vcs in ( 1, 2, 3 ), \
+      'num_noc_vcs must be 1 (legacy), 2 (ctrl+req/resp), or 3 (ctrl/req/resp)'
+  if num_noc_vcs == 1:
+    return 0
+  if num_noc_vcs == 2:
+    return 1 if msg_class == kVcResp else 0
+  return msg_class
+
 GLOBAL_REDUCE_MAX_COUNT = 4
 
 # Number of reductions the global reduce unit tracks at once; the ctrl

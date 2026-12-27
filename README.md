@@ -86,15 +86,12 @@ commands will create and activate the virtual environment:
 
 ### Install PyMTL3 and Python requirements
 
+The pinned versions (including pymtl3 and pymtl3-net) live in
+[`requirements.txt`](requirements.txt); CI installs from the same file.
+
 ```
- % pip install py==1.11.0
- % pip install -U git+https://github.com/pymtl/pymtl3
- % pip install -U git+https://github.com/cornell-brg/pymtl3-net
- % pip install wheel
- % pip install --upgrade pip setuptools twine
- % pip install hypothesis
- % pip install pytest
- % pip install py-markdown-table
+ % pip install --upgrade pip setuptools
+ % pip install -r https://raw.githubusercontent.com/tancheng/VectorCGRA/master/requirements.txt
  % pip list
 ```
 Take a look at the [workflow](https://github.com/tancheng/VectorCGRA/blob/master/.github/workflows/python-package.yml) if you encounter any problem to run the test in this repo.
