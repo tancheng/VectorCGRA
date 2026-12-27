@@ -4,8 +4,9 @@ AccelArchParser_test.py
 =========================================================================
 Tests ArchParser `node_overrides` for NoC-native accelerator nodes,
 factory resolution into MeshMultiCgraTemplateRTL, Yosys synthesis
-of the YAML-resolved accelerator node, and `data_mode: local_spm`
-memory-home accelerators (#411).
+of the YAML-resolved accelerator node, `data_mode: local_spm`
+memory-home accelerators (#411), and meshes whose every slot is an
+accelerator (#412).
 
 Author : Cheng Tan
 """
@@ -233,3 +234,59 @@ def test_mesh_from_yaml_with_local_spm_accel_e2e(cmdline_opts):
                       for i in range(len(inputs))],
                      CMD_LOAD_RESPONSE, len(inputs))
   assert results == [v + 1 for v in inputs]
+
+
+#-------------------------------------------------------------------------
+# Every slot an accelerator (#412)
+#-------------------------------------------------------------------------
+
+ALL_ACCEL_YAML_PATH = os.path.join(os.path.dirname(__file__),
+                                   "arch_all_accel_local_spm.yaml")
+
+
+def test_mesh_from_all_accel_yaml_e2e(cmdline_opts):
+  """Every slot, node 0 included, is a memory-home accelerator. The mesh
+  takes its packet widths from cgra_defaults (2x2 tiles, 3 read ports).
+  Accelerator 0 reads its own SPM and writes into accelerator 1's SPM;
+  the host reads the result from accelerator 1 through the tap."""
+  parser = ArchParser(ALL_ACCEL_YAML_PATH)
+  assert sorted(parser.parse_accel_nodes()) == [0, 1]
+  parser.parse_multi_cgra_param()  # still parses with no CGRA slot
+  id2node_factory = parser.build_node_factories(LOCAL_SPM_REGISTRY)
+  words = 32
+  controller2addr_map = parser.build_controller2addr_map(words)
+  assert controller2addr_map == {0: [0, 31], 1: [32, 63]}
+
+  rows, cols = parser.cgra_rows, parser.cgra_columns
+  num_tiles = parser.per_cgra_rows * parser.per_cgra_columns
+  num_rd_tiles = parser.per_cgra_rows + parser.per_cgra_columns - 1
+  ctrl_mem_size = parser.yaml_data["cgra_defaults"]["configMemSize"]
+  data_mem_size_global = words * rows * cols
+  DataType     = mk_data(32, 1)
+  DataAddrType = mk_bits(clog2(data_mem_size_global))
+  CtrlType     = mk_ctrl(4, 2, 8, 8, 4)
+  CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
+  PayloadType  = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
+
+  dut = MeshMultiCgraTemplateRTL(
+      PayloadType, rows, cols,
+      ctrl_mem_size, data_mem_size_global, 16, 2,
+      4, 4, 16, FlexibleFuRTL, [AdderRTL, MemUnitRTL, NahRTL],
+      controller2addr_map, {}, {}, {}, {}, {},
+      mem_access_is_combinational = True,
+      is_multi_cgra = True,
+      id2node_factory = id2node_factory,
+      max_num_tiles = num_tiles,
+      max_num_rd_tiles = num_rd_tiles,
+  )
+  dut = elaborate_for_sim(dut, cmdline_opts)
+  host = HostDriver(dut, rows, cols, num_tiles, DataType, CtrlType,
+                    PayloadType)
+  inputs = [9, 8, 7]
+  host.run([host.store(0, i, v) for i, v in enumerate(inputs)] +
+           host.vec_add_job(0, 0, words + 4, len(inputs), 3),
+           CMD_COMPLETE, 1)
+  results = host.run([host.load(1, words + 4 + i)
+                      for i in range(len(inputs))],
+                     CMD_LOAD_RESPONSE, len(inputs))
+  assert results == [v + 3 for v in inputs]

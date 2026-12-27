@@ -1,0 +1,34 @@
+architecture:
+  name: AllAccelMultiNode
+  version: 1.0
+
+multi_cgra_defaults:
+  base_topology: mesh
+  rows: 1
+  columns: 2
+
+# No slot holds a CGRA (#412); cgra_defaults still sizes the packet
+# tile-id / read-port fields the accelerators and the host share.
+cgra_defaults:
+  rows: 2
+  columns: 2
+  configMemSize: 16
+
+tile_defaults:
+  num_registers: 4
+  fu_types: ["add", "mem"]
+
+node_overrides:
+  # Node 0 shares router 0 with the host tap (NoCHostTapRTL).
+  - cgra_x: 0
+    cgra_y: 0
+    node_type: accelerator
+    accel_kind: vec_add_const
+    data_mode: local_spm
+    spm_words: 32
+  - cgra_x: 1
+    cgra_y: 0
+    node_type: accelerator
+    accel_kind: vec_add_const
+    data_mode: local_spm
+    spm_words: 32
