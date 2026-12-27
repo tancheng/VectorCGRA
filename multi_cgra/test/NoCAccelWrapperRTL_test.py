@@ -592,7 +592,8 @@ class VcTestHarness(Component):
                 from_noc_pkts, to_noc_pkts,
                 expected_cfg_writes, expected_launches, expected_rd_resps,
                 rd_req_msgs, wr_req_msgs, done_msgs,
-                cfg_sink_initial_delay = 0):
+                cfg_sink_initial_delay = 0,
+                done_initial_delay = 0):
 
     CgraPayloadType = InterCgraPktType.get_field_type('payload')
     DataType        = CgraPayloadType.get_field_type('data')
@@ -616,7 +617,8 @@ class VcTestHarness(Component):
 
     s.src_rd_req = TestSrcRTL(DataAddrType, rd_req_msgs)
     s.src_wr_req = TestSrcRTL(AccelMemWrType, wr_req_msgs)
-    s.src_done   = TestSrcRTL(b1, done_msgs)
+    s.src_done   = TestSrcRTL(b1, done_msgs,
+                              initial_delay = done_initial_delay)
     s.src_rd_req.send //= s.dut.recv_mem_rd_req
     s.src_wr_req.send //= s.dut.recv_mem_wr_req
     s.src_done.send   //= s.dut.recv_done
@@ -686,6 +688,42 @@ def test_noc_accel_wrapper_3vc_class_routing(cmdline_opts):
       rd_req_msgs         = [DataAddrType(70)],
       wr_req_msgs         = [AccelMemWrType(40, DataType(123, 1))],
       done_msgs           = [b1(1)],
+  )
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)
+
+
+def test_noc_accel_wrapper_complete_returns_to_launch_host(cmdline_opts):
+  """CMD_COMPLETE goes back to the src of the latest CMD_LAUNCH (here a
+  host bridge at node 2), not to the cpu_node_id reset default (0), the
+  same policy as ControllerRTL.launch_host_id (#404)."""
+  DataType, DataAddrType, CtrlType, CtrlAddrType, PayloadType, PktType = \
+      mk_common_types()
+
+  from_noc = [
+      # VC0: CMD_LAUNCH from host node 2 at (0, 1).
+      [PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 0,
+               PayloadType(CMD_LAUNCH, DataType(0, 0), 0, CtrlType(), 0, 0))],
+      [],
+      [],
+  ]
+  to_noc = [
+      # VC0: CMD_COMPLETE routed back to node 2 at (0, 1).
+      [PktType(3, 2, 1, 1, 0, 1, 0, 0, 0, 0, 0,
+               PayloadType(CMD_COMPLETE, DataType(), 0, CtrlType(), 0, 0))],
+      [],
+      [],
+  ]
+  th = VcTestHarness(
+      PktType, 3, VC_ADDR_MAP, VC_ID_TO_2D, 3, from_noc, to_noc,
+      expected_cfg_writes = [],
+      expected_launches   = [b1(1)],
+      expected_rd_resps   = [],
+      rd_req_msgs         = [],
+      wr_req_msgs         = [],
+      done_msgs           = [b1(1)],
+      # The accelerator finishes well after CMD_LAUNCH was accepted.
+      done_initial_delay  = 10,
   )
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)

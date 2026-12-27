@@ -32,8 +32,16 @@ head-of-line block the other classes):
 Outbound (Accelerator -> NoC):
   - recv_mem_rd_req (addr)        -> CMD_LOAD_REQUEST  (Req class, addr-routed)
   - recv_mem_wr_req (addr, data)  -> CMD_STORE_REQUEST (Req class, addr-routed)
-  - recv_done (b1)                -> CMD_COMPLETE      (Ctrl class, to CPU node;
-                                     held while stores are pending)
+  - recv_done (b1)                -> CMD_COMPLETE      (Ctrl class, to the
+                                     launching host; held while stores
+                                     are pending)
+
+  Like ControllerRTL, the wrapper latches the src node of the latest
+  accepted CMD_LAUNCH (launch_host_id) and sends CMD_COMPLETE back there,
+  so with several host bridges (MeshMultiCgraTemplateRTL host_node_ids)
+  the completion returns to whichever host launched the job.
+  cpu_node_id is only the reset value, used if done fires before any
+  CMD_LAUNCH.
 
 Accelerator-side contract:
   Every recv_mem_wr_req handshake belonging to a job must occur no later
@@ -238,6 +246,17 @@ class NoCAccelWrapperRTL(Component):
           (s.ctrl_is_launch & s.send_launch.rdy) |
           (~s.ctrl_is_cfg & ~s.ctrl_is_launch))
 
+    # Return address for CMD_COMPLETE: src of the latest accepted
+    # CMD_LAUNCH (same policy as ControllerRTL.launch_host_id).
+    s.launch_host_id = Wire(CgraIdType)
+
+    @update_ff
+    def up_launch_host_id():
+      if s.reset:
+        s.launch_host_id <<= CgraIdType(cpu_node_id)
+      elif s.send_launch.val & s.send_launch.rdy:
+        s.launch_host_id <<= s.ni.send_ctrl.msg.src
+
     #---------------------------------------------------------------------
     # Plane 3: Egress packet encoding (one pure-forward block per port)
     # Every packet starts from an all-zero InterCgraPktType and only the
@@ -265,11 +284,11 @@ class NoCAccelWrapperRTL(Component):
       s.ni.recv_req[1].msg.payload.data      @= s.wr_req_q.send.msg.data
       s.ni.recv_req[1].msg.payload.data_addr @= s.wr_req_q.send.msg.addr
 
-    # Completion notification to the CPU node (Ctrl class).
+    # Completion notification to the launching host (Ctrl class).
     @update
     def up_done_pkt():
       s.ni.recv_ctrl[0].msg             @= s.zero_noc_pkt
-      s.ni.recv_ctrl[0].msg.dst         @= CgraIdType(cpu_node_id)
+      s.ni.recv_ctrl[0].msg.dst         @= s.launch_host_id
       s.ni.recv_ctrl[0].msg.vc_id       @= kFieldVcCtrl
       s.ni.recv_ctrl[0].msg.payload.cmd @= CmdType(CMD_COMPLETE)
 
