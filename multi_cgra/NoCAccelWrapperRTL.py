@@ -27,8 +27,30 @@ head-of-line block the other classes):
   CMD_CONFIG / CMD_LAUNCH are the same opcodes CGRA nodes use; the payload
   meaning is defined by the destination node (see lib/cmd_type.py). On an
   accelerator node, CMD_CONFIG carries a CSR write rather than a ctrl word.
-  Any other command is drained and dropped, including memory requests
-  (an accelerator never serves them).
+  Any other command is drained and dropped. By default this includes
+  memory requests: a default accelerator is only a memory master.
+
+Memory-home mode (opt-in, local_spm_words > 0, #411):
+  The node owns a globally addressable SPM of local_spm_words words and
+  serves the address range the template assigns to it in
+  controller2addr_map (address_lower / address_upper, like a CGRA):
+  - CMD_LOAD_REQUEST  -> reads the SPM and returns CMD_LOAD_RESPONSE to
+                         the requester (dst = src, dst_tile_id =
+                         src_tile_id, remote_src_port echoed), exactly
+                         like DataMemControllerRTL does for a CGRA
+  - CMD_STORE_REQUEST -> writes the SPM
+  The accelerator core keeps its single set of memory ports: requests
+  whose address falls in [address_lower, address_upper] are served by
+  the local SPM without a NoC round trip, all others go to the NoC as
+  before. Read responses may therefore return out of order (local
+  before remote); each carries its address. NoC stores have priority
+  on the single SPM write port, so the Req VC keeps draining; local
+  stores wait. CMD_COMPLETE also waits for local stores to commit.
+  As for remote memory, the read and write channels are not ordered
+  against each other, so within one job a read may overtake an earlier
+  write to the same address (a later job, after CMD_COMPLETE, sees it).
+  The default (local_spm_words = 0) build is unchanged: no SPM, no
+  address ports, and the same NoCNiRTL profile.
 
 NI-reserved CSR (never forwarded to the accelerator):
   - data_addr == all ones (see ni_stream_route_reg()): CMD_CONFIG sets the
@@ -48,6 +70,9 @@ Outbound (Accelerator -> NoC):
   stores. A consumer that stops draining send_stream_data backpressures
   the Req VC toward it; a dedicated stream VC or end-to-end stream
   credits is a follow-up.
+
+  In memory-home mode, requests inside the node's own address range are
+  served by the local SPM instead (see above).
 
   Like ControllerRTL, the wrapper latches the src node of the latest
   accepted CMD_LAUNCH (launch_host_id) and sends CMD_COMPLETE back there,
@@ -87,6 +112,7 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
+from pymtl3.stdlib.basic_rtl import RegisterFile
 from pymtl3.stdlib.stream.ifcs import RecvIfcRTL, SendIfcRTL
 from pymtl3_net.channel.ChannelRTL import ChannelRTL
 
@@ -95,7 +121,7 @@ from ..lib.cmd_type import (CMD_COMPLETE, CMD_CONFIG, CMD_LAUNCH,
                             CMD_STORE_REQUEST, CMD_STREAM_DATA)
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type)
-from ..lib.util.common import kVcCtrl, kVcReq, noc_vc_of_class
+from ..lib.util.common import kVcCtrl, kVcReq, kVcResp, noc_vc_of_class
 from ..lib.util.data_struct_attr import (kAttrCmd, kAttrData, kAttrDataAddr,
                                          kAttrPayload, kAttrVcId)
 from ..noc.NoCNiRTL import NoCNiRTL
@@ -115,9 +141,10 @@ class NoCAccelWrapperRTL(Component):
                 multi_cgra_columns,
                 controller2addr_map,
                 idTo2d_map,
-                cpu_node_id = 0,
+                cpu_node_id         = 0,
                 enable_stream_ports = False,
-                num_noc_vcs = 1):
+                num_noc_vcs         = 1,
+                local_spm_words     = 0):
 
     # Derived types from InterCgraPktType.
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
@@ -130,6 +157,23 @@ class NoCAccelWrapperRTL(Component):
     AccelCfgWriteType  = mk_accel_cfg_write(DataAddrType, DataType)
     AccelMemWrReqType  = mk_accel_mem_wr_req(DataAddrType, DataType)
     AccelMemRdRespType = mk_accel_mem_rd_resp(DataAddrType, DataType)
+
+    # Memory-home mode (#411). The template reads serves_mem_req to decide
+    # whether this node may own an address range in controller2addr_map,
+    # and checks that the range holds exactly local_spm_words words.
+    mem_home = local_spm_words > 0
+    # The NI's Req ingress (send_req) is used by the stream port and/or the
+    # memory-home SPM; in the default build it is drained inside the NI.
+    serve_req = enable_stream_ports or mem_home
+    s.serves_mem_req  = mem_home
+    s.local_spm_words = local_spm_words
+    if mem_home:
+      assert local_spm_words >= 2 and \
+          (local_spm_words & (local_spm_words - 1)) == 0, \
+          f'local_spm_words ({local_spm_words}) must be a power of 2 >= 2'
+      assert local_spm_words <= (1 << DataAddrType.nbits), \
+          f'local_spm_words ({local_spm_words}) exceeds the address space'
+      spm_idx_nbits = clog2(local_spm_words)
 
     # vc_id field written into outbound packets. Informational only (the
     # mesh routes by port index), except on the legacy 1-VC
@@ -144,12 +188,22 @@ class NoCAccelWrapperRTL(Component):
 
     # NI-reserved CSR index (all ones), never forwarded to the accelerator.
     kNiRegStreamRoute = ni_stream_route_reg(DataAddrType)
+    # Load responses (memory-home only). On 1 VC they keep vc_id = 0,
+    # the value DataMemControllerRTL leaves in its responses.
+    kFieldVcResp   = VcIdType(0 if num_noc_vcs == 1 else
+                              noc_vc_of_class(kVcResp, num_noc_vcs))
 
     #---------------------------------------------------------------------
     # Interfaces
     #---------------------------------------------------------------------
     # Node identity on the Multi-CGRA NoC.
     s.node_id = InPort(CgraIdType)
+
+    # Address range served by the local SPM (memory-home only), driven
+    # by the template from controller2addr_map like a CGRA's.
+    if mem_home:
+      s.address_lower = InPort(DataAddrType)
+      s.address_upper = InPort(DataAddrType)
 
     # Multi-CGRA NoC side: scalar when num_noc_vcs == 1 (legacy
     # compatibility), per-VC list otherwise (same as ControllerRTL).
@@ -178,7 +232,10 @@ class NoCAccelWrapperRTL(Component):
     # Shared NoC network interface
     #   recv_ctrl: [0] done
     #   recv_req:  [0] ld_req, [1] st_req, ([2] stream)
-    #   recv_resp: none (an accelerator never answers memory requests)
+    #   recv_resp: none by default; [0] ld_resp in memory-home mode
+    #   send_req:  stream and/or memory-home only (CMD_STREAM_DATA to the
+    #              stream port, NoC LOAD/STORE into the local SPM), behind
+    #              a 2-entry ingress queue
     # The 2-entry control and response ingress queues live in the NI.
     # Producer contract (num_noc_vcs == 1 only): every class shares one
     # ejection port, so a full control queue would stall responses. A
@@ -198,12 +255,12 @@ class NoCAccelWrapperRTL(Component):
                     num_noc_vcs     = num_noc_vcs,
                     num_ctrl_egress = 1,
                     num_req_egress  = 3 if enable_stream_ports else 2,
-                    num_resp_egress = 0,
+                    num_resp_egress = 1 if mem_home else 0,
                     serve_ctrl      = True,
-                    serve_req       = enable_stream_ports,
+                    serve_req       = serve_req,
                     serve_resp      = True,
                     ctrl_ingress_q  = 2,
-                    req_ingress_q   = 2 if enable_stream_ports else 0,
+                    req_ingress_q   = 2 if serve_req else 0,
                     resp_ingress_q  = 2)
     s.ni.node_id //= s.node_id
 
@@ -228,6 +285,13 @@ class NoCAccelWrapperRTL(Component):
       s.stream_out_q = ChannelRTL(DataType, latency = 1)
       s.stream_out_q.recv //= s.recv_stream_data
 
+    # Memory-home SPM: read port 0 serves the NoC, read port 1 the local
+    # accelerator, and the single write port is shared (NoC first).
+    if mem_home:
+      s.spm        = RegisterFile(DataType, local_spm_words,
+                                  rd_ports = 2, wr_ports = 1)
+      s.local_rd_q = ChannelRTL(AccelMemRdRespType, latency = 1)
+
     #---------------------------------------------------------------------
     # Plane 1: Response ingress (CMD_LOAD_RESPONSE -> send_mem_rd_resp)
     # Independent of control backpressure. Other response-class commands
@@ -240,20 +304,61 @@ class NoCAccelWrapperRTL(Component):
       s.resp_is_ld @= (s.ni.send_resp.msg.payload.cmd ==
                        CmdType(CMD_LOAD_RESPONSE))
 
-    s.send_mem_rd_resp.msg.addr //= s.ni.send_resp.msg.payload.data_addr
-    s.send_mem_rd_resp.msg.data //= s.ni.send_resp.msg.payload.data
+    if not mem_home:
+      s.send_mem_rd_resp.msg.addr //= s.ni.send_resp.msg.payload.data_addr
+      s.send_mem_rd_resp.msg.data //= s.ni.send_resp.msg.payload.data
 
-    @update
-    def up_resp_fwd():
-      s.send_mem_rd_resp.val @= s.ni.send_resp.val & s.resp_is_ld
+      @update
+      def up_resp_fwd():
+        s.send_mem_rd_resp.val @= s.ni.send_resp.val & s.resp_is_ld
 
-    @update
-    def up_resp_rdy():
-      s.ni.send_resp.rdy @= ~s.resp_is_ld | s.send_mem_rd_resp.rdy
+      @update
+      def up_resp_rdy():
+        s.ni.send_resp.rdy @= ~s.resp_is_ld | s.send_mem_rd_resp.rdy
+
+    else:
+      # Two read-response sources: remote (NoC) and the local SPM. The
+      # NoC response wins so the Resp VC never waits on local reads.
+      s.resp_ni_ld = Wire(b1)
+
+      @update
+      def up_resp_fwd_mem_home():
+        s.resp_ni_ld @= s.ni.send_resp.val & s.resp_is_ld
+        s.send_mem_rd_resp.val @= s.resp_ni_ld | s.local_rd_q.send.val
+        if s.resp_ni_ld:
+          s.send_mem_rd_resp.msg.addr @= s.ni.send_resp.msg.payload.data_addr
+          s.send_mem_rd_resp.msg.data @= s.ni.send_resp.msg.payload.data
+        else:
+          s.send_mem_rd_resp.msg.addr @= s.local_rd_q.send.msg.addr
+          s.send_mem_rd_resp.msg.data @= s.local_rd_q.send.msg.data
+
+      @update
+      def up_resp_rdy_mem_home():
+        s.ni.send_resp.rdy    @= ~s.resp_is_ld | s.send_mem_rd_resp.rdy
+        s.local_rd_q.send.rdy @= s.send_mem_rd_resp.rdy & ~s.resp_ni_ld
+
+    #---------------------------------------------------------------------
+    # Req ingress ready (stream and/or memory-home). Each consumer of
+    # send_req only holds back the commands it owns: STREAM_DATA waits on
+    # send_stream_data, LOAD_REQUEST on the Resp egress; stores and any
+    # other Req-class command are taken at once.
+    #---------------------------------------------------------------------
+    if serve_req:
+      s.req_rdy_stream = Wire(b1)
+      s.req_rdy_mem    = Wire(b1)
+      if not enable_stream_ports:
+        s.req_rdy_stream //= b1(1)
+      if not mem_home:
+        s.req_rdy_mem    //= b1(1)
+
+      @update
+      def up_req_ingress_rdy():
+        s.ni.send_req.rdy @= s.req_rdy_stream & s.req_rdy_mem
 
     #---------------------------------------------------------------------
     # Plane 1b: Stream ingress (CMD_STREAM_DATA -> send_stream_data)
-    # Memory requests that reach an accelerator are drained.
+    # LOAD/STORE requests are served in memory-home mode (Plane 3b) and
+    # drained otherwise.
     #---------------------------------------------------------------------
     if enable_stream_ports:
       s.req_is_stream = Wire(b1)
@@ -271,7 +376,7 @@ class NoCAccelWrapperRTL(Component):
 
       @update
       def up_stream_in_rdy():
-        s.ni.send_req.rdy @= ~s.req_is_stream | s.send_stream_data.rdy
+        s.req_rdy_stream @= ~s.req_is_stream | s.send_stream_data.rdy
 
     #---------------------------------------------------------------------
     # Plane 2: Control decode (CMD_CONFIG -> CSR write, CMD_LAUNCH -> launch)
@@ -365,10 +470,110 @@ class NoCAccelWrapperRTL(Component):
       s.ni.recv_ctrl[0].msg.vc_id       @= kFieldVcCtrl
       s.ni.recv_ctrl[0].msg.payload.cmd @= CmdType(CMD_COMPLETE)
 
-    s.ni.recv_req[0].val //= s.rd_req_q.send.val
-    s.rd_req_q.send.rdy  //= s.ni.recv_req[0].rdy
-    s.ni.recv_req[1].val //= s.wr_req_q.send.val
-    s.wr_req_q.send.rdy  //= s.ni.recv_req[1].rdy
+    if not mem_home:
+      s.ni.recv_req[0].val //= s.rd_req_q.send.val
+      s.rd_req_q.send.rdy  //= s.ni.recv_req[0].rdy
+      s.ni.recv_req[1].val //= s.wr_req_q.send.val
+      s.wr_req_q.send.rdy  //= s.ni.recv_req[1].rdy
+
+    else:
+      #-------------------------------------------------------------------
+      # Plane 3a (memory-home): steer the accelerator's own requests
+      # Addresses inside [address_lower, address_upper] go to the local
+      # SPM; everything else goes to the NoC exactly as in default mode.
+      #-------------------------------------------------------------------
+      s.rd_is_local   = Wire(b1)
+      s.wr_is_local   = Wire(b1)
+      s.noc_st_val    = Wire(b1)
+      s.local_wr_fire = Wire(b1)
+
+      @update
+      def up_local_decode():
+        s.rd_is_local @= ((s.rd_req_q.send.msg >= s.address_lower) &
+                          (s.rd_req_q.send.msg <= s.address_upper))
+        s.wr_is_local @= ((s.wr_req_q.send.msg.addr >= s.address_lower) &
+                          (s.wr_req_q.send.msg.addr <= s.address_upper))
+
+      # Local read: SPM read port 1 -> 1-cycle response channel.
+      s.spm.raddr[1]             //= s.rd_req_q.send.msg[0:spm_idx_nbits]
+      s.local_rd_q.recv.msg.addr //= s.rd_req_q.send.msg
+      s.local_rd_q.recv.msg.data //= s.spm.rdata[1]
+
+      @update
+      def up_req_steer_fwd():
+        s.ni.recv_req[0].val  @= s.rd_req_q.send.val & ~s.rd_is_local
+        s.local_rd_q.recv.val @= s.rd_req_q.send.val &  s.rd_is_local
+        s.ni.recv_req[1].val  @= s.wr_req_q.send.val & ~s.wr_is_local
+
+      @update
+      def up_req_steer_rdy():
+        if s.rd_is_local:
+          s.rd_req_q.send.rdy @= s.local_rd_q.recv.rdy
+        else:
+          s.rd_req_q.send.rdy @= s.ni.recv_req[0].rdy
+        if s.wr_is_local:
+          s.wr_req_q.send.rdy @= ~s.noc_st_val
+        else:
+          s.wr_req_q.send.rdy @= s.ni.recv_req[1].rdy
+
+      #-------------------------------------------------------------------
+      # Plane 3b (memory-home): serve NoC LOAD/STORE requests
+      # The region is a power-of-2 block aligned to its size (NoCNiRTL
+      # checks this), so the SPM index is the low address bits, i.e.
+      # addr - address_lower.
+      #-------------------------------------------------------------------
+      s.req_is_ld = Wire(b1)
+      s.req_is_st = Wire(b1)
+
+      @update
+      def up_req_decode():
+        s.req_is_ld @= (s.ni.send_req.msg.payload.cmd ==
+                        CmdType(CMD_LOAD_REQUEST))
+        s.req_is_st @= (s.ni.send_req.msg.payload.cmd ==
+                        CmdType(CMD_STORE_REQUEST))
+
+      s.spm.raddr[0] //= s.ni.send_req.msg.payload.data_addr[0:spm_idx_nbits]
+
+      # CMD_LOAD_RESPONSE back to the requester (Resp class). The NI
+      # stamps src / src_x / src_y and resolves dst_x / dst_y from dst.
+      @update
+      def up_ld_resp_pkt():
+        s.ni.recv_resp[0].msg                   @= s.zero_noc_pkt
+        s.ni.recv_resp[0].msg.dst               @= s.ni.send_req.msg.src
+        s.ni.recv_resp[0].msg.dst_tile_id       @= \
+            s.ni.send_req.msg.src_tile_id
+        s.ni.recv_resp[0].msg.remote_src_port   @= \
+            s.ni.send_req.msg.remote_src_port
+        s.ni.recv_resp[0].msg.vc_id             @= kFieldVcResp
+        s.ni.recv_resp[0].msg.payload.cmd       @= CmdType(CMD_LOAD_RESPONSE)
+        s.ni.recv_resp[0].msg.payload.data      @= s.spm.rdata[0]
+        s.ni.recv_resp[0].msg.payload.data_addr @= \
+            s.ni.send_req.msg.payload.data_addr
+
+      @update
+      def up_req_serve_fwd():
+        s.ni.recv_resp[0].val @= s.ni.send_req.val & s.req_is_ld
+        s.noc_st_val          @= s.ni.send_req.val & s.req_is_st
+
+      # Loads wait for the Resp egress; stores always take the write
+      # port; any other Req-class packet is drained.
+      @update
+      def up_req_serve_rdy():
+        s.req_rdy_mem @= ~s.req_is_ld | s.ni.recv_resp[0].rdy
+
+      # Single SPM write port: a NoC store wins over a local store.
+      @update
+      def up_spm_write():
+        s.local_wr_fire @= (s.wr_req_q.send.val & s.wr_is_local &
+                            ~s.noc_st_val)
+        s.spm.wen[0] @= s.noc_st_val | s.local_wr_fire
+        if s.noc_st_val:
+          s.spm.waddr[0] @= \
+              s.ni.send_req.msg.payload.data_addr[0:spm_idx_nbits]
+          s.spm.wdata[0] @= s.ni.send_req.msg.payload.data
+        else:
+          s.spm.waddr[0] @= s.wr_req_q.send.msg.addr[0:spm_idx_nbits]
+          s.spm.wdata[0] @= s.wr_req_q.send.msg.data
 
     # Zero-copy stream token to the configured node (Req class).
     if enable_stream_ports:
@@ -390,7 +595,8 @@ class NoCAccelWrapperRTL(Component):
     # NI egress arbiter). CMD_COMPLETE is held until it reaches zero, so
     # it is never injected ahead of a buffered store. This is an
     # injection-level guarantee, not destination commit (see the module
-    # docstring).
+    # docstring). In memory-home mode a local store leaves the count when
+    # it commits to the SPM.
     #---------------------------------------------------------------------
     PendingStoreCntType = mk_bits(4)
     s.pending_stores    = Wire(PendingStoreCntType)
@@ -413,14 +619,34 @@ class NoCAccelWrapperRTL(Component):
     def up_complete_rdy():
       s.done_q.send.rdy @= s.ni.recv_ctrl[0].rdy & s.no_pending_stores
 
-    @update_ff
-    def up_pending_stores():
-      if s.reset:
-        s.pending_stores <<= PendingStoreCntType(0)
-      elif s.wr_enq & ~s.wr_deq:
-        s.pending_stores <<= s.pending_stores + PendingStoreCntType(1)
-      elif ~s.wr_enq & s.wr_deq:
-        s.pending_stores <<= s.pending_stores - PendingStoreCntType(1)
+    if not mem_home:
+      @update_ff
+      def up_pending_stores():
+        if s.reset:
+          s.pending_stores <<= PendingStoreCntType(0)
+        elif s.wr_enq & ~s.wr_deq:
+          s.pending_stores <<= s.pending_stores + PendingStoreCntType(1)
+        elif ~s.wr_enq & s.wr_deq:
+          s.pending_stores <<= s.pending_stores - PendingStoreCntType(1)
+
+    else:
+      # A store leaves either through the NoC egress or the SPM write
+      # port; count both so the gate never opens early.
+      s.pending_next = Wire(PendingStoreCntType)
+
+      @update
+      def up_pending_next():
+        s.pending_next @= (s.pending_stores +
+                           zext(s.wr_enq, PendingStoreCntType) -
+                           zext(s.wr_deq, PendingStoreCntType) -
+                           zext(s.local_wr_fire, PendingStoreCntType))
+
+      @update_ff
+      def up_pending_stores_mem_home():
+        if s.reset:
+          s.pending_stores <<= PendingStoreCntType(0)
+        else:
+          s.pending_stores <<= s.pending_next
 
   def line_trace(s):
     return (f"ni:[{s.ni.line_trace()}] | "
