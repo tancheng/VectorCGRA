@@ -188,7 +188,7 @@ array_config:
                   time_step: 5
                   invalid_iterations: 1
                   src_operands:
-                    - operand: "arg7"
+                    - operand: "ptr7"
                       color: "RED"
                     - operand: "$0"
                       color: "RED"
@@ -215,7 +215,7 @@ array_config:
                   time_step: 6
                   invalid_iterations: 1
                   src_operands:
-                    - operand: "arg6"
+                    - operand: "ptr6"
                       color: "RED"
                     - operand: "$0"
                       color: "RED"

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="0 2 736 272" width="736" height="272" role="img">
+  <title>TileRTL Unification &amp; Streaming-Load Latch Fix</title>
+  <desc>Architecture comparison showing (a) three copy-pasted tile modules with an inferred latch in TileWithStreamingLoadRTL, vs. (b) unified parameterized TileRTL with thin compatibility wrappers and decoupled val/rdy control planes.</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="1" spacingy="1" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="0" y="2" width="736" height="272" fill="#ffffff" stroke="none"/>
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="312" y1="10" x2="312" y2="248" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  </g>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="a_wrap" data-kind="container">
+    <rect x="8" y="10" width="294" height="204" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="b_wrap" data-kind="container">
+    <rect x="322" y="10" width="406" height="204" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="b_core" data-kind="container">
+    <rect x="330" y="100" width="390" height="106" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="5,3.5"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 424,80 L 424,90 L 525,90 L 525,100" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 626,80 L 626,90 L 525,90" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter"/>
+    <circle cx="525" cy="90" r="2" fill="#000000"/>
+    <path d="M 452,159 L 472,159" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 586,149 L 606,149" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 606,169 L 586,169" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="a_t1" data-kind="node">
+    <rect x="20" y="34" width="270" height="48" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="155" y="55.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">TileRTL</text>
+  <text x="155" y="68.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Floating const_mem.clear</text>
+    <g id="a_t2" data-kind="node">
+    <rect x="20" y="94" width="270" height="48" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="155" y="115.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">TileWithContextSwitchRTL</text>
+  <text x="155" y="128.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Duplicated Datapath &amp; FSM</text>
+    <g id="a_t3" data-kind="node">
+    <rect x="20" y="154" width="270" height="50" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="155" y="176.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">TileWithStreamingLoadRTL</text>
+  <text x="155" y="189.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Inferred Latch · Narrow Xbar</text>
+    <g id="b_w1" data-kind="node">
+    <rect x="332" y="34" width="184" height="46" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="424" y="54.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">TileWithContextSwitchRTL</text>
+  <text x="424" y="67.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Thin Subclass Wrapper</text>
+    <g id="b_w2" data-kind="node">
+    <rect x="534" y="34" width="184" height="46" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="626" y="54.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">TileWithStreamingLoadRTL</text>
+  <text x="626" y="67.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Thin Subclass Wrapper</text>
+    <g id="b_p1" data-kind="node">
+    <rect x="338" y="124" width="114" height="70" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="395" y="156.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Plane 1: Demux</text>
+  <text x="395" y="169.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Latch-Free Pkts</text>
+    <g id="b_p2" data-kind="node">
+    <rect x="472" y="124" width="114" height="70" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="529" y="156.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Plane 2: Ctrl</text>
+  <text x="529" y="169.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Issue &amp; Barrier</text>
+    <g id="b_p3" data-kind="node">
+    <rect x="606" y="124" width="106" height="70" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="659" y="156.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Plane 3: State</text>
+  <text x="659" y="169.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Done FFs &amp; Opt</text>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="14" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">3 Copy-Pasted Tile Modules (1,033 lines)</text>
+    <text x="155" y="235.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">3× divergence · Inferred latch in feed_pkt · Drift risk</text>
+    <text x="155" y="262.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(a) Before: Three Divergent Copy-Pasted Tile Files</text>
+    <text x="328" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">Unified Parameterized TileRTL + Thin Wrappers</text>
+    <text x="336" y="112.19" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="start">TileRTL (Parameterized Core)</text>
+    <text x="525" y="235.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#2b5400" text-anchor="middle">Single source of truth · Latch fixed · 100% API compatible</text>
+    <text x="525" y="262.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(b) After: Unified Parameterized TileRTL &amp; Compatibility Wrappers</text>
+  </g>
+</svg>

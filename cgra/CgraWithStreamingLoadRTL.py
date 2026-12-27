@@ -9,10 +9,11 @@ Author : Cheng Tan
 from ..controller.ControllerRTL import ControllerRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
-from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
+from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
+from ..noc.NoCHostTapRTL import NoCHostTapRTL
 from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
 from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 from ..tile.TileWithStreamingLoadRTL import TileWithStreamingLoadRTL
@@ -81,18 +82,20 @@ class CgraWithStreamingLoadRTL(Component):
            data_mem_size_global)
 
     # Interfaces
-    s.recv_from_cpu_pkt = RecvIfcRTL(CtrlPktType)
-    if num_noc_vcs == 1:
-      s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
-      s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
+    if is_multi_cgra:
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
+        s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
+      else:
+        s.recv_from_inter_cgra_noc = [
+          RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
+        s.send_to_inter_cgra_noc   = [
+          SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
     else:
-      s.recv_from_inter_cgra_noc = [
-        RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-      ]
-      s.send_to_inter_cgra_noc   = [
-        SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-      ]
-    s.send_to_cpu_pkt = SendIfcRTL(CtrlPktType)
+      s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
+      s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
 
     # Interfaces on the boundary of the CGRA.
     s.recv_data_on_boundary_south = [RecvIfcRTL(DataType) for _ in range(width )]
@@ -178,21 +181,31 @@ class CgraWithStreamingLoadRTL(Component):
             s.controller.send_to_inter_cgra_noc[v]
           )
     else:
+      s.host_bridge = NoCHostBridgeRTL(
+        NocPktType, multi_cgra_rows, multi_cgra_columns, s.num_tiles,
+        controller2addr_map, idTo2d_map, num_noc_vcs = num_noc_vcs,
+      )
+      s.host_tap    = NoCHostTapRTL(
+        NocPktType, s.num_tiles, multi_cgra_rows, multi_cgra_columns,
+        num_noc_vcs = num_noc_vcs, has_mesh = False,
+      )
+      hb   = s.host_bridge
+      ht   = s.host_tap
+      ctrl = s.controller
+      hb.node_id          //= s.cgra_id
+      s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt
+      s.send_to_cpu_pkt   //= hb.send_to_cpu_pkt
       if num_noc_vcs == 1:
-        s.bypass_queue = BypassQueueRTL( NocPktType, 1 )
-        s.bypass_queue.send //= s.controller.recv_from_inter_cgra_noc
-        s.bypass_queue.recv //= s.controller.send_to_inter_cgra_noc
+        hb.send_to_inter_cgra_noc   //= ht.recv_from_host
+        ht.send_to_host             //= hb.recv_from_inter_cgra_noc
+        ctrl.send_to_inter_cgra_noc //= ht.recv_from_cgra
+        ht.send_to_cgra             //= ctrl.recv_from_inter_cgra_noc
       else:
-        s.bypass_queue = [
-          BypassQueueRTL( NocPktType, 1 ) for _ in range( num_noc_vcs )
-        ]
         for v in range( num_noc_vcs ):
-          s.bypass_queue[v].send //= s.controller.recv_from_inter_cgra_noc[v]
-          s.bypass_queue[v].recv //= s.controller.send_to_inter_cgra_noc[v]
-
-    # Connects the ctrl interface between CPU and controller.
-    s.recv_from_cpu_pkt //= s.controller.recv_from_cpu_pkt
-    s.send_to_cpu_pkt //=  s.controller.send_to_cpu_pkt
+          hb.send_to_inter_cgra_noc[v]   //= ht.recv_from_host[v]
+          ht.send_to_host[v]             //= hb.recv_from_inter_cgra_noc[v]
+          ctrl.send_to_inter_cgra_noc[v] //= ht.recv_from_cgra[v]
+          ht.send_to_cgra[v]             //= ctrl.recv_from_inter_cgra_noc[v]
 
     # Assigns tile id.
     for i in range(s.num_tiles):
