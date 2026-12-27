@@ -3,15 +3,15 @@
   "meta": {
     "repo": "tancheng/VectorCGRA",
     "github_base": "https://github.com/tancheng/VectorCGRA/blob",
-    "commit": "775846ca9e08e180ce848ceb5a18c81102c6ce56",
-    "short_commit": "775846c",
+    "commit": "9129eee61478f182cc2bec64412f4a75b2ee4d9d",
+    "short_commit": "9129eee",
     "branch": "feat/arch-explorer",
-    "commit_date": "2026-12-27T09:41:50-08:00",
-    "commit_subject": "Merge pull request #364 from tancheng/feat/noc-accel-wrapper"
+    "commit_date": "2026-12-27T10:44:35-08:00",
+    "commit_subject": "doc(arch-explorer): add AST-driven 2D interactive architecture explorer and PR diff tool"
   },
   "stats": {
     "total_rtl_modules": 85,
-    "external_modules": 6,
+    "external_modules": 13,
     "fu_modules": 37,
     "fu_map_implemented": 16,
     "fu_map_total": 22,
@@ -207,7 +207,12 @@
             "DataType",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -533,9 +538,14 @@
           "reads": [
             "CgraPayloadType",
             "DataType",
+            "fALU",
             "in0_idx",
             "in1_idx",
-            "in2_idx"
+            "in2_idx",
+            "recv_all_val",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "fALU",
@@ -3222,7 +3232,12 @@
             "DataType",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -3430,6 +3445,7 @@
           "reads": [
             "indexed_mode",
             "recv_const_addr",
+            "use_indexed",
             "wr_cur"
           ],
           "writes": [
@@ -3472,6 +3488,7 @@
           "reads": [
             "consume_pending",
             "ctrl_proceed",
+            "handshake_now",
             "send_const"
           ],
           "writes": [
@@ -3486,6 +3503,7 @@
           "reads": [
             "clear",
             "use_indexed",
+            "wr_cur",
             "wr_en"
           ],
           "writes": [
@@ -3500,8 +3518,10 @@
           "line": 130,
           "reads": [
             "clear",
+            "consume_pending",
             "consume_retire",
             "handshake_now",
+            "rd_cur",
             "wr_cur"
           ],
           "writes": [
@@ -3597,6 +3617,7 @@
           "kind": "ff",
           "line": 45,
           "reads": [
+            "cur",
             "send_const"
           ],
           "writes": [
@@ -3768,7 +3789,11 @@
           "reads": [
             "CgraPayloadType",
             "DataType",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "recv_all_val",
@@ -3963,10 +3988,14 @@
           "line": 71,
           "reads": [
             "ctrl_mem_rd_addr",
+            "is_executing_phi",
+            "is_pausing",
+            "is_resuming",
             "phi_addr_reg",
             "progress_in",
             "progress_in_val",
             "progress_reg",
+            "progress_reg_is_null",
             "recv_opt",
             "status_reg"
           ],
@@ -3988,11 +4017,14 @@
             "is_pausing",
             "is_preserving",
             "is_resuming",
+            "phi_addr_reg",
             "progress_in",
             "progress_in_val",
+            "progress_reg",
             "progress_reg_is_null",
             "recv_cmd_queue",
-            "recv_phi_addr_queue"
+            "recv_phi_addr_queue",
+            "status_reg"
           ],
           "writes": [
             "phi_addr_reg",
@@ -4659,6 +4691,7 @@
           "line": 289,
           "reads": [
             "cgra_id",
+            "hold_complete",
             "launch_host_id",
             "mem_write_pending",
             "recv_from_ctrl_ring_pkt",
@@ -4724,6 +4757,7 @@
           "kind": "comb",
           "line": 368,
           "reads": [
+            "ni",
             "req_is_ld",
             "req_is_st",
             "send_to_mem_load_request_queue",
@@ -4738,7 +4772,8 @@
           "kind": "comb",
           "line": 388,
           "reads": [
-            "ni"
+            "ni",
+            "resp_is_red_resp"
           ],
           "writes": [
             "resp_as_intra_pkt",
@@ -4764,6 +4799,7 @@
           "kind": "comb",
           "line": 422,
           "reads": [
+            "ni",
             "resp_is_ld_tile",
             "resp_is_red_resp",
             "send_to_ctrl_ring_pkt",
@@ -4829,6 +4865,7 @@
           "line": 532,
           "reads": [
             "ctrl_cmd",
+            "ctrl_is_dma_cfg",
             "dma_cmd",
             "ni"
           ],
@@ -4957,6 +4994,7 @@
             "ctrl_is_reduce_dat",
             "ctrl_is_ring",
             "dma_cmd",
+            "ni",
             "reduce_count_rdy",
             "reduce_data_rdy",
             "resp_to_ring_val",
@@ -5242,8 +5280,10 @@
           "kind": "comb",
           "line": 110,
           "reads": [
+            "all_send_accepted",
             "in_dir_local",
             "recv_data_msg",
+            "recv_opt",
             "recv_required_vector",
             "recv_valid_or_during_prologue_allowing_vector",
             "send_accepted",
@@ -5280,7 +5320,8 @@
           "reads": [
             "ctrl_addr_inport",
             "prologue_count_wire",
-            "prologue_counter"
+            "prologue_counter",
+            "prologue_current"
           ],
           "writes": [
             "prologue_active",
@@ -5346,7 +5387,8 @@
           "kind": "comb",
           "line": 239,
           "reads": [
-            "crossbar_outport"
+            "crossbar_outport",
+            "in_dir"
           ],
           "writes": [
             "in_dir",
@@ -5663,7 +5705,9 @@
           "name": "update_msg",
           "kind": "comb",
           "line": 98,
-          "reads": [],
+          "reads": [
+            "recv_pkt_from_controller_queue"
+          ],
           "writes": [
             "recv_pkt_from_controller_queue",
             "reg_file",
@@ -5686,7 +5730,9 @@
           "kind": "comb",
           "line": 184,
           "reads": [
+            "recv_from_element_queue",
             "reg_file",
+            "send_pkt_to_controller",
             "sent_complete",
             "start_iterate_ctrl",
             "tile_id",
@@ -5756,9 +5802,12 @@
           "reads": [
             "ctrl_count_lower_bound",
             "ctrl_count_upper_bound",
+            "prologue_count_reg_fu",
             "recv_pkt_from_controller_queue",
+            "reg_file",
             "send_ctrl",
             "start_iterate_ctrl",
+            "times",
             "total_ctrl_steps_val"
           ],
           "writes": [
@@ -5978,7 +6027,9 @@
           "kind": "ff",
           "line": 61,
           "reads": [
-            "send_ctrl"
+            "reg_file",
+            "send_ctrl",
+            "times"
           ],
           "writes": [
             "reg_file",
@@ -6672,7 +6723,8 @@
           "line": 260,
           "reads": [
             "memory_wrapper",
-            "write_crossbar"
+            "write_crossbar",
+            "write_pending"
           ],
           "writes": [
             "write_pending"
@@ -6936,7 +6988,8 @@
           "reads": [
             "recv_raddr",
             "recv_waddr",
-            "recv_wdata"
+            "recv_wdata",
+            "reg_file"
           ],
           "writes": [
             "reg_file",
@@ -6952,7 +7005,8 @@
             "preloadData",
             "recv_raddr",
             "recv_waddr",
-            "recv_wdata"
+            "recv_wdata",
+            "reg_file"
           ],
           "writes": [
             "reg_file",
@@ -6964,6 +7018,7 @@
           "kind": "ff",
           "line": 81,
           "reads": [
+            "initWrites",
             "recv_raddr",
             "recv_waddr"
           ],
@@ -6975,7 +7030,10 @@
           "name": "update_signal",
           "kind": "comb",
           "line": 90,
-          "reads": [],
+          "reads": [
+            "recv_raddr",
+            "send_rdata"
+          ],
           "writes": [
             "recv_raddr",
             "recv_waddr",
@@ -7107,7 +7165,8 @@
           "reads": [
             "recv_raddr",
             "recv_waddr",
-            "recv_wdata"
+            "recv_wdata",
+            "reg_file"
           ],
           "writes": [
             "reg_file",
@@ -7123,7 +7182,8 @@
             "preloadData",
             "recv_raddr",
             "recv_waddr",
-            "recv_wdata"
+            "recv_wdata",
+            "reg_file"
           ],
           "writes": [
             "reg_file",
@@ -7135,6 +7195,7 @@
           "kind": "ff",
           "line": 89,
           "reads": [
+            "initWrites",
             "recv_raddr",
             "recv_waddr"
           ],
@@ -7146,7 +7207,10 @@
           "name": "update_signal",
           "kind": "comb",
           "line": 98,
-          "reads": [],
+          "reads": [
+            "recv_raddr",
+            "send_rdata"
+          ],
           "writes": [
             "recv_raddr",
             "recv_waddr",
@@ -7598,7 +7662,12 @@
             "div_remainder",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "dividend",
@@ -7926,7 +7995,12 @@
             "send_to_spm_rd_req",
             "send_to_spm_wr_req",
             "spm_addr",
-            "state"
+            "state",
+            "tag",
+            "word_idx",
+            "words_left",
+            "wr_mask",
+            "wr_mask_lut"
           ],
           "writes": [
             "beat_next",
@@ -8119,7 +8193,14 @@
           "inherited": true
         }
       ],
-      "subcomponents": [],
+      "subcomponents": [
+        {
+          "attr": "div",
+          "module": "Div",
+          "is_array": false,
+          "line": 34
+        }
+      ],
       "wires": [
         {
           "name": "in0",
@@ -8172,6 +8253,7 @@
           "kind": "ff",
           "line": 49,
           "reads": [
+            "cur_cycle",
             "do_div",
             "recv_all_val",
             "recv_opt",
@@ -8189,9 +8271,13 @@
             "CgraPayloadType",
             "DataType",
             "cur_cycle",
+            "div",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "div",
@@ -8380,7 +8466,10 @@
           "reads": [
             "CgraPayloadType",
             "DataType",
-            "in0_idx"
+            "in0_idx",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -9153,7 +9242,14 @@
           "inherited": true
         }
       ],
-      "subcomponents": [],
+      "subcomponents": [
+        {
+          "attr": "fadd",
+          "module": "AddFN",
+          "is_array": false,
+          "line": 75
+        }
+      ],
       "wires": [
         {
           "name": "in0",
@@ -9197,8 +9293,14 @@
             "CgraPayloadType",
             "DataType",
             "FLOATING_ONE",
+            "fadd",
             "in0_idx",
-            "in1_idx"
+            "in1_idx",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "fadd",
@@ -9365,7 +9467,14 @@
           "inherited": true
         }
       ],
-      "subcomponents": [],
+      "subcomponents": [
+        {
+          "attr": "fmul",
+          "module": "MulFN",
+          "is_array": false,
+          "line": 71
+        }
+      ],
       "wires": [
         {
           "name": "in0",
@@ -9408,8 +9517,14 @@
           "reads": [
             "CgraPayloadType",
             "DataType",
+            "fmul",
             "in0_idx",
-            "in1_idx"
+            "in1_idx",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "fmul",
@@ -9488,7 +9603,20 @@
           "line": 42
         }
       ],
-      "subcomponents": [],
+      "subcomponents": [
+        {
+          "attr": "enc",
+          "module": "Encoder",
+          "is_array": false,
+          "line": 47
+        },
+        {
+          "attr": "mux",
+          "module": "Mux",
+          "is_array": false,
+          "line": 48
+        }
+      ],
       "wires": [
         {
           "name": "val_vec",
@@ -9498,7 +9626,36 @@
         }
       ],
       "fsm_states": [],
-      "connections": [],
+      "connections": [
+        {
+          "src_owner": "enc",
+          "src_port": "in_",
+          "dst_owner": "self",
+          "dst_port": "in_val",
+          "line": 59
+        },
+        {
+          "src_owner": "mux",
+          "src_port": "in_",
+          "dst_owner": "self",
+          "dst_port": "in_msg",
+          "line": 60
+        },
+        {
+          "src_owner": "mux",
+          "src_port": "sel",
+          "dst_owner": "enc",
+          "dst_port": "out",
+          "line": 62
+        },
+        {
+          "src_owner": "self",
+          "src_port": "out_msg",
+          "dst_owner": "mux",
+          "dst_port": "out",
+          "line": 63
+        }
+      ],
       "update_blocks": [
         {
           "name": "up_out_val",
@@ -9734,6 +9891,13 @@
             "in1_idx",
             "in2_idx",
             "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_from_ctrl_mem",
+            "recv_in",
+            "recv_opt",
+            "send_out",
+            "stride",
             "strides"
           ],
           "writes": [
@@ -9898,7 +10062,9 @@
           "kind": "comb",
           "line": 68,
           "reads": [
+            "queue",
             "receiving_count",
+            "recv_data",
             "recv_data_idx",
             "target_count"
           ],
@@ -9925,7 +10091,8 @@
           "kind": "comb",
           "line": 88,
           "reads": [
-            "entry_done"
+            "entry_done",
+            "send_found"
           ],
           "writes": [
             "send_found",
@@ -9937,12 +10104,15 @@
           "kind": "ff",
           "line": 97,
           "reads": [
+            "receiving_count",
             "recv_count",
             "recv_count_idx",
             "recv_data",
             "recv_data_idx",
             "send",
-            "send_idx"
+            "send_idx",
+            "sending_count",
+            "target_count"
           ],
           "writes": [
             "receiving_count",
@@ -9955,8 +10125,10 @@
           "kind": "comb",
           "line": 117,
           "reads": [
+            "queue",
             "reduce_add_value",
             "reduce_mul_value",
+            "send",
             "send_found",
             "send_idx"
           ],
@@ -9972,6 +10144,8 @@
           "reads": [
             "recv_data",
             "recv_data_idx",
+            "reduce_add_value",
+            "reduce_mul_value",
             "sending_count",
             "target_count"
           ],
@@ -10188,9 +10362,15 @@
             "already_grt_once",
             "const_zero",
             "ctrl_addr_inport",
+            "cur_already_grt_once",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "cur_already_grt_once",
@@ -10211,6 +10391,7 @@
           "line": 138,
           "reads": [
             "CtrlAddrType",
+            "already_grt_once",
             "clear",
             "ctrl_addr_inport",
             "recv_opt",
@@ -10421,6 +10602,8 @@
           "reads": [
             "cfg_W",
             "cfg_log2_stride",
+            "in_col",
+            "in_row",
             "kx",
             "ky",
             "ox",
@@ -10464,9 +10647,22 @@
           "kind": "ff",
           "line": 199,
           "reads": [
+            "cfg_H",
+            "cfg_Hout",
+            "cfg_W",
+            "cfg_Wout",
+            "cfg_kH",
+            "cfg_kW",
+            "cfg_log2_stride",
+            "emit_idx",
             "in_mem",
+            "kx",
+            "ky",
+            "ox",
+            "oy",
             "recv_cmd_pkt",
-            "send_pkt"
+            "send_pkt",
+            "state"
           ],
           "writes": [
             "cfg_H",
@@ -10482,7 +10678,8 @@
             "kx",
             "ky",
             "ox",
-            "oy"
+            "oy",
+            "state"
           ]
         }
       ],
@@ -10637,7 +10834,14 @@
           "inherited": true
         }
       ],
-      "subcomponents": [],
+      "subcomponents": [
+        {
+          "attr": "div",
+          "module": "Div",
+          "is_array": false,
+          "line": 33
+        }
+      ],
       "wires": [
         {
           "name": "in0",
@@ -10680,9 +10884,14 @@
           "reads": [
             "CgraPayloadType",
             "DataType",
+            "div",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "div",
@@ -11523,7 +11732,9 @@
           "kind": "comb",
           "line": 202,
           "reads": [
-            "engine_active"
+            "cgra",
+            "engine_active",
+            "recv_from_cpu_pkt"
           ],
           "writes": [
             "cgra",
@@ -11589,7 +11800,11 @@
           "name": "process",
           "kind": "comb",
           "line": 29,
-          "reads": [],
+          "reads": [
+            "recv_fu",
+            "recv_xbar",
+            "send"
+          ],
           "writes": [
             "recv_fu",
             "recv_xbar",
@@ -11791,7 +12006,11 @@
             "DataType",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -12070,12 +12289,15 @@
           "reads": [
             "const_zero",
             "current_index",
+            "eff_reached_vf",
             "held_reached_vf",
             "in0_idx",
             "in1_idx",
             "in2_idx",
             "in3_idx",
+            "inputs_valid",
             "loop_initialized_reg",
+            "loop_valid",
             "out0_accepted",
             "out1_accepted",
             "reached_vector_factor",
@@ -12096,6 +12318,7 @@
           "kind": "comb",
           "line": 179,
           "reads": [
+            "fire",
             "inputs_valid",
             "out0_accepted",
             "out1_accepted",
@@ -12117,7 +12340,8 @@
             "inputs_valid",
             "next_index",
             "reached_vector_factor",
-            "send_out"
+            "send_out",
+            "vf_held"
           ],
           "writes": [
             "current_index",
@@ -12386,6 +12610,7 @@
           "kind": "comb",
           "line": 130,
           "reads": [
+            "active_dispatch_ccu",
             "ccu_current_value",
             "ccu_dispatch_idx",
             "ccu_is_root",
@@ -12393,7 +12618,11 @@
             "ccu_state",
             "ccu_target_ctrl_addrs",
             "ccu_target_is_remote",
-            "ccu_target_shadow_only"
+            "ccu_target_shadow_only",
+            "has_active_dispatch",
+            "recv_config",
+            "recv_from_remote",
+            "recv_from_tile"
           ],
           "writes": [
             "active_dispatch_ccu",
@@ -12415,6 +12644,21 @@
           "line": 228,
           "reads": [
             "active_dispatch_ccu",
+            "ccu_child_complete_count",
+            "ccu_config_target_idx",
+            "ccu_current_value",
+            "ccu_dispatch_idx",
+            "ccu_is_root",
+            "ccu_lower_bound",
+            "ccu_num_targets",
+            "ccu_parent_ccu_id",
+            "ccu_received_complete_count",
+            "ccu_state",
+            "ccu_step",
+            "ccu_target_ctrl_addrs",
+            "ccu_target_is_remote",
+            "ccu_target_shadow_only",
+            "ccu_upper_bound",
             "config_cmd_valid",
             "has_active_dispatch",
             "recv_config",
@@ -12439,7 +12683,10 @@
             "ccu_step",
             "ccu_target_cgra_ids",
             "ccu_target_ctrl_addrs",
-            "ccu_target_is_remote"
+            "ccu_target_is_remote",
+            "ccu_target_shadow_only",
+            "ccu_target_tile_ids",
+            "ccu_upper_bound"
           ]
         }
       ],
@@ -12734,7 +12981,8 @@
           "line": 94,
           "reads": [
             "CtrlAddrType",
-            "const_zero"
+            "const_zero",
+            "recv_from_ctrl_mem"
           ],
           "writes": [
             "cmd_config_lower",
@@ -12755,9 +13003,12 @@
             "already_done",
             "const_zero",
             "ctrl_addr_inport",
+            "is_loop_count",
+            "is_loop_delivery",
             "leaf_current_value",
             "leaf_step",
             "leaf_upper_bound",
+            "loop_terminated",
             "recv_opt",
             "shadow_regs",
             "shadow_valid",
@@ -12805,6 +13056,7 @@
             "cmd_reset_counter",
             "const_zero",
             "leaf_inc_en",
+            "leaf_lower_bound",
             "leaf_next_value",
             "target_ctrl_addr",
             "target_ctrl_data"
@@ -13159,6 +13411,11 @@
           "kind": "comb",
           "line": 128,
           "reads": [
+            "is_add_const_ld",
+            "is_ld",
+            "is_ld_const",
+            "is_str",
+            "is_str_const",
             "recv_opt"
           ],
           "writes": [
@@ -13251,6 +13508,7 @@
             "eff_raddr",
             "eff_waddr",
             "eff_wdata",
+            "from_mem_rdata",
             "is_any_ld",
             "is_any_str",
             "is_ld_const",
@@ -13258,6 +13516,7 @@
             "reached_vector_factor",
             "recv_all_val",
             "recv_const",
+            "send_out",
             "str_pred"
           ],
           "writes": [
@@ -13286,7 +13545,9 @@
             "ld_pred_zero",
             "recv_all_val",
             "send_out",
-            "to_mem_raddr"
+            "to_mem_raddr",
+            "to_mem_waddr",
+            "to_mem_wdata"
           ],
           "writes": [
             "recv_const",
@@ -13299,6 +13560,7 @@
           "kind": "comb",
           "line": 293,
           "reads": [
+            "next_vector_count",
             "recv_opt",
             "vector_factor_counter",
             "vector_factor_power"
@@ -13313,6 +13575,7 @@
           "kind": "ff",
           "line": 305,
           "reads": [
+            "already_sent_raddr",
             "from_mem_rdata",
             "is_any_ld",
             "is_any_str",
@@ -14044,7 +14307,12 @@
             "DataType",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -14217,7 +14485,8 @@
           "line": 22,
           "reads": [
             "CgraPayloadType",
-            "DataType"
+            "DataType",
+            "recv_opt"
           ],
           "writes": [
             "recv_const",
@@ -14699,6 +14968,7 @@
           "kind": "ff",
           "line": 331,
           "reads": [
+            "pending_stores",
             "wr_deq",
             "wr_enq"
           ],
@@ -14981,6 +15251,7 @@
           "kind": "comb",
           "line": 236,
           "reads": [
+            "ni",
             "resp_to_cpu",
             "send_to_cpu_pkt_queue"
           ],
@@ -14994,6 +15265,7 @@
           "line": 246,
           "reads": [
             "ctrl_to_cpu",
+            "ni",
             "resp_to_cpu_val",
             "send_to_cpu_pkt_queue"
           ],
@@ -15929,6 +16201,7 @@
           "kind": "ff",
           "line": 44,
           "reads": [
+            "full",
             "recv",
             "send"
           ],
@@ -16021,6 +16294,7 @@
           "line": 226,
           "reads": [
             "clear",
+            "full",
             "recv",
             "send"
           ],
@@ -16156,8 +16430,11 @@
           "kind": "ff",
           "line": 128,
           "reads": [
+            "count",
+            "head",
             "recv_xfer",
-            "send_xfer"
+            "send_xfer",
+            "tail"
           ],
           "writes": [
             "count",
@@ -16301,8 +16578,11 @@
           "line": 288,
           "reads": [
             "clear",
+            "count",
+            "head",
             "recv_xfer",
-            "send_xfer"
+            "send_xfer",
+            "tail"
           ],
           "writes": [
             "count",
@@ -16824,7 +17104,11 @@
           "name": "process",
           "kind": "comb",
           "line": 33,
-          "reads": [],
+          "reads": [
+            "recv",
+            "recv_valids",
+            "send"
+          ],
           "writes": [
             "recv",
             "recv_valids",
@@ -17030,7 +17314,12 @@
             "first",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -17439,6 +17728,8 @@
           "reads": [
             "armed",
             "inport_opt",
+            "read_towards_fu",
+            "read_towards_xbar",
             "reg_file",
             "token_valid"
           ],
@@ -17456,7 +17747,9 @@
           "reads": [
             "inport_opt",
             "skid_valid",
-            "token_valid"
+            "token_valid",
+            "wr_target_being_read",
+            "wr_target_holds_token"
           ],
           "writes": [
             "outport_wr_rdy",
@@ -17492,6 +17785,8 @@
             "skid_commit",
             "skid_data",
             "skid_idx",
+            "wr_en",
+            "wr_sel_data",
             "wr_target_being_read",
             "wr_target_holds_token"
           ],
@@ -17526,12 +17821,14 @@
           "kind": "ff",
           "line": 220,
           "reads": [
+            "armed",
             "clear",
             "inport_opt",
             "skid_commit",
             "skid_park",
             "token_clear_mask",
             "token_set_mask",
+            "token_valid",
             "wr_sel_data"
           ],
           "writes": [
@@ -17834,6 +18131,12 @@
           "module": "RegisterBankRTL",
           "is_array": false,
           "line": 51
+        },
+        {
+          "attr": "fu_data_mux",
+          "module": "Mux",
+          "is_array": false,
+          "line": 54
         }
       ],
       "wires": [],
@@ -17915,6 +18218,34 @@
           "dst_owner": "self",
           "dst_port": "send_data_to_fu.rdy",
           "line": 76
+        },
+        {
+          "src_owner": "fu_data_mux",
+          "src_port": "in_",
+          "dst_owner": "self",
+          "dst_port": "recv_data_from_routing_crossbar.msg",
+          "line": 78
+        },
+        {
+          "src_owner": "fu_data_mux",
+          "src_port": "in_",
+          "dst_owner": "reg_bank",
+          "dst_port": "send_data_to_fu.msg",
+          "line": 79
+        },
+        {
+          "src_owner": "fu_data_mux",
+          "src_port": "sel",
+          "dst_owner": "reg_bank",
+          "dst_port": "send_data_to_fu.val",
+          "line": 80
+        },
+        {
+          "src_owner": "fu_data_mux",
+          "src_port": "out",
+          "dst_owner": "self",
+          "dst_port": "send_data_to_fu.msg",
+          "line": 81
         }
       ],
       "update_blocks": [
@@ -18218,7 +18549,11 @@
             "already_done",
             "ctrl_addr_inport",
             "in0_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_in",
+            "recv_opt",
+            "send_to_ctrl_mem"
           ],
           "writes": [
             "in0",
@@ -18236,6 +18571,7 @@
           "kind": "ff",
           "line": 106,
           "reads": [
+            "already_done",
             "clear",
             "ctrl_addr_inport",
             "in0_idx",
@@ -18825,6 +19161,10 @@
             "in1_idx",
             "in2_idx",
             "reached_vector_factor",
+            "recv_all_val",
+            "recv_in",
+            "recv_opt",
+            "send_out",
             "true"
           ],
           "writes": [
@@ -18845,6 +19185,7 @@
           "kind": "comb",
           "line": 147,
           "reads": [
+            "next_vector_count",
             "recv_opt",
             "vector_factor_counter",
             "vector_factor_power"
@@ -18933,7 +19274,9 @@
           "kind": "comb",
           "line": 28,
           "reads": [
-            "recv_from"
+            "recv",
+            "recv_from",
+            "send"
           ],
           "writes": [
             "recv",
@@ -19449,7 +19792,12 @@
             "DataType",
             "in0_idx",
             "in1_idx",
-            "reached_vector_factor"
+            "reached_vector_factor",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -19740,6 +20088,7 @@
           "reads": [
             "ctrl_addr_inport",
             "ctrl_addr_reg",
+            "is_stream_ld",
             "recv_opt",
             "req_addr",
             "req_done",
@@ -19766,8 +20115,11 @@
             "from_mem_rdata",
             "is_stream_ld",
             "reached_vector_factor",
+            "resp_fire",
             "resp_is_last",
+            "send_out",
             "streaming_active",
+            "streaming_done",
             "to_mem_raddr"
           ],
           "writes": [
@@ -19783,6 +20135,7 @@
           "kind": "comb",
           "line": 179,
           "reads": [
+            "next_vector_count",
             "recv_opt",
             "vector_factor_counter",
             "vector_factor_power"
@@ -19827,8 +20180,10 @@
             "next_vector_count",
             "reached_vector_factor",
             "recv_opt",
+            "req_addr",
             "req_fire",
             "req_is_last",
+            "resp_addr",
             "resp_fire",
             "stream_start",
             "streaming_done",
@@ -20789,6 +21144,7 @@
           "kind": "comb",
           "line": 488,
           "reads": [
+            "ctrl_mem",
             "element",
             "element_done",
             "fu_crossbar",
@@ -20810,6 +21166,7 @@
             "clear",
             "ctrl_mem",
             "element",
+            "element_done",
             "fu_crossbar",
             "routing_crossbar"
           ],
@@ -22313,8 +22670,12 @@
           "line": 102,
           "reads": [
             "CgraPayloadType",
+            "Fu",
             "in0_idx",
             "in1_idx",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
             "send_out"
           ],
           "writes": [
@@ -22333,6 +22694,7 @@
           "kind": "comb",
           "line": 135,
           "reads": [
+            "Fu",
             "in0_msg",
             "in1_msg",
             "recv_opt"
@@ -22499,10 +22861,16 @@
           "line": 60,
           "reads": [
             "carry_in",
+            "carry_in_temp",
             "combine_adder",
             "const_one",
             "in0_idx",
-            "in1_idx"
+            "in1_idx",
+            "recv_all_val",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "carry_in_temp",
@@ -22660,7 +23028,20 @@
           "line": 65
         }
       ],
-      "subcomponents": [],
+      "subcomponents": [
+        {
+          "attr": "reduce_add",
+          "module": "SumUnit",
+          "is_array": false,
+          "line": 81
+        },
+        {
+          "attr": "reduce_mul",
+          "module": "ReduceMulUnit",
+          "is_array": false,
+          "line": 89
+        }
+      ],
       "wires": [
         {
           "name": "temp_result",
@@ -22766,8 +23147,13 @@
             "in0_idx",
             "in0_msg",
             "in1_idx",
+            "recv_from_ctrl_mem",
+            "recv_in",
+            "recv_opt",
             "reduce_add",
-            "reduce_mul"
+            "reduce_mul",
+            "send_out",
+            "send_to_ctrl_mem"
           ],
           "writes": [
             "recv_from_ctrl_mem",
@@ -22796,6 +23182,7 @@
           "kind": "ff",
           "line": 251,
           "reads": [
+            "already_sent_to_controller",
             "recv_opt",
             "send_to_ctrl_mem"
           ],
@@ -23017,9 +23404,11 @@
           "line": 92,
           "reads": [
             "CgraPayloadType",
+            "Fu",
             "in0_msg",
             "in1_msg",
-            "recv_opt"
+            "recv_opt",
+            "temp_result"
           ],
           "writes": [
             "Fu",
@@ -23046,8 +23435,12 @@
           "kind": "comb",
           "line": 169,
           "reads": [
+            "Fu",
             "in0_idx",
             "in1_idx",
+            "recv_const",
+            "recv_in",
+            "recv_opt",
             "send_out"
           ],
           "writes": [
@@ -23200,7 +23593,11 @@
           "line": 56,
           "reads": [
             "in0_idx",
-            "in1_idx"
+            "in1_idx",
+            "recv_all_val",
+            "recv_in",
+            "recv_opt",
+            "send_out"
           ],
           "writes": [
             "in0",
@@ -23221,6 +23618,19 @@
     }
   },
   "external_modules": {
+    "AddFN": {
+      "class_name": "AddFN",
+      "external": true,
+      "import_path": "..pymtl3_hardfloat.HardFloat.AddFNRTL.AddFN",
+      "category": "external",
+      "sub_category": "pymtl3_hardfloat",
+      "level": "L2",
+      "doc": "External library component imported from `..pymtl3_hardfloat.HardFloat.AddFNRTL.AddFN`.",
+      "used_by": [
+        "FpAddRTL"
+      ],
+      "figures": []
+    },
     "ChannelRTL": {
       "class_name": "ChannelRTL",
       "external": true,
@@ -23236,6 +23646,33 @@
         "TileRTL",
         "TileWithContextSwitchRTL",
         "TileWithStreamingLoadRTL"
+      ],
+      "figures": []
+    },
+    "Div": {
+      "class_name": "Div",
+      "external": true,
+      "import_path": "external",
+      "category": "external",
+      "sub_category": "external",
+      "level": "L2",
+      "doc": "External library component imported from `external`.",
+      "used_by": [
+        "ExclusiveDivRTL",
+        "InclusiveDivRTL"
+      ],
+      "figures": []
+    },
+    "Encoder": {
+      "class_name": "Encoder",
+      "external": true,
+      "import_path": "pymtl3.stdlib.basic_rtl.Encoder",
+      "category": "external",
+      "sub_category": "pymtl3",
+      "level": "L2",
+      "doc": "External library component imported from `pymtl3.stdlib.basic_rtl.Encoder`.",
+      "used_by": [
+        "FuOutMuxRTL"
       ],
       "figures": []
     },
@@ -23266,6 +23703,46 @@
       "used_by": [
         "MeshMultiCgraRTL",
         "MeshMultiCgraTemplateRTL"
+      ],
+      "figures": []
+    },
+    "MulFN": {
+      "class_name": "MulFN",
+      "external": true,
+      "import_path": "..pymtl3_hardfloat.HardFloat.MulFNRTL.MulFN",
+      "category": "external",
+      "sub_category": "pymtl3_hardfloat",
+      "level": "L2",
+      "doc": "External library component imported from `..pymtl3_hardfloat.HardFloat.MulFNRTL.MulFN`.",
+      "used_by": [
+        "FpMulRTL"
+      ],
+      "figures": []
+    },
+    "Mux": {
+      "class_name": "Mux",
+      "external": true,
+      "import_path": "pymtl3.stdlib.basic_rtl.Mux",
+      "category": "external",
+      "sub_category": "pymtl3",
+      "level": "L2",
+      "doc": "External library component imported from `pymtl3.stdlib.basic_rtl.Mux`.",
+      "used_by": [
+        "FuOutMuxRTL",
+        "RegisterLaneRTL"
+      ],
+      "figures": []
+    },
+    "ReduceMulUnit": {
+      "class_name": "ReduceMulUnit",
+      "external": true,
+      "import_path": "..basic.ReduceMulUnit.ReduceMulUnit",
+      "category": "external",
+      "sub_category": "basic",
+      "level": "L2",
+      "doc": "External library component imported from `..basic.ReduceMulUnit.ReduceMulUnit`.",
+      "used_by": [
+        "VectorAllReduceRTL"
       ],
       "figures": []
     },
@@ -23303,6 +23780,19 @@
         "CgraWithStreamingLoadRTL",
         "RingMultiCgraRTL",
         "RingMultiCtrlMemDynamicRTL"
+      ],
+      "figures": []
+    },
+    "SumUnit": {
+      "class_name": "SumUnit",
+      "external": true,
+      "import_path": "..basic.SumUnit.SumUnit",
+      "category": "external",
+      "sub_category": "basic",
+      "level": "L2",
+      "doc": "External library component imported from `..basic.SumUnit.SumUnit`.",
+      "used_by": [
+        "VectorAllReduceRTL"
       ],
       "figures": []
     },
@@ -24078,693 +24568,693 @@
       {
         "name": "OPT_START",
         "opcode": 0,
-        "symbol": "",
+        "symbol": "(start)",
         "group": "Control / Dataflow",
         "line": 21
       },
       {
         "name": "OPT_NAH",
         "opcode": 1,
-        "symbol": "",
+        "symbol": "(NAH)",
         "group": "Control / Dataflow",
         "line": 22
       },
       {
         "name": "OPT_ADD",
         "opcode": 2,
-        "symbol": "",
+        "symbol": "(+)",
         "group": "Scalar Arithmetic",
         "line": 25
       },
       {
         "name": "OPT_INC",
         "opcode": 3,
-        "symbol": "",
+        "symbol": "(++)",
         "group": "Scalar Arithmetic",
         "line": 27
       },
       {
         "name": "OPT_SUB",
         "opcode": 4,
-        "symbol": "",
+        "symbol": "(-)",
         "group": "Scalar Arithmetic",
         "line": 28
       },
       {
         "name": "OPT_LLS",
         "opcode": 5,
-        "symbol": "",
+        "symbol": "(<<)",
         "group": "Bitwise / Shift",
         "line": 30
       },
       {
         "name": "OPT_LRS",
         "opcode": 6,
-        "symbol": "",
+        "symbol": "(>>)",
         "group": "Bitwise / Shift",
         "line": 31
       },
       {
         "name": "OPT_MUL",
         "opcode": 7,
-        "symbol": "",
+        "symbol": "(*)",
         "group": "Scalar Arithmetic",
         "line": 32
       },
       {
         "name": "OPT_OR",
         "opcode": 8,
-        "symbol": "",
+        "symbol": "(|)",
         "group": "Bitwise / Shift",
         "line": 36
       },
       {
         "name": "OPT_XOR",
         "opcode": 9,
-        "symbol": "",
+        "symbol": "(^)",
         "group": "Bitwise / Shift",
         "line": 37
       },
       {
         "name": "OPT_AND",
         "opcode": 10,
-        "symbol": "",
+        "symbol": "(&)",
         "group": "Bitwise / Shift",
         "line": 38
       },
       {
         "name": "OPT_NOT",
         "opcode": 11,
-        "symbol": "",
+        "symbol": "(!)",
         "group": "Bitwise / Shift",
         "line": 40
       },
       {
         "name": "OPT_LD",
         "opcode": 12,
-        "symbol": "",
+        "symbol": "(ld)",
         "group": "Memory",
         "line": 41
       },
       {
         "name": "OPT_STR",
         "opcode": 13,
-        "symbol": "",
+        "symbol": "(st)",
         "group": "Memory",
         "line": 42
       },
       {
         "name": "OPT_EQ",
         "opcode": 14,
-        "symbol": "",
+        "symbol": "(==)",
         "group": "Compare",
         "line": 43
       },
       {
         "name": "OPT_REM_INCLUSIVE_END",
         "opcode": 15,
-        "symbol": "",
+        "symbol": "(%ed)",
         "group": "Division / Rem",
         "line": 107
       },
       {
         "name": "OPT_GRT_PRED",
         "opcode": 16,
-        "symbol": "",
+        "symbol": "(grant_pred)",
         "group": "Control / Dataflow",
         "line": 49
       },
       {
         "name": "OPT_PHI",
         "opcode": 17,
-        "symbol": "",
+        "symbol": "(ph)",
         "group": "Control / Dataflow",
         "line": 52
       },
       {
         "name": "OPT_MUL_ADD",
         "opcode": 18,
-        "symbol": "",
+        "symbol": "(* +)",
         "group": "Scalar Arithmetic",
         "line": 58
       },
       {
         "name": "OPT_MUL_SUB",
         "opcode": 19,
-        "symbol": "",
+        "symbol": "(* -)",
         "group": "Scalar Arithmetic",
         "line": 61
       },
       {
         "name": "OPT_MUL_LLS",
         "opcode": 20,
-        "symbol": "",
+        "symbol": "(* <<)",
         "group": "Bitwise / Shift",
         "line": 62
       },
       {
         "name": "OPT_MUL_LRS",
         "opcode": 21,
-        "symbol": "",
+        "symbol": "(* >>)",
         "group": "Bitwise / Shift",
         "line": 63
       },
       {
         "name": "OPT_MUL_ADD_LLS",
         "opcode": 22,
-        "symbol": "",
+        "symbol": "(* + <<)",
         "group": "Bitwise / Shift",
         "line": 64
       },
       {
         "name": "OPT_MUL_SUB_LLS",
         "opcode": 23,
-        "symbol": "",
+        "symbol": "(* + <<)",
         "group": "Bitwise / Shift",
         "line": 65
       },
       {
         "name": "OPT_MUL_SUB_LRS",
         "opcode": 24,
-        "symbol": "",
+        "symbol": "(* - >>)",
         "group": "Bitwise / Shift",
         "line": 66
       },
       {
         "name": "OPT_ADD_CONST",
         "opcode": 25,
-        "symbol": "",
+        "symbol": "(+')",
         "group": "Control / Dataflow",
         "line": 26
       },
       {
         "name": "OPT_DIV",
         "opcode": 26,
-        "symbol": "",
+        "symbol": "(/)",
         "group": "Division / Rem",
         "line": 33
       },
       {
         "name": "OPT_SEL",
         "opcode": 27,
-        "symbol": "",
+        "symbol": "(sel)",
         "group": "Control / Dataflow",
         "line": 55
       },
       {
         "name": "OPT_LD_CONST",
         "opcode": 28,
-        "symbol": "",
+        "symbol": "(ldcst)",
         "group": "Memory",
         "line": 56
       },
       {
         "name": "OPT_MUL_CONST",
         "opcode": 29,
-        "symbol": "",
+        "symbol": "(*')",
         "group": "Control / Dataflow",
         "line": 59
       },
       {
         "name": "OPT_MUL_CONST_ADD",
         "opcode": 30,
-        "symbol": "",
+        "symbol": "(*' +)",
         "group": "Control / Dataflow",
         "line": 60
       },
       {
         "name": "OPT_PAS",
         "opcode": 31,
-        "symbol": "",
+        "symbol": "(->)",
         "group": "Control / Dataflow",
         "line": 23
       },
       {
         "name": "OPT_PHI_CONST",
         "opcode": 32,
-        "symbol": "",
+        "symbol": "(ph')",
         "group": "Control / Dataflow",
         "line": 54
       },
       {
         "name": "OPT_EQ_CONST",
         "opcode": 33,
-        "symbol": "",
+        "symbol": "(==')",
         "group": "Control / Dataflow",
         "line": 44
       },
       {
         "name": "OPT_GRT_ALWAYS",
         "opcode": 34,
-        "symbol": "",
+        "symbol": "(grant_always)",
         "group": "Control / Dataflow",
         "line": 50
       },
       {
         "name": "OPT_RET",
         "opcode": 35,
-        "symbol": "",
+        "symbol": "(ret)",
         "group": "Control / Dataflow",
         "line": 47
       },
       {
         "name": "OPT_SUB_CONST",
         "opcode": 36,
-        "symbol": "",
+        "symbol": "(-')",
         "group": "Control / Dataflow",
         "line": 29
       },
       {
         "name": "OPT_FADD",
         "opcode": 37,
-        "symbol": "",
+        "symbol": "(f+)",
         "group": "Floating Point",
         "line": 70
       },
       {
         "name": "OPT_FSUB",
         "opcode": 38,
-        "symbol": "",
+        "symbol": "(f-)",
         "group": "Floating Point",
         "line": 71
       },
       {
         "name": "OPT_FADD_CONST",
         "opcode": 39,
-        "symbol": "",
+        "symbol": "(f+')",
         "group": "Floating Point",
         "line": 72
       },
       {
         "name": "OPT_FINC",
         "opcode": 40,
-        "symbol": "",
+        "symbol": "(f++)",
         "group": "Floating Point",
         "line": 73
       },
       {
         "name": "OPT_FMUL",
         "opcode": 41,
-        "symbol": "",
+        "symbol": "(f*)",
         "group": "Floating Point",
         "line": 74
       },
       {
         "name": "OPT_FMUL_CONST",
         "opcode": 42,
-        "symbol": "",
+        "symbol": "(f*')",
         "group": "Floating Point",
         "line": 75
       },
       {
         "name": "OPT_BIT_NOT",
         "opcode": 43,
-        "symbol": "",
+        "symbol": "(~)",
         "group": "Bitwise / Shift",
         "line": 39
       },
       {
         "name": "OPT_REM",
         "opcode": 44,
-        "symbol": "",
+        "symbol": "(%)",
         "group": "Division / Rem",
         "line": 35
       },
       {
         "name": "OPT_NE",
         "opcode": 45,
-        "symbol": "",
+        "symbol": "(!=)",
         "group": "Compare",
         "line": 45
       },
       {
         "name": "OPT_NE_CONST",
         "opcode": 46,
-        "symbol": "",
+        "symbol": "(!=')",
         "group": "Control / Dataflow",
         "line": 46
       },
       {
         "name": "OPT_GRT_ONCE",
         "opcode": 47,
-        "symbol": "",
+        "symbol": "(grant_once)",
         "group": "Control / Dataflow",
         "line": 51
       },
       {
         "name": "OPT_DIV_INCLUSIVE_START",
         "opcode": 48,
-        "symbol": "",
+        "symbol": "(/st)",
         "group": "Control / Dataflow",
         "line": 104
       },
       {
         "name": "OPT_DIV_INCLUSIVE_END",
         "opcode": 49,
-        "symbol": "",
+        "symbol": "(/ed)",
         "group": "Division / Rem",
         "line": 105
       },
       {
         "name": "OPT_VEC_INC",
         "opcode": 50,
-        "symbol": "",
+        "symbol": "(v1++)",
         "group": "Vector / SIMD",
         "line": 77
       },
       {
         "name": "OPT_VEC_ADD",
         "opcode": 51,
-        "symbol": "",
+        "symbol": "(v1+)",
         "group": "Vector / SIMD",
         "line": 78
       },
       {
         "name": "OPT_VEC_ADD_CONST",
         "opcode": 52,
-        "symbol": "",
+        "symbol": "(v1+')",
         "group": "Vector / SIMD",
         "line": 79
       },
       {
         "name": "OPT_VEC_SUB",
         "opcode": 53,
-        "symbol": "",
+        "symbol": "(v1-)",
         "group": "Vector / SIMD",
         "line": 80
       },
       {
         "name": "OPT_VEC_SUB_CONST",
         "opcode": 54,
-        "symbol": "",
+        "symbol": "(v1-')",
         "group": "Vector / SIMD",
         "line": 81
       },
       {
         "name": "OPT_VEC_MUL",
         "opcode": 55,
-        "symbol": "",
+        "symbol": "(v1*)",
         "group": "Vector / SIMD",
         "line": 82
       },
       {
         "name": "OPT_VEC_REDUCE_ADD",
         "opcode": 56,
-        "symbol": "",
+        "symbol": "(vreduce+)",
         "group": "Vector / SIMD",
         "line": 89
       },
       {
         "name": "OPT_VEC_REDUCE_MUL",
         "opcode": 57,
-        "symbol": "",
+        "symbol": "(vreduce*)",
         "group": "Vector / SIMD",
         "line": 90
       },
       {
         "name": "OPT_STR_CONST",
         "opcode": 58,
-        "symbol": "",
+        "symbol": "(strcst)",
         "group": "Memory",
         "line": 57
       },
       {
         "name": "OPT_REM_INCLUSIVE_START",
         "opcode": 59,
-        "symbol": "",
+        "symbol": "(%st)",
         "group": "Control / Dataflow",
         "line": 106
       },
       {
         "name": "OPT_LT",
         "opcode": 60,
-        "symbol": "",
+        "symbol": "(?<)",
         "group": "Compare",
         "line": 98
       },
       {
         "name": "OPT_GTE",
         "opcode": 61,
-        "symbol": "",
+        "symbol": "(?>=)",
         "group": "Compare",
         "line": 99
       },
       {
         "name": "OPT_GT",
         "opcode": 62,
-        "symbol": "",
+        "symbol": "(?>)",
         "group": "Compare",
         "line": 101
       },
       {
         "name": "OPT_LTE",
         "opcode": 63,
-        "symbol": "",
+        "symbol": "(?<=)",
         "group": "Compare",
         "line": 102
       },
       {
         "name": "OPT_RET_VOID",
         "opcode": 64,
-        "symbol": "",
+        "symbol": "(ret_void)",
         "group": "Control / Dataflow",
         "line": 48
       },
       {
         "name": "OPT_DIV_CONST",
         "opcode": 65,
-        "symbol": "",
+        "symbol": "(/')",
         "group": "Control / Dataflow",
         "line": 34
       },
       {
         "name": "OPT_VEC_REDUCE_ADD_BASE",
         "opcode": 68,
-        "symbol": "",
+        "symbol": "(vreduce+base)",
         "group": "Vector / SIMD",
         "line": 91
       },
       {
         "name": "OPT_VEC_REDUCE_MUL_BASE",
         "opcode": 69,
-        "symbol": "",
+        "symbol": "(vreduce*base)",
         "group": "Vector / SIMD",
         "line": 92
       },
       {
         "name": "OPT_VEC_INC_COMBINED",
         "opcode": 70,
-        "symbol": "",
+        "symbol": "(v1++comb)",
         "group": "Vector / SIMD",
         "line": 83
       },
       {
         "name": "OPT_VEC_ADD_COMBINED",
         "opcode": 71,
-        "symbol": "",
+        "symbol": "(v1+comb)",
         "group": "Vector / SIMD",
         "line": 84
       },
       {
         "name": "OPT_VEC_ADD_CONST_COMBINED",
         "opcode": 72,
-        "symbol": "",
+        "symbol": "(v1+'comb)",
         "group": "Vector / SIMD",
         "line": 85
       },
       {
         "name": "OPT_VEC_SUB_COMBINED",
         "opcode": 73,
-        "symbol": "",
+        "symbol": "(v1-comb)",
         "group": "Vector / SIMD",
         "line": 86
       },
       {
         "name": "OPT_VEC_SUB_CONST_COMBINED",
         "opcode": 74,
-        "symbol": "",
+        "symbol": "(v1-'comb)",
         "group": "Vector / SIMD",
         "line": 87
       },
       {
         "name": "OPT_VEC_MUL_COMBINED",
         "opcode": 75,
-        "symbol": "",
+        "symbol": "(v1*comb)",
         "group": "Vector / SIMD",
         "line": 88
       },
       {
         "name": "OPT_VEC_REDUCE_ADD_GLOBAL",
         "opcode": 76,
-        "symbol": "",
+        "symbol": "(vreduce+global)",
         "group": "Vector / SIMD",
         "line": 93
       },
       {
         "name": "OPT_VEC_REDUCE_MUL_GLOBAL",
         "opcode": 77,
-        "symbol": "",
+        "symbol": "(vreduce*global)",
         "group": "Vector / SIMD",
         "line": 94
       },
       {
         "name": "OPT_VEC_REDUCE_ADD_BASE_GLOBAL",
         "opcode": 78,
-        "symbol": "",
+        "symbol": "(vreduce+base_global)",
         "group": "Vector / SIMD",
         "line": 95
       },
       {
         "name": "OPT_VEC_REDUCE_MUL_BASE_GLOBAL",
         "opcode": 79,
-        "symbol": "",
+        "symbol": "(vreduce*base_global)",
         "group": "Vector / SIMD",
         "line": 96
       },
       {
         "name": "OPT_CONST",
         "opcode": 80,
-        "symbol": "",
+        "symbol": "(const)",
         "group": "Control / Dataflow",
         "line": 24
       },
       {
         "name": "OPT_ADD_CONST_LD",
         "opcode": 81,
-        "symbol": "",
+        "symbol": "(+'ld)",
         "group": "Memory",
         "line": 67
       },
       {
         "name": "OPT_INC_NE_CONST_NOT_GRT",
         "opcode": 82,
-        "symbol": "",
+        "symbol": "(inc,ne',!=,grt)",
         "group": "Control / Dataflow",
         "line": 68
       },
       {
         "name": "OPT_LOOP_CONTROL",
         "opcode": 83,
-        "symbol": "",
+        "symbol": "(loop_ctrl)",
         "group": "Control / Dataflow",
         "line": 109
       },
       {
         "name": "OPT_PHI_START",
         "opcode": 84,
-        "symbol": "",
+        "symbol": "(ph*)",
         "group": "Control / Dataflow",
         "line": 53
       },
       {
         "name": "OPT_LOOP_COUNT",
         "opcode": 85,
-        "symbol": "",
+        "symbol": "(loop_cnt)",
         "group": "Control / Dataflow",
         "line": 111
       },
       {
         "name": "OPT_LOOP_DELIVERY",
         "opcode": 86,
-        "symbol": "",
+        "symbol": "(loop_deli)",
         "group": "Control / Dataflow",
         "line": 112
       },
       {
         "name": "OPT_EXTRACT_PREDICATE",
         "opcode": 87,
-        "symbol": "",
+        "symbol": "(extract_pred)",
         "group": "Control / Dataflow",
         "line": 113
       },
       {
         "name": "OPT_GRT_ONCE_CONST",
         "opcode": 88,
-        "symbol": "",
+        "symbol": "(grant_once')",
         "group": "Control / Dataflow",
         "line": 114
       },
       {
         "name": "OPT_STREAM_LD",
         "opcode": 89,
-        "symbol": "",
+        "symbol": "(streaming_ld)",
         "group": "Memory",
         "line": 110
       },
       {
         "name": "OPT_GTE_CONST",
         "opcode": 90,
-        "symbol": "",
+        "symbol": "(?>=')",
         "group": "Control / Dataflow",
         "line": 100
       },
       {
         "name": "OPT_GEP",
         "opcode": 92,
-        "symbol": "",
+        "symbol": "(gep)",
         "group": "Address / GEP",
         "line": 116
       },
       {
         "name": "OPT_GEP_CONST",
         "opcode": 93,
-        "symbol": "",
+        "symbol": "(gep')",
         "group": "Address / GEP",
         "line": 117
       },
       {
         "name": "OPT_GEP_2D",
         "opcode": 94,
-        "symbol": "",
+        "symbol": "(gep2d)",
         "group": "Address / GEP",
         "line": 118
       },
       {
         "name": "OPT_GEP_2D_CONST",
         "opcode": 95,
-        "symbol": "",
+        "symbol": "(gep2d')",
         "group": "Address / GEP",
         "line": 119
       },
       {
         "name": "OPT_LLS_CONST",
         "opcode": 96,
-        "symbol": "",
+        "symbol": "(<<')",
         "group": "Control / Dataflow",
         "line": 121
       },
       {
         "name": "OPT_GT_CONST",
         "opcode": 97,
-        "symbol": "",
+        "symbol": "(?>')",
         "group": "Control / Dataflow",
         "line": 122
       },
       {
         "name": "OPT_LT_CONST",
         "opcode": 98,
-        "symbol": "",
+        "symbol": "(?<')",
         "group": "Control / Dataflow",
         "line": 123
       },
       {
         "name": "OPT_REM_CONST",
         "opcode": 99,
-        "symbol": "",
+        "symbol": "(%')",
         "group": "Control / Dataflow",
         "line": 124
       },
       {
         "name": "OPT_AND_CONST",
         "opcode": 100,
-        "symbol": "",
+        "symbol": "(&')",
         "group": "Control / Dataflow",
         "line": 125
       },
       {
         "name": "OPT_OR_CONST",
         "opcode": 101,
-        "symbol": "",
+        "symbol": "(|')",
         "group": "Control / Dataflow",
         "line": 126
       }

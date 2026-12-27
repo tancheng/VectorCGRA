@@ -61,6 +61,25 @@ PORT_CONSTRUCTORS = {
     "ValRdySendIfcRTL": ("out", "val_rdy_send"),
 }
 
+KNOWN_COMPONENT_CONSTRUCTORS = {
+    "RegisterFile",
+    "FunctionUnit",
+    "FuList",
+    "Mux",
+    "Encoder",
+    "AddFN",
+    "MulFN",
+    "Div",
+    "SumUnit",
+    "ReduceMulUnit",
+}
+
+
+def is_component_callee(callee: Optional[str], extra_classes: Set[str]) -> bool:
+    if not callee or callee in PORT_CONSTRUCTORS or callee in ("Wire", "Bits", "PhysicalDimension"):
+        return False
+    return callee.endswith("RTL") or callee in KNOWN_COMPONENT_CONSTRUCTORS or callee in extra_classes
+
 LEVEL_BY_CATEGORY = {
     "multi_cgra": "L0",
     "noc": "L0",
@@ -149,18 +168,32 @@ def safe_unparse(node: Optional[ast.AST]) -> str:
         return ""
 
 
+def run_git_strict(repo_root: Path, args: List[str]) -> str:
+    res = subprocess.run(
+        ["git", "-C", str(repo_root)] + args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if res.returncode != 0:
+        err = res.stderr.strip() or f"git {' '.join(args)} failed with exit code {res.returncode}"
+        raise RuntimeError(err)
+    return res.stdout
+
+
 class SourceProvider:
     """Reads files either from the working tree or a specific git ref."""
 
     def __init__(self, repo_root: Path, git_ref: Optional[str] = None):
         self.repo_root = repo_root
         self.git_ref = git_ref
+        if self.git_ref:
+            # Validate ref upfront so unresolved refs fail loudly instead of looking like an empty repo
+            run_git_strict(self.repo_root, ["rev-parse", "--verify", f"{self.git_ref}^{{commit}}"])
 
     def list_files(self, predicate) -> List[str]:
         if self.git_ref:
-            out = run_git(self.repo_root, ["ls-tree", "-r", "--name-only", self.git_ref])
-            if not out:
-                return []
+            out = run_git_strict(self.repo_root, ["ls-tree", "-r", "--name-only", self.git_ref])
             return sorted(rel.strip() for rel in out.splitlines() if predicate(rel.strip()))
 
         matched: List[str] = []
@@ -191,21 +224,23 @@ class SourceProvider:
             return rel.startswith("doc/figures/") and rel.lower().endswith((".svg", ".png"))
         return self.list_files(pred)
 
-    def read_text(self, rel_path: str) -> Optional[str]:
+    def read_text(self, rel_path: str, required: bool = False) -> Optional[str]:
         if self.git_ref:
-            try:
-                res = subprocess.run(
-                    ["git", "-C", str(self.repo_root), "show", f"{self.git_ref}:{rel_path}"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    check=True,
-                )
-                return res.stdout
-            except Exception:
+            res = subprocess.run(
+                ["git", "-C", str(self.repo_root), "show", f"{self.git_ref}:{rel_path}"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            if res.returncode != 0:
+                if required:
+                    raise RuntimeError(f"git show {self.git_ref}:{rel_path} failed: {res.stderr.strip()}")
                 return None
+            return res.stdout
         full = self.repo_root / rel_path
         if not full.exists():
+            if required:
+                raise RuntimeError(f"File not found: {full}")
             return None
         return full.read_text(encoding="utf-8", errors="replace")
 
@@ -304,12 +339,20 @@ def parse_rtl_file(
 ) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
     try:
         tree = ast.parse(source, filename=rel_path)
-    except SyntaxError:
-        return [], {}
+    except SyntaxError as exc:
+        raise RuntimeError(f"SyntaxError while parsing {rel_path}:{exc.lineno}: {exc.msg}") from exc
 
     imports, ordered_imports = collect_imports(tree)
     file_doc = (ast.get_docstring(tree) or "").strip()
     file_stem = Path(rel_path).stem
+
+    # Collect same-file Component / VerilogPlaceholder helper classes (e.g. Div, SumUnit, ReduceMulUnit)
+    same_file_components: Set[str] = set()
+    for n in tree.body:
+        if isinstance(n, ast.ClassDef):
+            bnames = {safe_unparse(b) for b in n.bases}
+            if bnames & {"Component", "VerilogPlaceholder", "Fu"} or n.name.endswith("RTL"):
+                same_file_components.add(n.name)
 
     # Module-level FSM state constants with numeric order
     file_fsm_states: List[Tuple[int, str]] = []
@@ -377,12 +420,12 @@ def parse_rtl_file(
             helper_defs: Dict[str, ast.FunctionDef] = {}
 
             for p in params:
-                if p["default"] and (p["default"].endswith("RTL") or p["default"] in ("RegisterFile",)):
+                if p["default"] and is_component_callee(p["default"], same_file_components):
                     local_class_aliases[p["name"]] = [p["default"]]
 
             def extract_rtl_class_names(expr: ast.AST) -> List[str]:
                 names: List[str] = []
-                if isinstance(expr, ast.Name) and (expr.id.endswith("RTL") or expr.id in ("RegisterFile",)):
+                if isinstance(expr, ast.Name) and is_component_callee(expr.id, same_file_components):
                     names.append(expr.id)
                 elif isinstance(expr, ast.IfExp):
                     names.extend(extract_rtl_class_names(expr.body))
@@ -411,7 +454,7 @@ def parse_rtl_file(
                             local_class_aliases[nm] = cls_names
                             continue
                         callee, call_args, is_array = extract_call_info(stmt.value)
-                        if callee and (callee.endswith("RTL") or callee in ("RegisterFile", "FunctionUnit")):
+                        if is_component_callee(callee, same_file_components):
                             local_component_vars[nm] = (callee, call_args, is_array, stmt.lineno)
                         elif isinstance(stmt.value, ast.DictComp):
                             vchain = unwrap_attr_chain(stmt.value.value, local_attr_aliases)
@@ -507,8 +550,8 @@ def parse_rtl_file(
                                     "name": stmt.name,
                                     "kind": kind,
                                     "line": stmt.lineno,
-                                    "reads": sorted(reads - writes)[:14],
-                                    "writes": sorted(writes)[:14],
+                                    "reads": sorted(reads),
+                                    "writes": sorted(writes),
                                 }
                             )
                         continue
@@ -566,8 +609,7 @@ def parse_rtl_file(
                                         }
                                     )
                             elif callee and (
-                                callee.endswith("RTL")
-                                or callee in ("RegisterFile", "FunctionUnit", "FuList")
+                                is_component_callee(callee, same_file_components)
                                 or callee in local_class_aliases
                             ):
                                 resolved = local_class_aliases.get(callee, [callee])
@@ -583,7 +625,7 @@ def parse_rtl_file(
                                         seen_subs[key] = sobj
                                         subcomponents.append(sobj)
 
-                    # Detect setattr(s, 'name', var_holding_RTL)
+                    # Detect setattr(s, 'name', var_holding_component)
                     if (
                         isinstance(stmt, ast.Expr)
                         and isinstance(stmt.value, ast.Call)
@@ -597,7 +639,7 @@ def parse_rtl_file(
                         callee, _, is_array = extract_call_info(val_arg)
                         if not callee and isinstance(val_arg, ast.Name) and val_arg.id in local_component_vars:
                             callee, _, is_array, _ = local_component_vars[val_arg.id]
-                        if callee and (callee.endswith("RTL") or callee in ("RegisterFile",)):
+                        if callee and (is_component_callee(callee, same_file_components) or callee in local_class_aliases):
                             raw_label = safe_unparse(stmt.value.args[1])
                             attr_label = re.sub(r"^[fFrRuUbB]?['\"]|['\"]$", "", raw_label)
                             key = (attr_label, callee)
@@ -705,9 +747,9 @@ def parse_fu_map(provider: SourceProvider) -> Dict[str, Optional[str]]:
     if not src:
         return {}
     try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        return {}
+        tree = ast.parse(src, filename="cgra/CgraTemplateRTL.py")
+    except SyntaxError as exc:
+        raise RuntimeError(f"SyntaxError while parsing cgra/CgraTemplateRTL.py:{exc.lineno}: {exc.msg}") from exc
     result: Dict[str, Optional[str]] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -741,9 +783,9 @@ def parse_commands(provider: SourceProvider) -> Dict[str, Any]:
         return {"num_cmds": 0, "items": []}
     lines = src.splitlines()
     try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        return {"num_cmds": 0, "items": []}
+        tree = ast.parse(src, filename="lib/cmd_type.py")
+    except SyntaxError as exc:
+        raise RuntimeError(f"SyntaxError while parsing lib/cmd_type.py:{exc.lineno}: {exc.msg}") from exc
 
     num_cmds = 0
     cmd_values: List[Tuple[str, int, int]] = []
@@ -755,12 +797,12 @@ def parse_commands(provider: SourceProvider) -> Dict[str, Any]:
         name = node.targets[0].id
         if name == "NUM_CMDS" and isinstance(node.value, ast.Constant):
             num_cmds = int(node.value.value)
-        elif name.startswith("CMD_") and isinstance(node.value, ast.Constant) and isinstance(node.value.value, int):
-            cmd_values.append((name, int(node.value.value), node.lineno))
         elif name == "CMD_SYMBOL_DICT" and isinstance(node.value, ast.Dict):
             for k, v in zip(node.value.keys, node.value.values):
                 if isinstance(k, ast.Name) and isinstance(v, ast.Constant):
                     symbol_map[k.id] = str(v.value)
+        elif name.startswith("CMD_") and isinstance(node.value, ast.Constant) and isinstance(node.value.value, int):
+            cmd_values.append((name, int(node.value.value), node.lineno))
 
     items = []
     for name, cid, lineno in sorted(cmd_values, key=lambda x: x[1]):
@@ -795,9 +837,9 @@ def parse_operations(provider: SourceProvider) -> Dict[str, Any]:
     if not src:
         return {"num_opts": 0, "items": []}
     try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        return {"num_opts": 0, "items": []}
+        tree = ast.parse(src, filename="lib/opt_type.py")
+    except SyntaxError as exc:
+        raise RuntimeError(f"SyntaxError while parsing lib/opt_type.py:{exc.lineno}: {exc.msg}") from exc
 
     num_opts = 0
     opt_values: List[Tuple[str, int, int]] = []
@@ -809,14 +851,14 @@ def parse_operations(provider: SourceProvider) -> Dict[str, Any]:
         name = node.targets[0].id
         if name == "NUM_OPTS" and isinstance(node.value, ast.Constant):
             num_opts = int(node.value.value)
-        elif name.startswith("OPT_"):
-            val = extract_numeric_state(node.value)
-            if val is not None:
-                opt_values.append((name, val, node.lineno))
         elif name == "OPT_SYMBOL_DICT" and isinstance(node.value, ast.Dict):
             for k, v in zip(node.value.keys, node.value.values):
                 if isinstance(k, ast.Name) and isinstance(v, ast.Constant):
                     symbol_map[k.id] = str(v.value)
+        elif name.startswith("OPT_"):
+            val = extract_numeric_state(node.value)
+            if val is not None:
+                opt_values.append((name, val, node.lineno))
 
     items = [
         {"name": name, "opcode": opcode, "symbol": symbol_map.get(name, ""), "group": classify_opt(name), "line": lineno}
@@ -830,21 +872,21 @@ def parse_messages(provider: SourceProvider) -> List[Dict[str, Any]]:
     if not src:
         return []
     try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        return []
+        tree = ast.parse(src, filename="lib/messages.py")
+    except SyntaxError as exc:
+        raise RuntimeError(f"SyntaxError while parsing lib/messages.py:{exc.lineno}: {exc.msg}") from exc
 
     attr_map: Dict[str, str] = {}
     attr_src = provider.read_text("lib/util/data_struct_attr.py")
     if attr_src:
         try:
-            atree = ast.parse(attr_src)
+            atree = ast.parse(attr_src, filename="lib/util/data_struct_attr.py")
             for n in atree.body:
                 if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
                     if isinstance(n.value, ast.Constant) and isinstance(n.value.value, str):
                         attr_map[n.targets[0].id] = n.value.value
-        except SyntaxError:
-            pass
+        except SyntaxError as exc:
+            raise RuntimeError(f"SyntaxError while parsing lib/util/data_struct_attr.py:{exc.lineno}: {exc.msg}") from exc
 
     messages: List[Dict[str, Any]] = []
     for node in tree.body:
@@ -887,9 +929,9 @@ def parse_constants(provider: SourceProvider) -> Tuple[Dict[str, Any], Dict[str,
     if not src:
         return {}, {}
     try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        return {}, {}
+        tree = ast.parse(src, filename="lib/util/common.py")
+    except SyntaxError as exc:
+        raise RuntimeError(f"SyntaxError while parsing lib/util/common.py:{exc.lineno}: {exc.msg}") from exc
     consts: Dict[str, Any] = {}
     state_order: Dict[str, int] = {}
     for node in tree.body:
@@ -921,9 +963,7 @@ def extract_snapshot(repo_root: Path, git_ref: Optional[str] = None) -> Dict[str
 
     modules_by_name: Dict[str, Dict[str, Any]] = {}
     for rel in provider.list_rtl_files():
-        src = provider.read_text(rel)
-        if not src:
-            continue
+        src = provider.read_text(rel, required=True)
         mods, _ = parse_rtl_file(rel, src, common_state_order)
         for mod in mods:
             modules_by_name[mod["class_name"]] = mod
@@ -1122,8 +1162,19 @@ def compute_diff(base: Dict[str, Any], head: Dict[str, Any], base_ref: str) -> D
 
     b_cmds = {c["name"]: c["id"] for c in base["commands"]["items"]}
     h_cmds = {c["name"]: c["id"] for c in head["commands"]["items"]}
+    commands_changed = [
+        {"name": k, "before": b_cmds[k], "after": h_cmds[k]}
+        for k in sorted(set(b_cmds) & set(h_cmds))
+        if b_cmds[k] != h_cmds[k]
+    ]
+
     b_opts = {o["name"]: o["opcode"] for o in base["operations"]["items"]}
     h_opts = {o["name"]: o["opcode"] for o in head["operations"]["items"]}
+    operations_changed = [
+        {"name": k, "before": b_opts[k], "after": h_opts[k]}
+        for k in sorted(set(b_opts) & set(h_opts))
+        if b_opts[k] != h_opts[k]
+    ]
 
     fu_map_changes = [
         {"alias": k, "before": base["fu_map"].get(k), "after": head["fu_map"].get(k)}
@@ -1131,17 +1182,43 @@ def compute_diff(base: Dict[str, Any], head: Dict[str, Any], base_ref: str) -> D
         if base["fu_map"].get(k) != head["fu_map"].get(k)
     ]
 
-    b_msgs = {m["name"]: [f["name"] for f in m["fields"]] for m in base["messages"]}
-    h_msgs = {m["name"]: [f["name"] for f in m["fields"]] for m in head["messages"]}
-    msg_changes = [
-        {
-            "name": k,
-            "fields_added": sorted(set(h_msgs.get(k, [])) - set(b_msgs.get(k, []))),
-            "fields_removed": sorted(set(b_msgs.get(k, [])) - set(h_msgs.get(k, []))),
-        }
-        for k in sorted(set(b_msgs) | set(h_msgs))
-        if b_msgs.get(k) != h_msgs.get(k)
-    ]
+    b_msgs = {m["name"]: m for m in base["messages"]}
+    h_msgs = {m["name"]: m for m in head["messages"]}
+    msg_changes = []
+    for k in sorted(set(b_msgs) | set(h_msgs)):
+        bm, hm = b_msgs.get(k), h_msgs.get(k)
+        bfields = {f["name"]: f["type"] for f in bm["fields"]} if bm else {}
+        hfields = {f["name"]: f["type"] for f in hm["fields"]} if hm else {}
+        bparams = {p["name"]: p["default"] for p in bm["params"]} if bm else {}
+        hparams = {p["name"]: p["default"] for p in hm["params"]} if hm else {}
+
+        f_added = sorted(set(hfields) - set(bfields))
+        f_removed = sorted(set(bfields) - set(hfields))
+        f_changed = [
+            {"name": fn, "before": bfields[fn], "after": hfields[fn]}
+            for fn in sorted(set(bfields) & set(hfields))
+            if bfields[fn] != hfields[fn]
+        ]
+        p_added = sorted(set(hparams) - set(bparams))
+        p_removed = sorted(set(bparams) - set(hparams))
+        p_changed = [
+            {"name": pn, "before": bparams[pn], "after": hparams[pn]}
+            for pn in sorted(set(bparams) & set(hparams))
+            if bparams[pn] != hparams[pn]
+        ]
+        if any([f_added, f_removed, f_changed, p_added, p_removed, p_changed]) or (bm is None) != (hm is None):
+            msg_changes.append(
+                {
+                    "name": k,
+                    "status": "added" if bm is None else ("removed" if hm is None else "modified"),
+                    "fields_added": f_added,
+                    "fields_removed": f_removed,
+                    "fields_changed": f_changed,
+                    "params_added": p_added,
+                    "params_removed": p_removed,
+                    "params_changed": p_changed,
+                }
+            )
 
     return {
         "base_ref": base_ref,
@@ -1154,8 +1231,10 @@ def compute_diff(base: Dict[str, Any], head: Dict[str, Any], base_ref: str) -> D
         "modules_modified": modified_mods,
         "commands_added": sorted(set(h_cmds) - set(b_cmds)),
         "commands_removed": sorted(set(b_cmds) - set(h_cmds)),
+        "commands_changed": commands_changed,
         "operations_added": sorted(set(h_opts) - set(b_opts)),
         "operations_removed": sorted(set(b_opts) - set(h_opts)),
+        "operations_changed": operations_changed,
         "fu_map_changes": fu_map_changes,
         "message_changes": msg_changes,
     }
@@ -1201,19 +1280,23 @@ def render_diff_markdown(diff: Dict[str, Any]) -> str:
                 parts.append(f"subs -{', '.join(info['subcomponents_removed'])}")
             lines.append(f"- **`{m}`** (`{info['file']}`): " + "; ".join(parts))
         lines.append("")
-    if diff["commands_added"] or diff["commands_removed"]:
+    if diff["commands_added"] or diff["commands_removed"] or diff.get("commands_changed"):
         lines.append("### Control Commands (`lib/cmd_type.py`)")
         for c in diff["commands_added"]:
             lines.append(f"- `+{c}`")
         for c in diff["commands_removed"]:
             lines.append(f"- `-{c}`")
+        for c in diff.get("commands_changed", []):
+            lines.append(f"- `~{c['name']}`: `{c['before']}` → `{c['after']}`")
         lines.append("")
-    if diff["operations_added"] or diff["operations_removed"]:
+    if diff["operations_added"] or diff["operations_removed"] or diff.get("operations_changed"):
         lines.append("### FU Operations (`lib/opt_type.py`)")
         for o in diff["operations_added"]:
             lines.append(f"- `+{o}`")
         for o in diff["operations_removed"]:
             lines.append(f"- `-{o}`")
+        for o in diff.get("operations_changed", []):
+            lines.append(f"- `~{o['name']}`: `{o['before']}` → `{o['after']}`")
         lines.append("")
     if diff["fu_map_changes"]:
         lines.append("### `fu_map` Changes (`cgra/CgraTemplateRTL.py`)")
@@ -1223,7 +1306,20 @@ def render_diff_markdown(diff: Dict[str, Any]) -> str:
     if diff["message_changes"]:
         lines.append("### Packet / Bitstruct Changes (`lib/messages.py`)")
         for ch in diff["message_changes"]:
-            lines.append(f"- `{ch['name']}`: +{ch['fields_added']} -{ch['fields_removed']}")
+            parts = []
+            if ch.get("fields_added"):
+                parts.append(f"fields +{', '.join(ch['fields_added'])}")
+            if ch.get("fields_removed"):
+                parts.append(f"fields -{', '.join(ch['fields_removed'])}")
+            if ch.get("fields_changed"):
+                parts.append("fields ~" + ", ".join(f"{f['name']}({f['before']}→{f['after']})" for f in ch["fields_changed"]))
+            if ch.get("params_added"):
+                parts.append(f"params +{', '.join(ch['params_added'])}")
+            if ch.get("params_removed"):
+                parts.append(f"params -{', '.join(ch['params_removed'])}")
+            if ch.get("params_changed"):
+                parts.append("params ~" + ", ".join(f"{p['name']}({p['before']}→{p['after']})" for p in ch["params_changed"]))
+            lines.append(f"- **`{ch['name']}`** ({ch.get('status', 'modified')}): " + ("; ".join(parts) or "layout updated"))
         lines.append("")
     if len(lines) <= 5:
         lines.append("_No structural RTL module, port, parameter, command, operation, or packet schema changes detected._")
@@ -1232,7 +1328,8 @@ def render_diff_markdown(diff: Dict[str, Any]) -> str:
 
 def embed_into_html(html_path: Path, spec: Dict[str, Any]) -> None:
     content = html_path.read_text(encoding="utf-8")
-    payload = json.dumps(spec, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    # Escape '<' as '\u003c' so embedded docstrings can never match HTML comments or </script> tags
+    payload = json.dumps(spec, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     marker_start = "<!-- ARCH_SPEC_START -->"
     marker_end = "<!-- ARCH_SPEC_END -->"
     replacement = f'{marker_start}\n<script id="arch-spec-data" type="application/json">{payload}</script>\n{marker_end}'
@@ -1254,14 +1351,18 @@ def main() -> int:
     parser.add_argument("--markdown", type=Path, default=None, help="Write PR diff summary as Markdown")
     args = parser.parse_args()
 
-    head_spec = extract_snapshot(args.repo, git_ref=None)
+    try:
+        head_spec = extract_snapshot(args.repo, git_ref=None)
+        if args.diff:
+            base_spec = extract_snapshot(args.repo, git_ref=args.diff)
+            head_spec["diff"] = compute_diff(base_spec, head_spec, args.diff)
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
-    if args.diff:
-        base_spec = extract_snapshot(args.repo, git_ref=args.diff)
-        head_spec["diff"] = compute_diff(base_spec, head_spec, args.diff)
-        if args.markdown:
-            args.markdown.parent.mkdir(parents=True, exist_ok=True)
-            args.markdown.write_text(render_diff_markdown(head_spec["diff"]), encoding="utf-8")
+    if args.diff and args.markdown:
+        args.markdown.parent.mkdir(parents=True, exist_ok=True)
+        args.markdown.write_text(render_diff_markdown(head_spec["diff"]), encoding="utf-8")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(head_spec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
