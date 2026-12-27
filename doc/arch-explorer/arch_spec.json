@@ -3,11 +3,11 @@
   "meta": {
     "repo": "tancheng/VectorCGRA",
     "github_base": "https://github.com/tancheng/VectorCGRA/blob",
-    "commit": "383c3a9fc39e133ff248887345ec27acca781ebf",
-    "short_commit": "383c3a9",
-    "branch": "feat/arch-explorer",
-    "commit_date": "2026-12-27T11:29:27-08:00",
-    "commit_subject": "fix(arch-explorer): address PR review findings, add keyboard a11y and demo assets"
+    "commit": "3c3d449ce122fd86335cb2105c64666ca5cd909e",
+    "short_commit": "3c3d449",
+    "branch": "style/arch-explorer-eda-theme",
+    "commit_date": "2026-12-27T14:34:15-08:00",
+    "commit_subject": "Merge pull request #365 from tancheng/feat/heterogeneous-noc-nodes"
   },
   "stats": {
     "total_rtl_modules": 85,
@@ -18,7 +18,7 @@
     "commands": 59,
     "operations": 99,
     "messages": 21,
-    "figures": 25
+    "figures": 26
   },
   "modules": {
     "AdderRTL": {
@@ -14180,7 +14180,7 @@
     "MeshMultiCgraTemplateRTL": {
       "class_name": "MeshMultiCgraTemplateRTL",
       "file": "multi_cgra/MeshMultiCgraTemplateRTL.py",
-      "line": 29,
+      "line": 36,
       "bases": [
         "Component"
       ],
@@ -14189,7 +14189,7 @@
       "category": "multi_cgra",
       "sub_category": "multi_cgra",
       "level": "L0",
-      "doc": "Heterogeneous multi-CGRA mesh template supporting per-CGRA tile/FU/link\nconfigurations and optional dedicated NoCHostBridgeRTL host slot(s).",
+      "doc": "Heterogeneous multi-CGRA mesh template supporting per-CGRA tile/FU/link\nconfigurations, optional dedicated NoCHostBridgeRTL host slot(s), and\noptional non-CGRA accelerator nodes (id2node_factory).\nEvery mesh slot holds exactly one node, all of them built the same way:\nCGRA node        = NoCNiRTL + ControllerRTL personality (in CgraTemplateRTL)\nHost node        = NoCNiRTL + host personality (NoCHostBridgeRTL)",
       "params": [
         {
           "name": "CgraPayloadType",
@@ -14290,6 +14290,10 @@
         {
           "name": "host_node_ids",
           "default": "None"
+        },
+        {
+          "name": "id2node_factory",
+          "default": "None"
         }
       ],
       "ports": [
@@ -14299,7 +14303,7 @@
           "kind": "val_rdy_recv",
           "type": "CtrlPktType",
           "is_array": true,
-          "line": 102
+          "line": 136
         },
         {
           "name": "send_to_cpu_pkt",
@@ -14307,7 +14311,7 @@
           "kind": "val_rdy_send",
           "type": "CtrlPktType",
           "is_array": true,
-          "line": 105
+          "line": 139
         }
       ],
       "subcomponents": [
@@ -14315,31 +14319,31 @@
           "attr": "cgra",
           "module": "CgraTemplateRTL",
           "is_array": true,
-          "line": 113
+          "line": 147
         },
         {
           "attr": "mesh",
           "module": "MeshNetworkCreditRTL",
           "is_array": false,
-          "line": 154
+          "line": 204
         },
         {
           "attr": "mesh",
           "module": "MeshNetworkRTL",
           "is_array": false,
-          "line": 156
+          "line": 206
         },
         {
           "attr": "host_bridge",
           "module": "NoCHostBridgeRTL",
           "is_array": true,
-          "line": 177
+          "line": 227
         },
         {
           "attr": "host_tap",
           "module": "NoCHostTapRTL",
           "is_array": false,
-          "line": 209
+          "line": 259
         }
       ],
       "wires": [],
@@ -14350,7 +14354,7 @@
           "src_port": "send",
           "dst_owner": "host_bridge",
           "dst_port": "recv_from_inter_cgra_noc",
-          "line": 163,
+          "line": 213,
           "directed": true
         },
         {
@@ -14358,7 +14362,7 @@
           "src_port": "send_to_inter_cgra_noc",
           "dst_owner": "mesh",
           "dst_port": "recv",
-          "line": 164,
+          "line": 214,
           "directed": true
         },
         {
@@ -14366,7 +14370,7 @@
           "src_port": "recv_from_cpu_pkt",
           "dst_owner": "host_bridge",
           "dst_port": "recv_from_cpu_pkt",
-          "line": 192,
+          "line": 242,
           "directed": true
         },
         {
@@ -14374,23 +14378,7 @@
           "src_port": "send_to_cpu_pkt",
           "dst_owner": "self",
           "dst_port": "send_to_cpu_pkt",
-          "line": 193,
-          "directed": true
-        },
-        {
-          "src_owner": "mesh",
-          "src_port": "send",
-          "dst_owner": "cgra",
-          "dst_port": "recv_from_inter_cgra_noc",
-          "line": 163,
-          "directed": true
-        },
-        {
-          "src_owner": "cgra",
-          "src_port": "send_to_inter_cgra_noc",
-          "dst_owner": "mesh",
-          "dst_port": "recv",
-          "line": 164,
+          "line": 243,
           "directed": true
         },
         {
@@ -14398,7 +14386,7 @@
           "src_port": "send_to_inter_cgra_noc",
           "dst_owner": "host_tap",
           "dst_port": "recv_from_host",
-          "line": 222,
+          "line": 272,
           "directed": true
         },
         {
@@ -14406,7 +14394,7 @@
           "src_port": "send_to_host",
           "dst_owner": "host_bridge",
           "dst_port": "recv_from_inter_cgra_noc",
-          "line": 223,
+          "line": 273,
           "directed": true
         },
         {
@@ -14414,7 +14402,7 @@
           "src_port": "send_to_inter_cgra_noc",
           "dst_owner": "host_tap",
           "dst_port": "recv_from_cgra",
-          "line": 224,
+          "line": 274,
           "directed": true
         },
         {
@@ -14422,7 +14410,7 @@
           "src_port": "send_to_cgra",
           "dst_owner": "cgra",
           "dst_port": "recv_from_inter_cgra_noc",
-          "line": 225,
+          "line": 275,
           "directed": true
         },
         {
@@ -14430,7 +14418,7 @@
           "src_port": "send",
           "dst_owner": "host_tap",
           "dst_port": "recv_from_mesh",
-          "line": 163,
+          "line": 213,
           "directed": true
         },
         {
@@ -14438,13 +14426,14 @@
           "src_port": "send_to_mesh",
           "dst_owner": "mesh",
           "dst_port": "recv",
-          "line": 164,
+          "line": 214,
           "directed": true
         }
       ],
       "update_blocks": [],
       "used_by": [],
       "figures": [
+        "doc/figures/hetero_mesh_365.svg",
         "doc/figures/multi_cgra_coordinate_and_storage_way.png",
         "doc/figures/multi_cgra_weight_stationary_systolic_array.png",
         "doc/figures/noc_accel_wrapper_system.svg",
@@ -15325,6 +15314,7 @@
       ],
       "used_by": [],
       "figures": [
+        "doc/figures/hetero_mesh_365.svg",
         "doc/figures/noc_accel_wrapper_refactor.svg",
         "doc/figures/noc_accel_wrapper_system.svg",
         "doc/figures/noc_cgra_vs_accel_node.svg"
@@ -15635,6 +15625,7 @@
         "RingMultiCgraRTL"
       ],
       "figures": [
+        "doc/figures/hetero_mesh_365.svg",
         "doc/figures/noc_accel_wrapper_system.svg",
         "doc/figures/noc_host_bridge_arch.svg"
       ],
@@ -24273,6 +24264,7 @@
         "MeshMultiCgraTemplateRTL"
       ],
       "figures": [
+        "doc/figures/hetero_mesh_365.svg",
         "doc/figures/noc_vc_mesh_arch.svg"
       ]
     },
@@ -24490,6 +24482,18 @@
       "modules": [
         "FuOutMuxRTL",
         "FlexibleFuRTL"
+      ]
+    },
+    {
+      "path": "doc/figures/hetero_mesh_365.svg",
+      "rel_from_explorer": "../figures/hetero_mesh_365.svg",
+      "title": "Hetero Mesh 365",
+      "ext": "svg",
+      "modules": [
+        "MeshMultiCgraTemplateRTL",
+        "NoCAccelWrapperRTL",
+        "NoCHostBridgeRTL",
+        "MeshNetworkCreditRTL"
       ]
     },
     {

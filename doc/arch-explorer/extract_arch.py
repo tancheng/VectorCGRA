@@ -119,6 +119,7 @@ LEVEL_OVERRIDES = {
 }
 
 FIGURE_MODULE_MAP: Dict[str, List[str]] = {
+    "doc/figures/hetero_mesh_365.svg": ["MeshMultiCgraTemplateRTL", "NoCAccelWrapperRTL", "NoCHostBridgeRTL", "MeshNetworkCreditRTL"],
     "doc/figures/noc_accel_wrapper_system.svg": ["MeshMultiCgraTemplateRTL", "NoCAccelWrapperRTL", "NoCNiRTL", "NoCHostBridgeRTL"],
     "doc/figures/noc_cgra_vs_accel_node.svg": ["NoCAccelWrapperRTL", "ControllerRTL", "NoCNiRTL"],
     "doc/figures/noc_accel_wrapper_refactor.svg": ["NoCAccelWrapperRTL", "NoCNiRTL"],
