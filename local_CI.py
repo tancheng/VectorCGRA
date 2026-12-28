@@ -25,6 +25,7 @@ def run_tests():
         ["pytest", "../controller/test/ControllerRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/NoCAccelWrapperRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraHeteroNode_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
+        ["pytest", "../multi_cgra/test/Im2colNoCNodeRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../cgra/test/CgraTemplateRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../cgra/test/CgraRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/RingNetworkRTL_test.py"],
