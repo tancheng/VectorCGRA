@@ -21,9 +21,13 @@ ports from it, like a CGRA's.
 
 A mesh may hold no CGRA at all (#412): every non-host slot is then an
 accelerator, and memory-home accelerators provide the global memory.
-Packet widths normally follow the largest CGRA; with no CGRA the caller
-passes them as max_num_tiles / max_num_rd_tiles (tile-id and read-port
-field widths of the NoC and CPU packets). In the default tap mode
+Packet widths normally follow the largest CGRA; with no CGRA they come
+from max_num_tiles / max_num_rd_tiles (tile-id and read-port field
+widths of the NoC and CPU packets), which default to
+kAccelOnlyNumTiles / kAccelOnlyNumRdTiles (4 / 2). Without CGRAs the
+tile id only carries the host marker (dst_tile_id == max_num_tiles), so
+any value >= 1 works; a testbench or host that builds packets itself
+must use the same two numbers. In the default tap mode
 (no host_node_ids) NoCHostTapRTL shares router 0 with whatever node sits
 in slot 0, CGRA or accelerator.
 
@@ -46,6 +50,11 @@ from ..lib.util.common import NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
+
+# Packet shape of a mesh with no CGRA (#412) when the caller passes none:
+# 3-bit tile id, 2-bit read-port id. With CGRAs the widths are derived.
+kAccelOnlyNumTiles   = 4
+kAccelOnlyNumRdTiles = 2
 
 
 class MeshMultiCgraTemplateRTL( Component ):
@@ -112,9 +121,10 @@ class MeshMultiCgraTemplateRTL( Component ):
 
     # In heterogeneous multi-CGRA architectures, CtrlPktType and
     # NocPktType accommodate the largest CGRA shape for uniform width.
-    # With no CGRA (#412) the caller provides the two packet-shape
-    # numbers; with CGRAs they may be given but must match, because every
-    # CGRA derives the same packet types from its own shape.
+    # With no CGRA (#412) the two packet-shape numbers come from the
+    # caller or default to kAccelOnlyNumTiles / kAccelOnlyNumRdTiles; with
+    # CGRAs they may be given but must match, because every CGRA derives
+    # the same packet types from its own shape.
     if cgra_ids:
       cgra_size: List[List[int]] = [
         id2cgraSize_map[cid] for cid in cgra_ids
@@ -140,10 +150,10 @@ class MeshMultiCgraTemplateRTL( Component ):
       max_num_tiles    = derived_num_tiles
       max_num_rd_tiles = derived_num_rd_tiles
     else:
-      assert max_num_tiles is not None and max_num_rd_tiles is not None, (
-        'a mesh with no CGRA has no shape to derive packet widths from: '
-        'pass max_num_tiles and max_num_rd_tiles'
-      )
+      if max_num_tiles is None:
+        max_num_tiles = kAccelOnlyNumTiles
+      if max_num_rd_tiles is None:
+        max_num_rd_tiles = kAccelOnlyNumRdTiles
       assert max_num_tiles >= 1 and max_num_rd_tiles >= 1, \
           'max_num_tiles and max_num_rd_tiles must be >= 1'
 

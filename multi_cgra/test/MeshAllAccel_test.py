@@ -22,6 +22,8 @@ from pymtl3 import *
 from pymtl3.passes.backends.verilog import VerilogTranslationPass
 
 from .MeshMultiCgraHeteroNode_test import build_hetero_multi_cgra
+from ..MeshMultiCgraTemplateRTL import (kAccelOnlyNumRdTiles,
+                                        kAccelOnlyNumTiles)
 from .NoCAccelMemHome_test import (HostDriver, build_mesh,
                                    elaborate_for_sim, kVcConfigs,
                                    kWordsPerNode)
@@ -49,11 +51,11 @@ def build_all_accel(rows, cols, accel_ids = (), mem_home_ids = (),
 
 def run_pipeline(dut, rows, cols, DataType, CtrlType, PayloadType,
                  src_node, a_id, mid_node, b_id, dst_node, inputs,
-                 num_hosts = 1, host = 0):
+                 num_hosts = 1, host = 0, num_tiles = kNumTiles):
   """Host fills src_node's SPM, A computes src -> mid (+5), B computes
   mid -> dst (+10), each job ending in CMD_COMPLETE at the host, then the
   host reads dst back."""
-  drv = HostDriver(dut, rows, cols, kNumTiles, DataType, CtrlType,
+  drv = HostDriver(dut, rows, cols, num_tiles, DataType, CtrlType,
                    PayloadType, num_hosts = num_hosts, host = host)
   src = src_node * kWordsPerNode
   mid = mid_node * kWordsPerNode + 4
@@ -98,6 +100,19 @@ def test_2x2_all_accel_mesh_e2e(cmdline_opts, use_vc_mesh, num_noc_vcs):
   run_pipeline(dut, 2, 2, DataType, CtrlType, PayloadType,
                src_node = 3, a_id = 0, mid_node = 1, b_id = 2,
                dst_node = 3, inputs = [11, 22, 33])
+
+
+def test_1x2_all_accel_mesh_default_widths_e2e(cmdline_opts):
+  """Same 1x2 pipeline with no max_num_tiles / max_num_rd_tiles: the
+  template falls back to 4 / 2 and the host uses tile id 4 as its
+  marker."""
+  dut, DataType, CtrlType, PayloadType = build_mesh(
+      1, 2, mem_home_ids = {0, 1})
+  dut = elaborate_for_sim(dut, cmdline_opts)
+  run_pipeline(dut, 1, 2, DataType, CtrlType, PayloadType,
+               src_node = 0, a_id = 0, mid_node = 1, b_id = 1,
+               dst_node = 0, inputs = [1, 2, 3, 4],
+               num_tiles = kAccelOnlyNumTiles)
 
 
 def test_2x2_all_accel_dedicated_host_e2e(cmdline_opts):
@@ -152,10 +167,23 @@ def test_all_accel_widths_from_explicit_shape():
       mk_inter_cgra_pkt(2, 1, kNumTiles, kNumRdTiles, PayloadType))
 
 
-def test_all_accel_mesh_needs_explicit_widths():
-  dut, *_ = build_mesh(1, 2, mem_home_ids = {0, 1})
-  with pytest.raises(AssertionError, match = 'pass max_num_tiles'):
-    dut.elaborate()
+def test_all_accel_mesh_default_widths():
+  """No CGRA and no shape given: widths default to 4 tiles / 2 read
+  ports; one given number overrides only its own default."""
+  dut, _, _, PayloadType = build_mesh(1, 2, mem_home_ids = {0, 1})
+  dut.elaborate()
+  assert (kAccelOnlyNumTiles, kAccelOnlyNumRdTiles) == (4, 2)
+  assert _pkt_types(dut) == (
+      mk_intra_cgra_pkt(2, 1, 4, PayloadType),
+      mk_inter_cgra_pkt(2, 1, 4, 2, PayloadType))
+
+  dut2, _, _, PayloadType = build_mesh(1, 2, mem_home_ids = {0, 1},
+                                       template_kwargs = dict(
+                                           max_num_tiles = 16))
+  dut2.elaborate()
+  assert _pkt_types(dut2) == (
+      mk_intra_cgra_pkt(2, 1, 16, PayloadType),
+      mk_inter_cgra_pkt(2, 1, 16, 2, PayloadType))
 
 
 def test_host_only_mesh_rejected():
