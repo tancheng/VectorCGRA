@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 494" width="900" height="494" role="img">
+  <title>ArchParser before and after node_overrides accelerator nodes (#368)</title>
+  <desc>Left: architecture.yaml describes only CGRAs; accelerator placement, factories and boundary tie-offs are hand-written Python. Right: node_overrides entries with node_type accelerator are parsed by parse_accel_nodes, resolved to id2node_factory by build_node_factories through ACCEL_NODE_REGISTRY, and parse_cgras auto-disables boundary ports facing them; the same metadata is available to CGRA-Flow and Neura.</desc>
+  <defs>
+<marker id="a_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/></marker>
+<marker id="s_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#000000"/></marker>
+<marker id="a_c51717" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/></marker>
+<marker id="s_c51717" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#c51717"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <text x="229.0" y="22" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle" font-weight="bold">Before: YAML describes CGRAs only</text>
+  <text x="671.0" y="22" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle" font-weight="bold">After (#368): node_overrides puts accelerators in the YAML</text>
+  <rect x="14" y="32" width="430" height="420" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <rect x="456" y="32" width="430" height="420" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <rect x="28" y="44" width="180" height="90" fill="#f3f3f3" stroke="#000000" stroke-width="0.9"/>
+  <text x="118.0" y="57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle" font-weight="bold">architecture.yaml</text>
+  <text x="36" y="71.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">multi_cgra_defaults:</text>
+  <text x="36" y="81.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">  rows: 1, columns: 2</text>
+  <text x="36" y="92.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">cgra_defaults: ...</text>
+  <text x="36" y="102.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">tile_defaults: ...</text>
+  <text x="36" y="113.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve"># no way to say: slot 1</text>
+  <text x="36" y="123.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">#   is an accelerator</text>
+  <rect x="28" y="152" width="180" height="70" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="118" y="167" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">ArchParser</text>
+  <text x="118" y="182" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">parse_cgras(): shapes, tiles,</text>
+  <text x="118" y="194" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">links, boundary ports</text>
+  <text x="118" y="206" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">parse_dataSPM()</text>
+  <path d="M 118,134 L 118,152" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)"/>
+  <rect x="228" y="44" width="202" height="132" fill="#fff3f3" stroke="#c51717" stroke-width="1.0" stroke-dasharray="4,2"/>
+  <text x="329" y="59" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#c51717" text-anchor="middle" font-weight="bold">hand-written glue per design</text>
+  <text x="234" y="76" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve">from ..Im2colNoCNodeRTL import ...</text>
+  <text x="234" y="87" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve">id2node_factory = {1: Im2colNoCNodeRTL}</text>
+  <text x="234" y="98" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve">shape_map[1] = (0, 0)</text>
+  <text x="234" y="109" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve">configure_boundary_ports(...)  # CGRA 0</text>
+  <text x="234" y="120" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve">                # east side tied off</text>
+  <text x="234" y="131" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve"></text>
+  <text x="234" y="142" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve"></text>
+  <text x="234" y="153" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve"></text>
+  <text x="234" y="164" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.2" fill="#000000" xml:space="preserve"></text>
+  <text x="329" y="140" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-style="italic">repeat for every heterogeneous</text>
+  <text x="329" y="152" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-style="italic">layout; easy to forget the</text>
+  <text x="329" y="164" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-style="italic">boundary tie-off</text>
+  <rect x="74" y="262" width="310" height="56" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="229" y="280" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">MeshMultiCgraTemplateRTL</text>
+  <text x="229" y="296" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">(..., id2node_factory = {1: Im2colNoCNodeRTL})</text>
+  <text x="229" y="308" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle">#365</text>
+  <path d="M 118,222 L 164,262" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)"/>
+  <path d="M 329,176 L 294,262" fill="none" stroke="#c51717" stroke-width="0.95" marker-end="url(#a_c51717)"/>
+  <rect x="74" y="352" width="310" height="70" fill="#ffffff" stroke="#8c8c8c" stroke-width="0.9" stroke-dasharray="3,2"/>
+  <text x="229" y="370" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA-Flow / Neura (MLIR)</text>
+  <text x="229" y="386" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle">sees only CGRAs: no record of which slot is</text>
+  <text x="229" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle">an accelerator, which ops it runs, or its CSRs</text>
+  <path d="M 118,222 L 118,352" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)"/>
+  <rect x="470" y="44" width="196" height="172" fill="#f3f3f3" stroke="#000000" stroke-width="0.9"/>
+  <text x="568.0" y="57" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle" font-weight="bold">architecture.yaml</text>
+  <text x="478" y="71.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">multi_cgra_defaults:</text>
+  <text x="478" y="81.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">  rows: 1, columns: 2</text>
+  <text x="478" y="92.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">cgra_defaults: ...</text>
+  <text x="478" y="102.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#000000" xml:space="preserve">tile_defaults: ...</text>
+  <text x="478" y="113.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">node_overrides:</text>
+  <text x="478" y="123.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">  - cgra_x: 1, cgra_y: 0</text>
+  <text x="478" y="134.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">    node_type: accelerator</text>
+  <text x="478" y="144.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">    accel_kind: im2col</text>
+  <text x="478" y="155.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">    ops: [neura.im2col]</text>
+  <text x="478" y="165.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">    csr_map: {H: 0, W: 1, ...</text>
+  <text x="478" y="176.0" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">      dst_sram_base: 6}</text>
+  <text x="478" y="186.5" font-family="'DejaVu Sans Mono', Menlo, monospace" font-size="7.5" fill="#c51717" xml:space="preserve" font-weight="bold">    data_mode: noc_spm</text>
+  <rect x="682" y="44" width="190" height="172" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="777.0" y="59" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">ArchParser</text>
+  <rect x="690" y="68" width="174" height="42" fill="#ffffff" stroke="#c51717" stroke-width="1.0"/>
+  <text x="777.0" y="81" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle" font-weight="bold">parse_accel_nodes()</text>
+  <text x="777.0" y="93" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.2" fill="#000000" text-anchor="middle">{1: kind, ops, csr_map, data_mode}</text>
+  <text x="777.0" y="103" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.2" fill="#000000" text-anchor="middle">rejects node 0 (host tap, #404)</text>
+  <rect x="690" y="116" width="174" height="42" fill="#ffffff" stroke="#c51717" stroke-width="1.0"/>
+  <text x="777.0" y="129" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle" font-weight="bold">build_node_factories()</text>
+  <text x="777.0" y="141" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.2" fill="#000000" text-anchor="middle">kind → ACCEL_NODE_REGISTRY</text>
+  <text x="777.0" y="151" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.2" fill="#000000" text-anchor="middle">+ register_accel_node(kind, f)</text>
+  <rect x="690" y="164" width="174" height="42" fill="#ffffff" stroke="#c51717" stroke-width="1.0"/>
+  <text x="777.0" y="177" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle" font-weight="bold">parse_cgras()</text>
+  <text x="777.0" y="189" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.2" fill="#000000" text-anchor="middle">accel slots count as (0, 0): facing</text>
+  <text x="777.0" y="199" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.2" fill="#000000" text-anchor="middle">CGRA boundary ports auto-disabled</text>
+  <path d="M 666,130 L 682,130" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)"/>
+  <rect x="516" y="262" width="310" height="56" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="671" y="280" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">MeshMultiCgraTemplateRTL</text>
+  <text x="671" y="296" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">(..., id2node_factory = parser.build_node_factories())</text>
+  <text x="671" y="308" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle">same template as #365, no glue</text>
+  <path d="M 747.0,216 L 736,262" fill="none" stroke="#c51717" stroke-width="0.95" marker-end="url(#a_c51717)"/>
+  <text x="740" y="244" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="end">factories +</text>
+  <text x="740" y="254" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="end">CGRA configs</text>
+  <rect x="516" y="352" width="310" height="70" fill="#ffffff" stroke="#c51717" stroke-width="1.0" stroke-dasharray="3,2"/>
+  <text x="671" y="370" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA-Flow / Neura (MLIR)</text>
+  <text x="671" y="386" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle">can read parse_accel_nodes(): slot, ops, csr_map</text>
+  <text x="671" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle">→ offload neura.im2col, emit CMD_CONFIG writes</text>
+  <text x="671" y="412" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#555555" text-anchor="middle" font-style="italic">(consumer is follow-up work)</text>
+  <path d="M 817.0,216 L 817.0,352" fill="none" stroke="#c51717" stroke-width="0.95" stroke-dasharray="3,2" marker-end="url(#a_c51717)"/>
+  <text x="671.0" y="440" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle" font-style="italic">still passed by the caller: controller2addr_map; dedicated host slots (host_node_ids)</text>
+  <text x="229.0" y="440" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle" font-style="italic">one YAML for CGRAs, accelerator layout lives in Python</text>
+  <text x="450.0" y="478" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">#368: one architecture.yaml describes CGRAs and NoC accelerators; ArchParser turns it into id2node_factory for #365</text>
+</svg>
