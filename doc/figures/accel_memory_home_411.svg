@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 600" width="880" height="600" role="img">
+  <title>NoCAccelWrapperRTL before and after memory-home mode (#411)</title>
+  <desc>Left: on #368 an accelerator node is only a memory master. Its NoCNiRTL drains LOAD/STORE requests, so it has no controller2addr_map entry and borrows a CGRA's SPM over the NoC. Right: with local_spm_words > 0 the node owns an SPM in the global address space; its NI serves Req-class packets and returns CMD_LOAD_RESPONSE, the core's own in-range accesses go to the SPM directly, and the template drives address_lower/upper from controller2addr_map.</desc>
+  <defs>
+<marker id="a_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/></marker>
+<marker id="s_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#000000"/></marker>
+<marker id="a_2b5400" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#2b5400"/></marker>
+<marker id="s_2b5400" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#2b5400"/></marker>
+<marker id="a_c51717" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/></marker>
+<marker id="s_c51717" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#c51717"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <rect x="14" y="26" width="420" height="340" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="224" y="43" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Before (#368): accelerator = memory master only</text>
+  <circle cx="109" cy="330" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="109" y="333" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R0</text>
+  <circle cx="329" cy="330" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="329" y="333" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R1</text>
+  <path d="M 118,330 L 320,330" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <text x="224" y="324" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#555555" text-anchor="middle" font-style="italic">inter-CGRA NoC (Ctrl / Req / Resp VCs)</text>
+  <rect x="34" y="70" width="150" height="120" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="109.0" y="85" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 0</text>
+  <text x="109.0" y="99" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">NoCNiRTL + ControllerRTL</text>
+  <text x="109.0" y="110" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">tiles</text>
+  <rect x="49" y="125" width="120" height="50" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  <text x="109.0" y="140" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">SPM  [0, 31]</text>
+  <text x="109.0" y="154" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">DataMemControllerRTL</text>
+  <path d="M 109,190 L 109,321" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <rect x="229" y="60" width="190" height="245" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="324" y="75" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel 1  (s.accel_1)</text>
+  <path d="M 329,305 L 329,321" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <rect x="239" y="84" width="170" height="52" fill="#ffffff" stroke="#000000" stroke-width="1.1"/>
+  <text x="324.0" y="99" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCNiRTL</text>
+  <text x="324.0" y="113" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">serve_req = False: LOAD / STORE drained</text>
+  <text x="324.0" y="124" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">num_resp_egress = 0</text>
+  <rect x="239" y="144" width="170" height="52" fill="#ffffff" stroke="#000000" stroke-width="1.1"/>
+  <text x="324.0" y="159" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCAccelWrapperRTL</text>
+  <text x="324.0" y="173" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">every ld / st -&gt; NoC</text>
+  <text x="324.0" y="184" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">no SPM</text>
+  <rect x="239" y="204" width="170" height="40" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="324.0" y="219" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">VecAddConst core</text>
+  <text x="324.0" y="233" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">ld / st / done</text>
+  <text x="324" y="262" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">controller2addr_map = {0: [0, 31]}</text>
+  <text x="324" y="276" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle" font-style="italic">no entry for node 1 (#365 assert)</text>
+  <path d="M 229,172 L 169,150" fill="none" stroke="#2b5400" stroke-width="1.6" marker-end="url(#a_2b5400)"/>
+  <text x="204" y="166" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#2b5400" text-anchor="middle" font-weight="bold">ld / st</text>
+  <path d="M 189,100 L 239,100" fill="none" stroke="#c51717" stroke-width="1.2" marker-end="url(#a_c51717)" stroke-dasharray="3,2"/>
+  <path d="M 202,108 L 210,116" fill="none" stroke="#c51717" stroke-width="2"/>
+  <path d="M 202,116 L 210,108" fill="none" stroke="#c51717" stroke-width="2"/>
+  <text x="206" y="95" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">LOAD</text>
+  <text x="206" y="128" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">requester</text>
+  <text x="206" y="138" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">hangs</text>
+  <rect x="446" y="26" width="420" height="340" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="656" y="43" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">After (#411): local_spm_words = 32  -&gt;  memory home</text>
+  <circle cx="541" cy="330" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="541" y="333" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R0</text>
+  <circle cx="761" cy="330" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="761" y="333" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R1</text>
+  <path d="M 550,330 L 752,330" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <text x="656" y="324" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#555555" text-anchor="middle" font-style="italic">inter-CGRA NoC (Ctrl / Req / Resp VCs)</text>
+  <rect x="466" y="70" width="150" height="120" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="541.0" y="85" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 0</text>
+  <text x="541.0" y="99" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">NoCNiRTL + ControllerRTL</text>
+  <text x="541.0" y="110" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">tiles</text>
+  <rect x="481" y="125" width="120" height="50" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  <text x="541.0" y="140" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">SPM  [0, 31]</text>
+  <text x="541.0" y="154" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">DataMemControllerRTL</text>
+  <path d="M 541,190 L 541,321" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <rect x="661" y="60" width="190" height="245" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="756" y="75" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel 1  (s.accel_1)</text>
+  <path d="M 761,305 L 761,321" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <rect x="671" y="84" width="170" height="52" fill="#ffffff" stroke="#c51717" stroke-width="1.6"/>
+  <text x="756.0" y="99" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCNiRTL</text>
+  <text x="756.0" y="113" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">serve_req = True (2-entry Req queue)</text>
+  <text x="756.0" y="124" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">+ Resp egress: CMD_LOAD_RESPONSE</text>
+  <rect x="671" y="144" width="170" height="52" fill="#ffffff" stroke="#000000" stroke-width="1.1"/>
+  <text x="756.0" y="159" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCAccelWrapperRTL</text>
+  <text x="756.0" y="173" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">addr in [lower, upper] ?</text>
+  <text x="756.0" y="184" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">local SPM : NoC</text>
+  <rect x="671" y="204" width="80" height="40" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="711.0" y="219" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">core</text>
+  <text x="711.0" y="233" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">unchanged</text>
+  <rect x="757" y="204" width="84" height="40" fill="#ecffd7" stroke="#c51717" stroke-width="1.6"/>
+  <text x="799.0" y="219" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">SPM [32, 63]</text>
+  <text x="799.0" y="233" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">2R / 1W, NoC first</text>
+  <text x="756" y="262" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">controller2addr_map = {0: [0, 31],</text>
+  <text x="756" y="274" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">1: [32, 63]}</text>
+  <text x="756" y="288" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">template: address_lower / upper //= map[1]</text>
+  <path d="M 621,100 L 671,100" fill="none" stroke="#c51717" stroke-width="1.4" marker-end="url(#a_c51717)"/>
+  <text x="638" y="95" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">LOAD /</text>
+  <text x="638" y="106" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">STORE</text>
+  <path d="M 671,124 L 621,124" fill="none" stroke="#c51717" stroke-width="1.4" marker-end="url(#a_c51717)"/>
+  <text x="638" y="136" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">RESP</text>
+  <path d="M 811,136 L 811,204" fill="none" stroke="#c51717" stroke-width="1.4" marker-end="url(#a_c51717)" marker-start="url(#s_c51717)"/>
+  <path d="M 721,196 L 721,204" fill="none" stroke="#2b5400" stroke-width="1.6" marker-end="url(#a_2b5400)" marker-start="url(#s_2b5400)"/>
+  <path d="M 751,224 L 757,224" fill="none" stroke="#2b5400" stroke-width="1.6" marker-end="url(#a_2b5400)" marker-start="url(#s_2b5400)"/>
+  <text x="731" y="200" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="6" fill="#000000" text-anchor="start"></text>
+  <rect x="14" y="380" width="420" height="150" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
+  <text x="224" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">NoCAccelWrapperRTL / template on #368</text>
+  <text x="26" y="417" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• NI profile: serve_req = False, num_resp_egress = 0</text>
+  <text x="26" y="432" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• LOAD / STORE arriving at the node are drained</text>
+  <text x="26" y="447" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• all accelerator data lives in some CGRA's SPM (noc_spm)</text>
+  <text x="26" y="462" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• template asserts accel ids are not in controller2addr_map</text>
+  <text x="26" y="477" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• ArchParser: data_mode noc_spm only</text>
+  <text x="26" y="492" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• no accelerator can own part of the global address space</text>
+  <rect x="446" y="380" width="420" height="150" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
+  <text x="656" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">With #411 (opt-in; default build unchanged)</text>
+  <text x="458" y="417" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• local_spm_words &gt; 0: RegisterFile SPM + address_lower / upper</text>
+  <text x="458" y="432" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• NI serves Req: LOAD -&gt; CMD_LOAD_RESPONSE (dst = src, tile echoed)</text>
+  <text x="458" y="447" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• core keeps one port set; in-range ld / st hit the SPM locally</text>
+  <text x="458" y="462" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• CMD_COMPLETE also waits for local stores to commit</text>
+  <text x="458" y="477" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• template: accel in map iff serves_mem_req; range size == SPM words</text>
+  <text x="458" y="492" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• ArchParser: data_mode local_spm + spm_words, build_controller2addr_map</text>
+  <text x="458" y="507" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• local_spm_words = 0 → same Verilog as #368 (module hashes aside)</text>
+  <rect x="24" y="542" width="18" height="10" fill="#e8f6ff" stroke="#004455" stroke-width="1.0"/>
+  <text x="48" y="551" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">CGRA</text>
+  <rect x="92" y="542" width="18" height="10" fill="#fffbd7" stroke="#544300" stroke-width="1.0"/>
+  <text x="116" y="551" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">accelerator</text>
+  <rect x="186" y="542" width="18" height="10" fill="#ecffd7" stroke="#2b5400" stroke-width="1.0"/>
+  <text x="210" y="551" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">globally addressable SPM</text>
+  <path d="M 334,547 L 360,547" fill="none" stroke="#c51717" stroke-width="2"/>
+  <text x="366" y="551" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">new or changed in #411</text>
+  <circle cx="492" cy="547" r="7" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="504" y="551" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">3-VC credit mesh router</text>
+  <text x="440" y="582" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">#411: an accelerator node can be a memory home that serves LOAD / STORE for its own address range</text>
+</svg>

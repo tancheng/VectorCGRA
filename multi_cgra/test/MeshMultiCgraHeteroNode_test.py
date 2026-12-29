@@ -139,7 +139,10 @@ class VecAddConstAccelRTL(Component):
 
 
 class VecAddConstNoCNodeRTL(Component):
-  """Pluggable NoC node combining NoCAccelWrapperRTL + VecAddConstAccelRTL."""
+  """Pluggable NoC node combining NoCAccelWrapperRTL + VecAddConstAccelRTL.
+  With local_spm_words > 0 it is a memory-home node (#411): it owns an
+  SPM, serves NoC LOAD/STORE requests, and the template drives its
+  address_lower / address_upper ports."""
 
   def construct(s,
                 InterCgraPktType,
@@ -147,7 +150,8 @@ class VecAddConstNoCNodeRTL(Component):
                 multi_cgra_columns,
                 controller2addr_map,
                 idTo2d_map,
-                num_noc_vcs = 1):
+                num_noc_vcs = 1,
+                local_spm_words = 0):
 
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
     DataType        = CgraPayloadType.get_field_type(kAttrData)
@@ -171,8 +175,18 @@ class VecAddConstNoCNodeRTL(Component):
                                    multi_cgra_columns,
                                    controller2addr_map,
                                    idTo2d_map,
-                                   num_noc_vcs = num_noc_vcs)
+                                   num_noc_vcs = num_noc_vcs,
+                                   local_spm_words = local_spm_words)
     s.accel = VecAddConstAccelRTL(DataAddrType, DataType)
+
+    # Memory-home contract read by MeshMultiCgraTemplateRTL.
+    s.serves_mem_req  = local_spm_words > 0
+    s.local_spm_words = local_spm_words
+    if s.serves_mem_req:
+      s.address_lower = InPort(DataAddrType)
+      s.address_upper = InPort(DataAddrType)
+      s.wrapper.address_lower //= s.address_lower
+      s.wrapper.address_upper //= s.address_upper
 
     s.wrapper.node_id                  //= s.node_id
     if num_noc_vcs == 1:

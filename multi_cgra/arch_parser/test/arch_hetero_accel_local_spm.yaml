@@ -1,0 +1,32 @@
+architecture:
+  name: HeteroMultiCGRAWithMemHomeAccel
+  version: 1.0
+
+multi_cgra_defaults:
+  base_topology: mesh
+  rows: 1
+  columns: 2
+
+cgra_defaults:
+  rows: 2
+  columns: 2
+  configMemSize: 16
+
+tile_defaults:
+  num_registers: 4
+  fu_types: ["add", "mem"]
+
+node_overrides:
+  - cgra_x: 1
+    cgra_y: 0
+    node_type: accelerator
+    accel_kind: vec_add_const
+    csr_map:
+      src: 0
+      dst: 1
+      count: 2
+      add_val: 3
+    # Memory home (#411): the node owns a 32-word SPM in the global
+    # address space and serves LOAD/STORE requests for it.
+    data_mode: local_spm
+    spm_words: 32

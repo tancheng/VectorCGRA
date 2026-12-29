@@ -92,6 +92,8 @@ jobs:
         pytest ../multi_cgra/test/NoCAccelWrapperRTL_test.py ../multi_cgra/test/NoCAccelStream_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Heterogeneous mesh: CGRA + NoC-attached accelerator nodes.
         pytest ../multi_cgra/test/MeshMultiCgraHeteroNode_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # Memory-home NoC accelerators (globally addressable accelerator SPM, #411).
+        pytest ../multi_cgra/test/NoCAccelMemHome_test.py ../multi_cgra/arch_parser/test/AccelArchParser_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # NoC-native im2col reference accelerator.
         pytest ../multi_cgra/test/Im2colNoCNodeRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # TODO: Need to check vector/heterogneous modules exist in the generated Verilog.

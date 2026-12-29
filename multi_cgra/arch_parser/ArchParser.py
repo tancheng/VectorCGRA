@@ -7,6 +7,7 @@ from ...lib.util.common import MAX_TILE_PORTS
 from ...lib.util.cgra.cgra_helper import *
 from ..Im2colNoCNodeRTL import Im2colNoCNodeRTL
 import copy
+import functools
 
 
 # Registry mapping YAML `accel_kind` names to pluggable NoC node factories.
@@ -22,8 +23,18 @@ def register_accel_node(kind: str, factory):
     `factory(NocPktType, rows, cols, controller2addr_map, idTo2d_map,
     num_noc_vcs = N)` and must expose the same NoC interface shape as
     ControllerRTL: scalar recv/send_to_inter_cgra_noc when N == 1, per-VC
-    lists otherwise (see NoCAccelWrapperRTL)."""
+    lists otherwise (see NoCAccelWrapperRTL). A factory used with
+    `data_mode: local_spm` must also accept `local_spm_words = W` and then
+    build a memory-home node (#411; see MeshMultiCgraTemplateRTL)."""
     ACCEL_NODE_REGISTRY[kind] = factory
+
+
+# Where an accelerator node's data lives:
+#   noc_spm   - in other nodes' SPMs, reached over the NoC (memory master
+#               only; the node has no controller2addr_map entry)
+#   local_spm - in its own globally addressable SPM of `spm_words` words
+#               (memory home; the node gets a controller2addr_map entry)
+ACCEL_DATA_MODES = ("noc_spm", "local_spm")
 
 
 class ArchParser:
@@ -50,13 +61,26 @@ class ArchParser:
             node_id = override["cgra_y"] * self.cgra_columns + override["cgra_x"]
             assert node_id != 0, ("Node 0 must be a CGRA: the host bridge taps into "
                                   "node 0's slot (NoCHostTapRTL, #404).")
+            data_mode = override.get("data_mode", "noc_spm")
+            if data_mode not in ACCEL_DATA_MODES:
+                raise ValueError(
+                    f"node {node_id}: data_mode is {data_mode!r}, expected "
+                    f"one of {ACCEL_DATA_MODES}")
+            spm_words = override.get("spm_words")
+            if data_mode == "local_spm" and (
+                    not isinstance(spm_words, int) or spm_words < 2 or
+                    spm_words & (spm_words - 1)):
+                raise ValueError(
+                    f"node {node_id}: data_mode local_spm needs spm_words, a "
+                    f"power of 2 >= 2 (got {spm_words!r})")
             accel_nodes[node_id] = {
                 "cgra_x": override["cgra_x"],
                 "cgra_y": override["cgra_y"],
                 "accel_kind": override["accel_kind"],
                 "ops": override.get("ops", []),
                 "csr_map": override.get("csr_map", {}),
-                "data_mode": override.get("data_mode", "noc_spm"),
+                "data_mode": data_mode,
+                "spm_words": spm_words if data_mode == "local_spm" else 0,
             }
         return accel_nodes
 
@@ -73,8 +97,32 @@ class ArchParser:
                     f"Unknown accel_kind '{kind}' for node {node_id}. "
                     f"Registered kinds: {sorted(registry.keys())}"
                 )
-            factories[node_id] = registry[kind]
+            factory = registry[kind]
+            if spec["data_mode"] == "local_spm":
+                factory = functools.partial(
+                    factory, local_spm_words=spec["spm_words"])
+            factories[node_id] = factory
         return factories
+
+    def build_controller2addr_map(self, words_per_node: int) -> dict:
+        """Returns controller2addr_map for MeshMultiCgraTemplateRTL: every
+        memory-owning slot (each CGRA and each `local_spm` accelerator)
+        owns `words_per_node` words at node_id * words_per_node. NoCNiRTL
+        needs equal region sizes, so a local_spm node's spm_words must
+        equal words_per_node. `noc_spm` accelerators get no entry."""
+        accel_nodes = self.parse_accel_nodes()
+        addr_map = {}
+        for node_id in range(self.num_cgras):
+            spec = accel_nodes.get(node_id)
+            if spec is not None and spec["data_mode"] != "local_spm":
+                continue
+            if spec is not None and spec["spm_words"] != words_per_node:
+                raise ValueError(
+                    f"node {node_id}: spm_words is {spec['spm_words']}, but "
+                    f"every address region has {words_per_node} words")
+            base = node_id * words_per_node
+            addr_map[node_id] = [base, base + words_per_node - 1]
+        return addr_map
 
     def parse_dataSPM(self) -> dict[int, DataSPM]:
         if self.id2shape_map is None:

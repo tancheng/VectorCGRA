@@ -12,6 +12,13 @@ Every mesh slot holds exactly one node, all of them built the same way:
   Accelerator node = NoCNiRTL + accelerator personality (e.g.
                      NoCAccelWrapperRTL around the accelerator RTL)
 
+An accelerator node is a memory master only, unless it declares itself a
+memory home (#411): such a node sets `serves_mem_req = True` and
+`local_spm_words` in its construct and exposes address_lower /
+address_upper InPorts. Only memory-home accelerators may (and must) own
+an entry in controller2addr_map; the template drives their address
+ports from it, like a CGRA's.
+
 Author : Cheng Tan, Yanghui Ou
   Date : Jan 10, 2025; Dec 25, 2026
 """
@@ -89,11 +96,9 @@ class MeshMultiCgraTemplateRTL( Component ):
       'without host_node_ids the host bridge is co-located with CGRA 0 '
       '(NoCHostTapRTL), so node 0 must be a CGRA'
     )
-    stale_map_ids = accel_node_set & set( controller2addr_map )
-    assert not stale_map_ids, (
-      f'controller2addr_map must not contain accelerator slots: '
-      f'{sorted( stale_map_ids )}'
-    )
+    # Accelerator slots in controller2addr_map are checked after the
+    # nodes are built: only a memory-home node (serves_mem_req) may own
+    # an address range (#411).
     # Slots that hold no CGRA (no tile boundary ports to stitch).
     non_cgra_set = host_node_set | accel_node_set
 
@@ -186,6 +191,35 @@ class MeshMultiCgraTemplateRTL( Component ):
       setattr( s, f'accel_{aid}', accel_inst )
       accel_inst.node_id //= aid
       accel_by_id[aid] = accel_inst
+
+    # Memory-home accelerators (#411) own an address range and serve
+    # LOAD/STORE requests for it; all others must stay out of the map,
+    # since a request routed to them would never be answered.
+    mem_home_ids = {
+      aid for aid, node in accel_by_id.items()
+      if getattr( node, 'serves_mem_req', False )
+    }
+    stale_map_ids = ( accel_node_set - mem_home_ids ) & \
+                    set( controller2addr_map )
+    assert not stale_map_ids, (
+      f'controller2addr_map must not contain accelerator slots that do '
+      f'not serve memory requests (serves_mem_req): '
+      f'{sorted( stale_map_ids )}'
+    )
+    unmapped_ids = mem_home_ids - set( controller2addr_map )
+    assert not unmapped_ids, (
+      f'memory-home accelerator slots need a controller2addr_map entry: '
+      f'{sorted( unmapped_ids )}'
+    )
+    for aid in sorted( mem_home_ids ):
+      lo, hi = controller2addr_map[aid][0], controller2addr_map[aid][1]
+      spm_words = accel_by_id[aid].local_spm_words
+      assert hi - lo + 1 == spm_words, (
+        f'accelerator {aid}: controller2addr_map range [{lo}, {hi}] '
+        f'holds {hi - lo + 1} words but its SPM has {spm_words}'
+      )
+      accel_by_id[aid].address_lower //= DataAddrType( lo )
+      accel_by_id[aid].address_upper //= DataAddrType( hi )
 
     # Every non-host node attaches to the mesh the same way.
     noc_node_by_id = { **cgra_by_id, **accel_by_id }
