@@ -39,7 +39,7 @@ from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.cmd_type import (CMD_COMPLETE, CMD_CONFIG, CMD_LAUNCH,
                              CMD_LOAD_REQUEST, CMD_LOAD_RESPONSE,
-                             CMD_STORE_REQUEST)
+                             CMD_STORE_REQUEST, CMD_STREAM_DATA)
 from ...lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                              mk_accel_mem_wr_req, mk_cgra_payload, mk_ctrl,
                              mk_data, mk_inter_cgra_pkt, mk_intra_cgra_pkt)
@@ -78,7 +78,8 @@ class MemHomeHarness(Component):
                 rd_req_msgs = [], expected_rd_resps = [],
                 wr_req_msgs = [], done_msgs = [],
                 rd_delay = 0, wr_delay = 0, done_delay = 0,
-                from_noc_delay = 0):
+                from_noc_delay = 0, expected_stream_msgs = None,
+                stream_sink_delay = 0):
 
     CgraPayloadType = PktType.get_field_type('payload')
     DataType        = CgraPayloadType.get_field_type('data')
@@ -100,8 +101,18 @@ class MemHomeHarness(Component):
     s.sink_rd_resp   = TestSinkRTL(AccelMemRdType, expected_rd_resps)
     s.sink_to_noc    = TestSinkRTL(PktType, expected_to_noc_pkts)
 
+    # expected_stream_msgs is not None: also enable the stream ports (#367),
+    # so the NI's Req ingress is shared by CMD_STREAM_DATA and LOAD/STORE.
+    s.with_stream = expected_stream_msgs is not None
     s.dut = NoCAccelWrapperRTL(PktType, 2, 2, kAddrMap, kIdTo2d,
+                               enable_stream_ports = s.with_stream,
                                local_spm_words = kSpmWords)
+    if s.with_stream:
+      s.src_stream  = TestSrcRTL(DataType, [])
+      s.sink_stream = TestSinkRTL(DataType, expected_stream_msgs,
+                                  initial_delay = stream_sink_delay)
+      s.src_stream.send     //= s.dut.recv_stream_data
+      s.dut.send_stream_data //= s.sink_stream.recv
     s.dut.node_id       //= kNodeId
     s.dut.address_lower //= DataAddrType(kAddrMap[kNodeId][0])
     s.dut.address_upper //= DataAddrType(kAddrMap[kNodeId][1])
@@ -118,7 +129,8 @@ class MemHomeHarness(Component):
   def done(s):
     return (s.src_from_noc.done() and s.src_rd_req.done() and
             s.src_wr_req.done() and s.src_done.done() and
-            s.sink_rd_resp.done() and s.sink_to_noc.done())
+            s.sink_rd_resp.done() and s.sink_to_noc.done() and
+            (not s.with_stream or s.sink_stream.done()))
 
   def line_trace(s):
     return s.dut.line_trace()
@@ -207,6 +219,43 @@ def test_mem_home_local_access_and_complete(cmdline_opts):
       expected_rd_resps = [AccelMemRdType(40, DataType(5, 1)),
                            AccelMemRdType(63, DataType(6, 1))],
   )
+  run_unit(th, cmdline_opts)
+
+
+@pytest.mark.parametrize('stream_sink_delay', [0, 6])
+def test_mem_home_with_stream_ports_shares_req_ingress(cmdline_opts,
+                                                       stream_sink_delay):
+  """Memory-home and stream ports together: CMD_STREAM_DATA goes to
+  send_stream_data, LOAD/STORE are served by the SPM, in arrival order.
+  With a slow stream sink the queued requests behind a token wait for it,
+  and nothing is lost or reordered."""
+  DataType, DataAddrType, CtrlType, PayloadType, PktType = mk_unit_types()
+  from_noc = [
+      mk_req(PktType, PayloadType, CtrlType, CMD_STORE_REQUEST, 0, 33,
+             DataType(7, 1)),
+      mk_req(PktType, PayloadType, CtrlType, CMD_STREAM_DATA, 2, 0,
+             DataType(21, 1)),
+      mk_req(PktType, PayloadType, CtrlType, CMD_LOAD_REQUEST, 0, 33,
+             DataType(), src_tile_id = 4),
+      mk_req(PktType, PayloadType, CtrlType, CMD_STREAM_DATA, 2, 0,
+             DataType(22, 1)),
+      mk_req(PktType, PayloadType, CtrlType, CMD_STORE_REQUEST, 3, 34,
+             DataType(8, 1)),
+      mk_req(PktType, PayloadType, CtrlType, CMD_LOAD_REQUEST, 0, 34,
+             DataType(), src_tile_id = 4),
+  ]
+  expected = [
+      PktType(1, 0, 1, 0, 0, 0, 0, 4, 0, 0, 0,
+              PayloadType(CMD_LOAD_RESPONSE, DataType(7, 1), 33,
+                          CtrlType(), 0, 0)),
+      PktType(1, 0, 1, 0, 0, 0, 0, 4, 0, 0, 0,
+              PayloadType(CMD_LOAD_RESPONSE, DataType(8, 1), 34,
+                          CtrlType(), 0, 0)),
+  ]
+  th = MemHomeHarness(PktType, from_noc, expected,
+                      expected_stream_msgs = [DataType(21, 1),
+                                              DataType(22, 1)],
+                      stream_sink_delay = stream_sink_delay)
   run_unit(th, cmdline_opts)
 
 
