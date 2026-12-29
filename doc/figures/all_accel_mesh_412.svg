@@ -50,7 +50,7 @@
   <text x="224" y="320" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle" font-weight="bold">packet widths = max over CGRA shapes</text>
   <rect x="446" y="26" width="420" height="340" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
   <text x="656" y="43" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">After (#412): every slot is a NoC accelerator</text>
-  <text x="456" y="355" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="start" font-style="italic">MeshMultiCgraTemplateRTL(2x2, max_num_tiles = 4, max_num_rd_tiles = 3)</text>
+  <text x="456" y="355" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="start" font-style="italic">MeshMultiCgraTemplateRTL(2x2): widths default to 4 tiles / 2 read ports</text>
   <path d="M 659,300 L 836,300" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
   <path d="M 659,168 L 836,168" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
   <path d="M 650,291 L 650,177" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
@@ -92,7 +92,7 @@
   <text x="756.0" y="135" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">(1) inputs, (4) results</text>
   <path d="M 450,280 L 486,280" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
   <text x="452" y="275" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="start" font-weight="bold">CPU</text>
-  <text x="656" y="320" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">packet widths = max_num_tiles / max_num_rd_tiles</text>
+  <text x="656" y="320" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">packet widths = max_num_tiles / max_num_rd_tiles (default 4 / 2)</text>
   <rect x="14" y="380" width="420" height="126" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
   <text x="224" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">Template elaboration on #411</text>
   <text x="26" y="417" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• cgra_ids = all − hosts − accels; assert cgra_ids non-empty</text>
@@ -102,7 +102,7 @@
   <text x="26" y="477" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• no mesh of accelerators only, even with memory-home nodes</text>
   <rect x="446" y="380" width="420" height="126" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
   <text x="656" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">Template elaboration with #412</text>
-  <text x="458" y="417" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• no CGRA: widths from max_num_tiles / max_num_rd_tiles (else error)</text>
+  <text x="458" y="417" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• no CGRA: max_num_tiles / max_num_rd_tiles, default 4 / 2</text>
   <text x="458" y="432" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• with CGRAs: widths derived as before; explicit values must match</text>
   <text x="458" y="447" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• CGRA-only logic (CgraTemplateRTL, tile boundaries) skipped cleanly</text>
   <text x="458" y="462" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• tap mode: NoCHostTapRTL wired to noc_node_by_id[0], any node kind</text>
