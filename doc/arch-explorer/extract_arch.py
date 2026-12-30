@@ -55,11 +55,21 @@ BASE_CLASS_FILES = [
 PORT_CONSTRUCTORS = {
     "InPort": ("in", "port"),
     "OutPort": ("out", "port"),
-    "RecvIfcRTL": ("in", "val_rdy_recv"),
-    "ValRdyRecvIfcRTL": ("in", "val_rdy_recv"),
-    "SendIfcRTL": ("out", "val_rdy_send"),
-    "ValRdySendIfcRTL": ("out", "val_rdy_send"),
 }
+
+
+def classify_port_constructor(callee: Optional[str]) -> Optional[Tuple[str, str]]:
+    """Recognize built-in ports and any *RecvIfc* / *SendIfc* interface automatically."""
+    if not callee:
+        return None
+    if callee in PORT_CONSTRUCTORS:
+        return PORT_CONSTRUCTORS[callee]
+    if callee.endswith(("RecvIfcRTL", "RecvIfc")):
+        return ("in", "credit_recv" if "Credit" in callee else "val_rdy_recv")
+    if callee.endswith(("SendIfcRTL", "SendIfc")):
+        return ("out", "credit_send" if "Credit" in callee else "val_rdy_send")
+    return None
+
 
 KNOWN_COMPONENT_CONSTRUCTORS = {
     "RegisterFile",
@@ -76,13 +86,13 @@ KNOWN_COMPONENT_CONSTRUCTORS = {
 
 
 def is_component_callee(callee: Optional[str], extra_classes: Set[str]) -> bool:
-    if not callee or callee in PORT_CONSTRUCTORS or callee in ("Wire", "Bits", "PhysicalDimension"):
+    if not callee or classify_port_constructor(callee) or callee in ("Wire", "Bits", "PhysicalDimension"):
         return False
     return callee.endswith("RTL") or callee in KNOWN_COMPONENT_CONSTRUCTORS or callee in extra_classes
 
 LEVEL_BY_CATEGORY = {
     "multi_cgra": "L0",
-    "noc": "L0",
+    "noc": "L2",
     "cgra": "L1",
     "controller": "L1",
     "tile": "L2",
@@ -92,53 +102,21 @@ LEVEL_BY_CATEGORY = {
     "lib": "L2",
 }
 
+# Only pin modules whose architectural root level differs from their directory
+# (e.g. top-level system wrappers stored under cgra/ or mem/). All shared noc/
+# and mem/ subcomponents automatically inherit their level from the instantiation graph.
 LEVEL_OVERRIDES = {
     "IntegratedCgraWithDmaRTL": "L0",
     "IntegratedIm2ColWithCgraRTL": "L0",
     "DmaEngineRTL": "L0",
     "Im2colEngineRTL": "L0",
-    "NoCAccelWrapperRTL": "L0",
-    "NoCNiRTL": "L0",
-    "NoCHostBridgeRTL": "L0",
-    "NoCHostTapRTL": "L0",
-    "DataMemControllerRTL": "L1",
-    "AddrBankDecoderRTL": "L1",
-    "DataMemRTL": "L1",
-    "DataMemScalableRTL": "L1",
-    "DataMemWrapperRTL": "L1",
-    "LoopControllerRTL": "L1",
-    "GlobalReduceUnitRTL": "L1",
-    "ControllerRTL": "L1",
-    "CrossbarRTL": "L2",
-    "ChannelWithClearRTL": "L2",
-    "LinkOrRTL": "L2",
-    "OrLinkRTL": "L2",
-    "SelectorRTL": "L2",
     "FlexibleFuRTL": "L2",
     "FuOutMuxRTL": "L2",
 }
 
+# Optional additive hints for raster figures (.png) whose filenames do not embed
+# an RTL class name. All .svg figures and named .png figures auto-link via text/name scan.
 FIGURE_MODULE_MAP: Dict[str, List[str]] = {
-    "doc/figures/hetero_mesh_365.svg": ["MeshMultiCgraTemplateRTL", "NoCAccelWrapperRTL", "NoCHostBridgeRTL", "MeshNetworkCreditRTL"],
-    "doc/figures/noc_accel_wrapper_system.svg": ["MeshMultiCgraTemplateRTL", "NoCAccelWrapperRTL", "NoCNiRTL", "NoCHostBridgeRTL"],
-    "doc/figures/noc_cgra_vs_accel_node.svg": ["NoCAccelWrapperRTL", "ControllerRTL", "NoCNiRTL"],
-    "doc/figures/noc_accel_wrapper_refactor.svg": ["NoCAccelWrapperRTL", "NoCNiRTL"],
-    "doc/figures/noc_host_bridge_arch.svg": ["NoCHostBridgeRTL", "NoCHostTapRTL", "MeshMultiCgraTemplateRTL"],
-    "doc/figures/noc_vc_mesh_arch.svg": ["MeshMultiCgraTemplateRTL", "MeshNetworkCreditRTL", "NoCNiRTL"],
-    "doc/figures/controller_refactor.svg": ["ControllerRTL", "NoCNiRTL", "GlobalReduceUnitRTL"],
-    "doc/figures/data_mem_controller_refactor.svg": ["DataMemControllerRTL", "AddrBankDecoderRTL", "DataMemWrapperRTL"],
-    "doc/figures/addr_bank_decoder.svg": ["AddrBankDecoderRTL", "DataMemControllerRTL"],
-    "doc/figures/dma_engine_refactor.svg": ["DmaEngineRTL", "IntegratedCgraWithDmaRTL"],
-    "doc/figures/arch_of_IntegratedCgraWithDmaRTL.png": ["IntegratedCgraWithDmaRTL", "DmaEngineRTL"],
-    "doc/figures/flexible_fu_refactor.svg": ["FlexibleFuRTL", "FuOutMuxRTL"],
-    "doc/figures/fu_out_mux.svg": ["FuOutMuxRTL", "FlexibleFuRTL"],
-    "doc/figures/const_queue_dynamic.svg": ["ConstQueueDynamicRTL"],
-    "doc/figures/register_cluster_refactor.svg": ["RegisterClusterRTL", "RegisterBankRTL", "RegisterLaneRTL"],
-    "doc/figures/tile_unify_refactor.svg": ["TileRTL", "TileWithContextSwitchRTL", "TileWithStreamingLoadRTL"],
-    "doc/figures/loop_control_refactor.svg": ["LoopControlRTL"],
-    "doc/figures/loop_counter_refactor.svg": ["LoopCounterRTL"],
-    "doc/figures/mem_unit_refactor.svg": ["MemUnitRTL", "StreamingMemUnitRTL"],
-    "doc/figures/loop_controller/loop_controller_hierarchy.png": ["LoopControllerRTL"],
     "doc/figures/multi_cgra_coordinate_and_storage_way.png": ["MeshMultiCgraTemplateRTL", "MeshMultiCgraRTL"],
     "doc/figures/preload_data_into_SRAM_banks.png": ["DataMemControllerRTL", "DataMemWrapperRTL"],
     "doc/figures/multi_cgra_weight_stationary_systolic_array.png": ["MeshMultiCgraTemplateRTL"],
@@ -301,9 +279,16 @@ def collect_imports(tree: ast.Module) -> Tuple[Dict[str, str], List[str]]:
 
 
 def unwrap_attr_chain(node: ast.AST, aliases: Dict[str, List[str]]) -> Optional[List[str]]:
-    """Convert AST like `s.controller.cgra_id`, `ctrl.ni.send_ctrl[v]`, or `x if c else x[v]` -> ['controller', 'cgra_id']."""
+    """Convert AST like `s.controller.cgra_id`, `ctrl.ni.send_ctrl[v]`, `getattr(s.recv[i].msg, name)`, or `x if c else x[v]` -> ['controller', 'cgra_id']."""
     if isinstance(node, ast.IfExp):
         return unwrap_attr_chain(node.body, aliases) or unwrap_attr_chain(node.orelse, aliases)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) >= 1
+    ):
+        return unwrap_attr_chain(node.args[0], aliases)
     parts: List[str] = []
     cur = node
     while True:
@@ -489,6 +474,18 @@ def parse_rtl_file(
                     raw_label = safe_unparse(stmt.value.args[1])
                     attr_label = re.sub(r"^[fFrRuUbB]?['\"]|['\"]$", "", raw_label)
                     local_attr_aliases[stmt.value.args[2].id] = [attr_label]
+                # Track `routers.append(router)` so `routers[i].send //= ...` resolves to `router_{i}`
+                if (
+                    isinstance(stmt, ast.Expr)
+                    and isinstance(stmt.value, ast.Call)
+                    and isinstance(stmt.value.func, ast.Attribute)
+                    and stmt.value.func.attr == "append"
+                    and isinstance(stmt.value.func.value, ast.Name)
+                    and len(stmt.value.args) == 1
+                    and isinstance(stmt.value.args[0], ast.Name)
+                    and stmt.value.args[0].id in local_attr_aliases
+                ):
+                    local_attr_aliases[stmt.value.func.value.id] = local_attr_aliases[stmt.value.args[0].id]
 
             # Track `for cid, cgra_inst in cgra_by_id.items():` loop variable aliases
             for stmt in ast.walk(construct_fn):
@@ -516,6 +513,17 @@ def parse_rtl_file(
                     if isinstance(st, ast.AugAssign) and isinstance(st.op, ast.FloorDiv):
                         lhs = unwrap_attr_chain(st.target, aliases)
                         rhs = unwrap_attr_chain(st.value, aliases)
+                        if lhs and rhs:
+                            raw_connections.append((lhs, rhs, st.lineno))
+                    if (
+                        isinstance(st, ast.Expr)
+                        and isinstance(st.value, ast.Call)
+                        and isinstance(st.value.func, ast.Name)
+                        and st.value.func.id == "connect"
+                        and len(st.value.args) == 2
+                    ):
+                        lhs = unwrap_attr_chain(st.value.args[0], aliases)
+                        rhs = unwrap_attr_chain(st.value.args[1], aliases)
                         if lhs and rhs:
                             raw_connections.append((lhs, rhs, st.lineno))
                     for child_list_name in ("body", "orelse"):
@@ -583,8 +591,9 @@ def parse_rtl_file(
                                     callee = "FuList"
                                     is_array = True
 
-                            if callee in PORT_CONSTRUCTORS:
-                                direction, kind = PORT_CONSTRUCTORS[callee]
+                            port_info = classify_port_constructor(callee)
+                            if port_info is not None:
+                                direction, kind = port_info
                                 if attr_name not in seen_ports:
                                     pobj = {
                                         "name": attr_name,
@@ -664,10 +673,21 @@ def parse_rtl_file(
                                 h_aliases[formal.arg] = ach
                         record_conns_in_stmts(hfn.body, h_aliases)
 
-                    # Direct `//=` connections
+                    # Direct `//=` and `connect(a, b)` structural connections
                     if isinstance(stmt, ast.AugAssign) and isinstance(stmt.op, ast.FloorDiv):
                         lhs = unwrap_attr_chain(stmt.target, local_attr_aliases)
                         rhs = unwrap_attr_chain(stmt.value, local_attr_aliases)
+                        if lhs and rhs:
+                            raw_connections.append((lhs, rhs, stmt.lineno))
+                    if (
+                        isinstance(stmt, ast.Expr)
+                        and isinstance(stmt.value, ast.Call)
+                        and isinstance(stmt.value.func, ast.Name)
+                        and stmt.value.func.id == "connect"
+                        and len(stmt.value.args) == 2
+                    ):
+                        lhs = unwrap_attr_chain(stmt.value.args[0], local_attr_aliases)
+                        rhs = unwrap_attr_chain(stmt.value.args[1], local_attr_aliases)
                         if lhs and rhs:
                             raw_connections.append((lhs, rhs, stmt.lineno))
 
@@ -1049,6 +1069,37 @@ def extract_snapshot(repo_root: Path, git_ref: Optional[str] = None) -> Dict[str
     for m in external_modules.values():
         m["used_by"].sort()
 
+    # Automatically infer architectural level (L0/L1/L2/L3) for shared noc/ and mem/
+    # modules from the instantiation hierarchy so newly added modules never require
+    # manual LEVEL_OVERRIDES updates.
+    level_rank = {"L0": 0, "L1": 1, "L2": 2, "L3": 3}
+    rank_level = {0: "L0", 1: "L1", 2: "L2", 3: "L3"}
+    for _ in range(len(modules_by_name) + 1):
+        changed = False
+        for name, mod in modules_by_name.items():
+            if name in LEVEL_OVERRIDES:
+                continue
+            cat = mod["category"]
+            if cat not in ("noc", "mem"):
+                continue
+            parent_ranks = [
+                level_rank[modules_by_name[p]["level"]]
+                for p in mod["used_by"]
+                if p in modules_by_name and modules_by_name[p]["level"] in level_rank
+            ]
+            if not parent_ranks:
+                continue
+            inferred_rank = min(parent_ranks)
+            # Memory modules inside cgra/mem sit at L1 or deeper (never L0 unless pinned).
+            if cat == "mem":
+                inferred_rank = max(inferred_rank, 1)
+            new_level = rank_level[inferred_rank]
+            if mod["level"] != new_level:
+                mod["level"] = new_level
+                changed = True
+        if not changed:
+            break
+
     # Resolve true signal-flow direction (producer -> consumer) for every `//=` connection
     def infer_port_role(owner_mod: Optional[Dict[str, Any]], owner_is_self: bool, port_expr: str) -> Optional[str]:
         base = port_expr.split(".")[0]
@@ -1084,16 +1135,44 @@ def extract_snapshot(repo_root: Path, git_ref: Optional[str] = None) -> Dict[str
             else:
                 c["directed"] = False
 
-    # Scan and attach doc/figures/*.svg and *.png
+    # Scan and auto-attach doc/figures/*.svg and *.png to referenced RTL modules
+    known_mod_names = set(modules_by_name.keys()) | set(external_modules.keys())
+    snake_to_mod: Dict[str, str] = {}
+    for mname in known_mod_names:
+        base = mname[:-3] if mname.endswith("RTL") else mname
+        snake = re.sub(r"(?<!^)(?=[A-Z])", "_", base).lower()
+        if len(snake) >= 5:
+            snake_to_mod[snake] = mname
+
     figures_list = []
     for rel_fig in provider.list_figures():
-        linked_mods = [m for m in FIGURE_MODULE_MAP.get(rel_fig, []) if m in modules_by_name or m in external_modules]
-        title = Path(rel_fig).stem.replace("_", " ").title()
+        linked_set: Set[str] = {m for m in FIGURE_MODULE_MAP.get(rel_fig, []) if m in known_mod_names}
+        ext = Path(rel_fig).suffix.lstrip(".").lower()
+        stem = Path(rel_fig).stem
+        stem_low = stem.lower()
+
+        # 1. Exact RTL class name or whole-token snake_case module name embedded in figure filename
+        for mname in known_mod_names:
+            if re.search(rf"(?<![a-z0-9]){re.escape(mname.lower())}(?![a-z0-9])", stem_low):
+                linked_set.add(mname)
+        for snake, mname in snake_to_mod.items():
+            if re.search(rf"(?<![a-z0-9]){re.escape(snake)}(?![a-z0-9])", stem_low):
+                linked_set.add(mname)
+
+        # 2. For SVG figures, scan embedded text/title/desc for any known RTL module name
+        if ext == "svg":
+            svg_text = provider.read_text(rel_fig) or ""
+            for token in set(re.findall(r"\b[A-Z][A-Za-z0-9_]*RTL\b", svg_text)):
+                if token in known_mod_names:
+                    linked_set.add(token)
+
+        linked_mods = sorted(linked_set)
+        title = stem.replace("_", " ").title()
         fig_obj = {
             "path": rel_fig,
             "rel_from_explorer": "../" + rel_fig[len("doc/"):],
             "title": title,
-            "ext": Path(rel_fig).suffix.lstrip(".").lower(),
+            "ext": ext,
             "modules": linked_mods,
         }
         figures_list.append(fig_obj)
