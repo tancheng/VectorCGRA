@@ -12,6 +12,7 @@ from pymtl3 import *
 from ..basic.Fu import Fu
 from ...lib.opt_type import *
 from pymtl3.passes.backends.verilog import *
+from ...lib.util.data_struct_attr import kAttrPayload
 
 class ExclusiveDivRTL(Fu):
 
@@ -28,8 +29,9 @@ class ExclusiveDivRTL(Fu):
     s.in0 = Wire(FuInType)
     s.in1 = Wire(FuInType)
 
-    # TODO: how to parameterize the bit widths
-    s.div = Div(WIDTH = 32, CYCLE = num_cycles)
+    # Divider width follows the datapath width (e.g., 8/16/32-bit).
+    data_nbits = s.DataType.get_field_type(kAttrPayload).nbits
+    s.div = Div(WIDTH = data_nbits, CYCLE = num_cycles)
 
     idx_nbits = clog2(num_inports)
     s.in0_idx = Wire(idx_nbits)

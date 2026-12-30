@@ -9,6 +9,7 @@ Author : Cheng Tan
   Date : Dec 22, 2024
 """
 
+import pytest
 from pymtl3.passes.backends.verilog import (VerilogVerilatorImportPass)
 from pymtl3.stdlib.test_utils import (run_sim,
                                       config_model_with_cmdline_opts)
@@ -31,6 +32,7 @@ from ...fu.single.RetRTL import RetRTL
 from ...fu.single.SelRTL import SelRTL
 from ...fu.single.ShifterRTL import ShifterRTL
 from ...fu.vector.VectorAdderComboRTL import VectorAdderComboRTL
+from ...fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 from ...fu.vector.VectorMulComboRTL import VectorMulComboRTL
 from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
@@ -658,6 +660,19 @@ def test_heterogeneous_king_mesh_2x2(cmdline_opts):
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
   close_trace_logger()
+
+def test_heterogeneous_global_reduce():
+  th = init_param("KingMesh")
+  th.set_param("top.dut.tile[1].construct", FuList=[AdderRTL, MemUnitRTL, VectorAllReduceRTL])
+  th.elaborate()
+  close_trace_logger()
+  if not th.dut.controller.has_global_reduce:
+    pytest.fail("The controller missed the reduce unit on tile 1")
+  codec = th.dut.ctrl_ring.codec[1]
+  Payload = codec.recv_payload.get_type()
+  body_bits = codec.send_packed.get_type().get_field_type("body").nbits
+  if body_bits < Payload.get_field_type("ctrl").nbits + Payload.get_field_type("data").nbits:
+    pytest.fail("The control ring cannot carry both reduce control and data")
 
 def test_heterogeneous_with_loop_control(cmdline_opts):
   topology = "KingMesh"

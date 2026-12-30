@@ -9,7 +9,7 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
-from pymtl3.passes.PassGroups import *
+from pymtl3.stdlib.test_utils import run_sim
 from ..SelRTL import SelRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
@@ -48,28 +48,7 @@ class TestHarness(Component):
   def line_trace(s):
     return s.dut.line_trace()
 
-def run_sim(test_harness, max_cycles = 20):
-  test_harness.elaborate()
-  test_harness.apply(DefaultPassGroup())
-  test_harness.sim_reset()
-
-  # Run simulation
-  ncycles = 0
-  print()
-  print("{}:{}".format( ncycles, test_harness.line_trace()))
-  while not test_harness.done() and ncycles < max_cycles:
-    test_harness.sim_tick()
-    ncycles += 1
-    print("{}:{}".format( ncycles, test_harness.line_trace()))
-
-  # Check timeout
-  assert ncycles < max_cycles
-
-  test_harness.sim_tick()
-  test_harness.sim_tick()
-  test_harness.sim_tick()
-
-def test_Select():
+def test_Select(cmdline_opts):
   FU = SelRTL
   DataType = mk_data(32, 1)
   PredicateType = mk_predicate(1, 1)
@@ -96,4 +75,4 @@ def test_Select():
                    num_inports, num_outports, data_mem_size,
                    src_data1, src_data2, src_ref0, src_opt,
                    sink_out)
-  run_sim(th)
+  run_sim(th, cmdline_opts, duts = ['dut'])

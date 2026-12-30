@@ -80,3 +80,27 @@ def test_invalid_routes():
     with pytest.raises(ValueError, match=f"{src} -> {dst}"):
       check_injections(dut.recv, 2)
     dut.recv[src].val @= 0
+
+
+@pytest.mark.parametrize("src,invalid,dst", [(2, 3, 1), (0, 1, 2)])
+def test_unreachable_destination(src, invalid, dst, cmdline_opts):
+  Packet = mk_bitstruct("RouteTestPacket", {"dst": mk_bits(2), "vc_id": Bits1})
+  dut = config_model_with_cmdline_opts(HubRingRTL(Packet, 4, 2), cmdline_opts, [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  for port in dut.send:
+    port.rdy @= 1
+  # Two bad offers must not consume the two VC0 credits or block the next packet.
+  received = []
+  for cycle in range(16):
+    dut.recv[src].val @= cycle < 3
+    dut.recv[src].msg @= Packet(invalid if cycle < 2 else dst, 0)
+    dut.sim_eval_combinational()
+    if cycle < 3 and not dut.recv[src].rdy:
+      pytest.fail(f"Injection stalled on cycle {cycle}")
+    for i, port in enumerate(dut.send):
+      if port.val:
+        received.append((i, port.msg.clone()))
+    dut.sim_tick()
+  if received != [(dst, Packet(dst, 0))]:
+    pytest.fail(f"Expected only the valid packet at {dst}, got {received}")

@@ -8,6 +8,8 @@ Author : Cheng Tan
   Date : Jan 8, 2024
 """
 
+import pytest
+
 from pymtl3.passes.backends.verilog import (
     VerilogVerilatorImportPass,
     VerilogPlaceholderPass,
@@ -114,7 +116,7 @@ class TestHarness(Component):
   def line_trace(s):
     return s.dut.line_trace()
 
-def run_sim(test_harness, max_cycles = 200):
+def run_sim(test_harness, max_cycles = 250):
   test_harness.apply(DefaultPassGroup())
   test_harness.sim_reset()
 
@@ -4155,11 +4157,10 @@ def initialize_test_harness(cmdline_opts,
                              a.dst_cgra_x == b.dst_cgra_x and \
                              a.dst_cgra_y == b.dst_cgra_y
 
-  elif test_name == 'test_concurrent_global_reduce':
-    # CGRA 0 and CGRA 1 each run a global ADD reduction (id 0) on tile 0 and a
-    # global MUL reduction (id 1) on tile 2 at the same time. All partials go
-    # to the global reduce unit on CGRA 0, so both reductions are in flight
-    # there together and must not be mixed up.
+  elif test_name in ('test_concurrent_global_reduce', 'test_remote_global_reduce'):
+    # Both participants run ADD on tile 0 and MUL on tile 2. CGRA 0 collects
+    # both reductions even when neither participant is local.
+    participants = (2, 1) if test_name == 'test_remote_global_reduce' else (0, 1)
     data_nbits = 64
     DataType = mk_data(data_nbits, 1)
     DataAddrType = mk_bits(clog2(data_mem_size_global))
@@ -4200,7 +4201,7 @@ def initialize_test_harness(cmdline_opts,
 
     kAddReduceId = 0
     kMulReduceId = 1
-    kNumParticipatingCgras = 2
+    kNumParticipatingCgras = len(participants)
     kCtrlSteps = 4
     ctrl_steps_per_iter = kCtrlSteps
     ctrl_steps_total = kCtrlSteps
@@ -4255,18 +4256,15 @@ def initialize_test_harness(cmdline_opts,
           pkt(CgraPayloadType(CMD_LAUNCH)),
       ]
 
-    # 4 lanes of 16 bits; lane sums are 10 and 26, lane products are 12 and 12.
-    preload_data = [
-                       # src dst                                                     data                                         address
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(0x0004000300020001, 1), data_addr = 0)),
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(0,                  1), data_addr = 1)),
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(0x0001000200030002, 1), data_addr = 2)),
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(1,                  1), data_addr = 3)),
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(0x0008000700060005, 1), data_addr = 32)),
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(0,                  1), data_addr = 33)),
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(0x0002000100020003, 1), data_addr = 34)),
-        IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(1,                  1), data_addr = 35)),
-    ]
+    # Four 16-bit lanes with sums of 10 and 26 and products of 12 and 12.
+    vectors = [(0x0004000300020001, 0, 0x0001000200030002, 1),
+               (0x0008000700060005, 0, 0x0002000100020003, 1)]
+    preload_data = []
+    for cid, values in zip(participants, vectors):
+      base = controller2addr_map[cid][0]
+      for offset, value in enumerate(values):
+        payload = CgraPayloadType(CMD_STORE_REQUEST, data = DataType(value, 1), data_addr = base + offset)
+        preload_data.append(IntraCgraPktType(0, 0, payload = payload))
 
     # Configures the global reduce unit on CGRA 0 before any partial arrives.
     reduce_count_pkts = [
@@ -4275,26 +4273,18 @@ def initialize_test_harness(cmdline_opts,
         IntraCgraPktType(0,  0,  payload = CgraPayloadType(CMD_GLOBAL_REDUCE_COUNT, data = DataType(kNumParticipatingCgras, 1), reduce_id = kMulReduceId)),
     ]
 
-    tile_pkts = [
-        #                   cgra id, cgra x, cgra y, tile, operation,                      reduction id, vector addr, base addr
-        mk_reduce_tile_pkts(0,       0,      0,      0,    OPT_VEC_REDUCE_ADD_BASE_GLOBAL, kAddReduceId, 0,           1),
-        mk_reduce_tile_pkts(0,       0,      0,      2,    OPT_VEC_REDUCE_MUL_BASE_GLOBAL, kMulReduceId, 2,           3),
-        mk_reduce_tile_pkts(1,       1,      0,      0,    OPT_VEC_REDUCE_ADD_BASE_GLOBAL, kAddReduceId, 32,          33),
-        mk_reduce_tile_pkts(1,       1,      0,      2,    OPT_VEC_REDUCE_MUL_BASE_GLOBAL, kMulReduceId, 34,          35),
-    ]
-
     src_ctrl_pkt = preload_data + reduce_count_pkts
-    for pkts in tile_pkts:
-      src_ctrl_pkt.extend(pkts)
+    for cid in participants:
+      x, y = cid % num_cgra_columns, cid // num_cgra_columns
+      base = controller2addr_map[cid][0]
+      src_ctrl_pkt.extend(mk_reduce_tile_pkts(cid, x, y, 0, OPT_VEC_REDUCE_ADD_BASE_GLOBAL, kAddReduceId, base, base + 1))
+      src_ctrl_pkt.extend(mk_reduce_tile_pkts(cid, x, y, 2, OPT_VEC_REDUCE_MUL_BASE_GLOBAL, kMulReduceId, base + 2, base + 3))
 
-    kExpectedAdd = (10 + 26) + 0
-    kExpectedMul = (12 * 12) * 1
     expected_sink_out_pkt = [
-                       # src dst        src cgra dst cgra src x src y dst x dst y
-        IntraCgraPktType(0,  num_tiles, 0,       0,       0,    0,    0,    0,    payload = CgraPayloadType(CMD_COMPLETE, DataType(kExpectedAdd, 1), ctrl = CtrlType(OPT_RET))),
-        IntraCgraPktType(0,  num_tiles, 1,       0,       1,    0,    0,    0,    payload = CgraPayloadType(CMD_COMPLETE, DataType(kExpectedAdd, 1), ctrl = CtrlType(OPT_RET))),
-        IntraCgraPktType(2,  num_tiles, 0,       0,       0,    0,    0,    0,    payload = CgraPayloadType(CMD_COMPLETE, DataType(kExpectedMul, 1), ctrl = CtrlType(OPT_RET))),
-        IntraCgraPktType(2,  num_tiles, 1,       0,       1,    0,    0,    0,    payload = CgraPayloadType(CMD_COMPLETE, DataType(kExpectedMul, 1), ctrl = CtrlType(OPT_RET))),
+        IntraCgraPktType(tile, num_tiles, cid, 0, cid % num_cgra_columns, cid // num_cgra_columns, 0, 0,
+                         payload = CgraPayloadType(CMD_COMPLETE, DataType(result, 1), ctrl = CtrlType(OPT_RET)))
+        for tile, result in ((0, 10 + 26), (2, 12 * 12))
+        for cid in participants
     ]
 
     cmp_func = lambda a, b : a.payload.data == b.payload.data and \
@@ -4531,18 +4521,22 @@ def test_multi_CGRA_fir_vector_global_reduce(cmdline_opts):
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
 
-def test_multi_CGRA_concurrent_global_reduce(cmdline_opts):
-  th = initialize_test_harness(cmdline_opts,
-                               num_cgra_rows = 2,
-                               num_cgra_columns = 2,
-                               num_x_tiles_per_cgra = 2,
-                               num_y_tiles_per_cgra = 2,
-                               num_banks_per_cgra = 2,
-                               data_mem_size_per_bank = 16,
-                               mem_access_is_combinational = True,
-                               test_name = 'test_concurrent_global_reduce')
+@pytest.mark.parametrize("test_name", ["test_concurrent_global_reduce", "test_remote_global_reduce"])
+def test_multi_CGRA_concurrent_global_reduce(cmdline_opts, test_name):
+  th = initialize_test_harness(cmdline_opts, test_name = test_name)
+  if test_name == "test_remote_global_reduce":
+    for cid in (0, 3):
+      for tile in range(4):
+        th.set_param(f"top.dut.cgra[{cid}].tile[{tile}].construct", FuList=[AdderRTL, MemUnitRTL, RetRTL])
 
   th.elaborate()
+  if test_name == "test_remote_global_reduce":
+    collector, worker, _, idle = th.dut.cgra
+    if idle.controller.has_global_reduce:
+      pytest.fail("CGRA 3 should omit its unused reduce unit")
+    if collector.ctrl_ring.codec[0].send_packed.get_type().nbits >= worker.ctrl_ring.codec[0].send_packed.get_type().nbits:
+      pytest.fail("Collecting remote partials should not widen CGRA 0's local ring")
+
   th.dut.set_metadata(VerilogVerilatorImportPass.vl_Wno_list,
                       ['UNSIGNED', 'UNOPTFLAT', 'WIDTH', 'WIDTHCONCAT',
                        'ALWCOMBORDER'])

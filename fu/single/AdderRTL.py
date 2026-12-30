@@ -18,7 +18,7 @@ class AdderRTL(Fu):
 
     super(AdderRTL, s).construct(CtrlPktType, num_inports, num_outports, 1, vector_factor_power)
 
-    s.const_one = s.DataType(1, 1)
+    PayloadType = s.DataType.get_field_type('payload')
     FuInType = mk_bits(clog2(num_inports + 1))
     num_entries = 2
     CountType = mk_bits(clog2(num_entries + 1))
@@ -64,73 +64,32 @@ class AdderRTL(Fu):
         if s.recv_opt.msg.fu_in[1] != 0:
           s.in1 @= zext(s.recv_opt.msg.fu_in[1] - 1, FuInType)
 
-      if s.recv_opt.val:
-        if s.recv_opt.msg.operation == OPT_ADD:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload + s.recv_in[s.in1_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
+      op = s.recv_opt.msg.operation
+      use_const = (op == OPT_ADD_CONST) | (op == OPT_SUB_CONST)
+      subtract = (op == OPT_SUB) | (op == OPT_SUB_CONST)
+      unary = (op == OPT_INC) | (op == OPT_PAS)
+      lhs = s.recv_in[s.in0_idx].msg
+      rhs = s.recv_const.msg if use_const else s.recv_in[s.in1_idx].msg
 
-        elif s.recv_opt.msg.operation == OPT_ADD_CONST:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload + s.recv_const.msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_const.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_const.rdy @= s.send_out[0].rdy
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_const.rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_INC:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload + s.const_one.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_SUB:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload - s.recv_in[s.in1_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_in[s.in1_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_in[s.in1_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_SUB_CONST:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload - s.recv_const.msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.recv_const.msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val & s.recv_const.val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_in[s.in1_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
-        elif s.recv_opt.msg.operation == OPT_PAS:
-          s.send_out[0].msg.payload @= s.recv_in[s.in0_idx].msg.payload
-          s.send_out[0].msg.predicate @= s.recv_in[s.in0_idx].msg.predicate & \
-                                         s.reached_vector_factor
-          s.recv_all_val @= s.recv_in[s.in0_idx].val
-          s.send_out[0].val @= s.recv_all_val
-          s.recv_in[s.in0_idx].rdy @= s.recv_all_val & s.send_out[0].rdy
-          s.recv_opt.rdy @= s.recv_all_val & s.send_out[0].rdy
-
+      # Subtraction adds the complement with carry-in. Increment adds only the carry.
+      addend = ~rhs.payload if subtract else rhs.payload
+      if op == OPT_INC:
+        addend = PayloadType(0)
+      rhs_valid = s.recv_const.val if use_const else s.recv_in[s.in1_idx].val
+      fire = b1(0)
+      if s.recv_opt.val & ((op == OPT_ADD) | use_const | subtract | unary):
+        if op == OPT_PAS:
+          s.send_out[0].msg.payload @= lhs.payload
         else:
-          for j in range(num_outports):
-            s.send_out[j].val @= b1(0)
-          s.recv_opt.rdy @= 0
-          s.recv_in[s.in0_idx].rdy @= 0
-          s.recv_in[s.in1_idx].rdy @= 0
+          s.send_out[0].msg.payload @= lhs.payload + addend + zext(subtract | (op == OPT_INC), PayloadType)
+
+        s.send_out[0].msg.predicate @= lhs.predicate & (unary | rhs.predicate) & s.reached_vector_factor
+        s.recv_all_val @= s.recv_in[s.in0_idx].val & (unary | rhs_valid)
+        s.send_out[0].val @= s.recv_all_val
+        fire = s.recv_all_val & s.send_out[0].rdy
+        s.recv_opt.rdy @= fire
+        s.recv_in[s.in0_idx].rdy @= fire
+        if use_const:
+          s.recv_const.rdy @= fire
+        elif ~unary:
+          s.recv_in[s.in1_idx].rdy @= fire

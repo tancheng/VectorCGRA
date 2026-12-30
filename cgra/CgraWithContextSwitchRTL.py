@@ -9,12 +9,12 @@ Author : Yufei Yang
 from ..controller.ControllerRTL import ControllerRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
-from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
 from ..noc.CtrlRingRTL import CtrlRingRTL
-from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
+from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
+from ..noc.NoCHostTapRTL import NoCHostTapRTL
 from ..tile.TileWithContextSwitchRTL import TileWithContextSwitchRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
@@ -32,7 +32,10 @@ class CgraWithContextSwitchRTL(Component):
                 total_steps, mem_access_is_combinational,
                 FunctionUnit, FuList, cgra_topology,
                 controller2addr_map, idTo2d_map,
-                is_multi_cgra = True):
+                is_multi_cgra = True,
+                num_noc_vcs   = 1,
+                cgra_id       = 0,
+                remote_reduce = False ):
 
     DataType = CgraPayloadType.get_field_type(kAttrData)
     PredicateType = DataType.get_field_type(kAttrPredicate)
@@ -71,10 +74,20 @@ class CgraWithContextSwitchRTL(Component):
            data_mem_size_global)
 
     # Interfaces
-    s.recv_from_cpu_pkt = RecvIfcRTL(CtrlPktType)
-    s.recv_from_inter_cgra_noc = RecvIfcRTL(NocPktType)
-    s.send_to_inter_cgra_noc = SendIfcRTL(NocPktType)
-    s.send_to_cpu_pkt = SendIfcRTL(CtrlPktType)
+    if is_multi_cgra:
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
+        s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
+      else:
+        s.recv_from_inter_cgra_noc = [
+          RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
+        s.send_to_inter_cgra_noc   = [
+          SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
+    else:
+      s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
+      s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
 
     # Interfaces on the boundary of the CGRA.
     s.recv_data_on_boundary_south = [RecvIfcRTL(DataType) for _ in range(width )]
@@ -107,16 +120,21 @@ class CgraWithContextSwitchRTL(Component):
                                       s.num_tiles,
                                       mem_access_is_combinational,
                                       idTo2d_map)
+    # Only local tiles use the ring. Remote partials reach CGRA 0 via the NoC.
+    has_reduce = any(tile.has_global_reduce for tile in s.tile)
+    has_global_reduce = has_reduce or (cgra_id == 0 and remote_reduce)
     s.controller = ControllerRTL(NocPktType,
                                  multi_cgra_rows, multi_cgra_columns,
-                                 s.num_tiles, controller2addr_map, idTo2d_map)
+                                 s.num_tiles, controller2addr_map, idTo2d_map,
+                                 has_global_reduce = has_global_reduce,
+                                 num_noc_vcs = num_noc_vcs)
     # Tie off the controller's im2col ports (no engine attached here).
     s.controller.send_to_im2col_engine_pkt.rdy //= 0
     s.controller.recv_from_im2col_pkt.val      //= 0
     s.controller.recv_from_im2col_pkt.msg      //= CtrlPktType()
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
     s.ctrl_ring = CtrlRingRTL(CtrlPktType, s.num_tiles + 1,
-                              has_reduce=VectorAllReduceRTL in FuList)
+                              has_reduce=has_reduce)
     s.cgra_id = InPort(CgraIdType)
 
     # Address lower and upper bound.
@@ -127,6 +145,7 @@ class CgraWithContextSwitchRTL(Component):
     # Connects the controller id.
     s.controller.cgra_id //= s.cgra_id
     s.data_mem.cgra_id //= s.cgra_id
+    s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
     s.data_mem.address_lower //= s.address_lower
@@ -141,16 +160,43 @@ class CgraWithContextSwitchRTL(Component):
     s.data_mem.send_to_noc_store_pkt //= s.controller.recv_from_tile_store_request_pkt
 
     if is_multi_cgra:
-      s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
-      s.send_to_inter_cgra_noc //= s.controller.send_to_inter_cgra_noc
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
+        s.send_to_inter_cgra_noc   //= s.controller.send_to_inter_cgra_noc
+      else:
+        for v in range( num_noc_vcs ):
+          s.recv_from_inter_cgra_noc[v] //= (
+            s.controller.recv_from_inter_cgra_noc[v]
+          )
+          s.send_to_inter_cgra_noc[v] //= (
+            s.controller.send_to_inter_cgra_noc[v]
+          )
     else:
-      s.bypass_queue = BypassQueueRTL(NocPktType, 1)
-      s.bypass_queue.send //= s.controller.recv_from_inter_cgra_noc
-      s.bypass_queue.recv //= s.controller.send_to_inter_cgra_noc
-
-    # Connects the ctrl interface between CPU and controller.
-    s.recv_from_cpu_pkt //= s.controller.recv_from_cpu_pkt
-    s.send_to_cpu_pkt //=  s.controller.send_to_cpu_pkt
+      s.host_bridge = NoCHostBridgeRTL(
+        NocPktType, multi_cgra_rows, multi_cgra_columns, s.num_tiles,
+        controller2addr_map, idTo2d_map, num_noc_vcs = num_noc_vcs,
+      )
+      s.host_tap    = NoCHostTapRTL(
+        NocPktType, s.num_tiles, multi_cgra_rows, multi_cgra_columns,
+        num_noc_vcs = num_noc_vcs, has_mesh = False,
+      )
+      hb   = s.host_bridge
+      ht   = s.host_tap
+      ctrl = s.controller
+      hb.node_id          //= s.cgra_id
+      s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt
+      s.send_to_cpu_pkt   //= hb.send_to_cpu_pkt
+      if num_noc_vcs == 1:
+        hb.send_to_inter_cgra_noc   //= ht.recv_from_host
+        ht.send_to_host             //= hb.recv_from_inter_cgra_noc
+        ctrl.send_to_inter_cgra_noc //= ht.recv_from_cgra
+        ht.send_to_cgra             //= ctrl.recv_from_inter_cgra_noc
+      else:
+        for v in range( num_noc_vcs ):
+          hb.send_to_inter_cgra_noc[v]   //= ht.recv_from_host[v]
+          ht.send_to_host[v]             //= hb.recv_from_inter_cgra_noc[v]
+          ctrl.send_to_inter_cgra_noc[v] //= ht.recv_from_cgra[v]
+          ht.send_to_cgra[v]             //= ctrl.recv_from_inter_cgra_noc[v]
 
     # Assigns tile id.
     for i in range(s.num_tiles):

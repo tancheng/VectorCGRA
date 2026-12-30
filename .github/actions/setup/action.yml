@@ -13,10 +13,23 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
+    # Every job downloads the same tarball at the same time; raw.githubusercontent
+    # then answers some of them with "503 Backend.max_conn reached". Cache it and
+    # retry transient HTTP errors instead of failing the job.
+    - name: Cache Verilator tarball
+      uses: actions/cache@v4
+      with:
+        path: verilator-travis-4.036.tar.gz
+        key: verilator-travis-4.036
+
     - name: Install Verilator
       shell: bash
       run: |
-        wget https://github.com/tancheng/pymtl-verilator/raw/master/verilator-travis-4.036.tar.gz
+        if [ ! -f verilator-travis-4.036.tar.gz ]; then
+          wget --tries=8 --waitretry=30 --retry-connrefused \
+               --retry-on-http-error=429,500,502,503,504 \
+               https://github.com/tancheng/pymtl-verilator/raw/master/verilator-travis-4.036.tar.gz
+        fi
         tar -C ${HOME} -xzf verilator-travis-4.036.tar.gz
         echo "VERILATOR_ROOT=${HOME}/verilator" >> $GITHUB_ENV
         echo "PYMTL_VERILATOR_INCLUDE_DIR=${HOME}/verilator/share/verilator/include" >> $GITHUB_ENV
@@ -39,7 +52,7 @@ runs:
         pip install py==1.11.0
         pip install wheel
         pip install -U git+https://github.com/pymtl/pymtl3
-        pip install -U git+https://github.com/cornell-brg/pymtl3-net
+        pip install -U git+https://github.com/cornell-brg/pymtl3-net@c7b3d11
         pip install hypothesis
         pip install pytest
         pip install py-markdown-table

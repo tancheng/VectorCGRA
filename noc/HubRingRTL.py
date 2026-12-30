@@ -5,6 +5,7 @@ HubRingRTL.py
 Credit ring for one controller and its workers, independent of CGRA commands.
 The controller sends to workers or itself; workers return to the controller.
 The sparse routers omit all worker-to-worker turns and all transit endpoints.
+Active ports discard unreachable destinations before spending a VC0 credit.
 Simulation harnesses call check_injections before each tick to catch invalid
 offers, including those that would never see ready. Packets need dst and a
 one-bit vc_id. Other fields pass unchanged.
@@ -45,8 +46,18 @@ class HubRingRTL(Component):
       routers[i].send[1] //= routers[next_id].recv[0]
       routers[next_id].send[0] //= routers[i].recv[1]
 
+    # An unreachable packet in a shared FIFO would block the packets behind it.
+    s.unreachable = [Wire(1) for _ in range(controller_id + 1)]
     for i in range(controller_id + 1):
-      s.recv[i] //= s.ingress[i].recv
+      if i != controller_id:
+        s.unreachable[i] //= lambda: s.recv[i].msg.dst != controller_id
+      elif controller_id < (1 << PacketType.get_field_type("dst").nbits) - 1:
+        s.unreachable[i] //= lambda: s.recv[i].msg.dst > controller_id
+      else:
+        s.unreachable[i] //= 0
+      s.ingress[i].recv.msg //= s.recv[i].msg
+      s.ingress[i].recv.val //= lambda: s.recv[i].val & ~s.unreachable[i]
+      s.recv[i].rdy //= lambda: s.ingress[i].recv.rdy | (s.recv[i].val & s.unreachable[i])
       s.ingress[i].send //= routers[i].recv[2]
       routers[i].send[2] //= egress[i].recv
       egress[i].send //= s.send[i]

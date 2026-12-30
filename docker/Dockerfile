@@ -17,7 +17,7 @@ RUN mkdir ${HOME}/cgra \
     && pip install py==1.11.0 \
     && pip install wheel \
     && pip install -U git+https://github.com/pymtl/pymtl3 \
-    && pip install -U git+https://github.com/cornell-brg/pymtl3-net \
+    && pip install -U git+https://github.com/cornell-brg/pymtl3-net@c7b3d11 \
     && pip install hypothesis \
     && pip install pytest \
     && pip install py-markdown-table \

@@ -12,6 +12,9 @@ from ..cgra.CgraRTL import CgraRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.opt_type import *
+from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
+from ..noc.NoCHostTapRTL import NoCHostTapRTL
+from .reduce import has_remote_reduce
 from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
 from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 
@@ -63,6 +66,7 @@ class RingMultiCgraRTL(Component):
     for cgra_id in range(s.num_cgras):
         idTo2d_map[cgra_id] = (cgra_id, 0)
 
+    remote_reduce = has_remote_reduce(s, range(s.num_cgras), lambda cid: [FuList] * num_tiles)
     s.cgra = [CgraRTL(CgraPayloadType,
                       # Constructs the topology as 1d.
                       1, s.num_cgras,
@@ -73,14 +77,37 @@ class RingMultiCgraRTL(Component):
                       num_ctrl, total_steps,
                       mem_access_is_combinational,
                       FunctionUnit, FuList,
-                      "Mesh", controller2addr_map, idTo2d_map)
+                      "Mesh", controller2addr_map, idTo2d_map,
+                      cgra_id = cgra_id, remote_reduce = remote_reduce)
               for cgra_id in range(s.num_cgras)]
 
     # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
     s.ring = RingNetworkRTL(NocPktType, RingPos, s.num_cgras, chl_lat = 0)
 
-    # Connections
-    for i in range(s.num_cgras):
+    # Host bridge co-located at ring terminal 0 via NoCHostTapRTL.
+    s.host_bridge = NoCHostBridgeRTL(
+      NocPktType, 1, s.num_cgras, num_tiles,
+      controller2addr_map, idTo2d_map, num_noc_vcs = 1,
+    )
+    s.host_tap    = NoCHostTapRTL(
+      NocPktType, num_tiles, 1, s.num_cgras,
+      num_noc_vcs = 1, has_mesh = True,
+    )
+    hb = s.host_bridge
+    ht = s.host_tap
+    c0 = s.cgra[0]
+    hb.node_id                //= 0
+    ht.tap_node_id            //= 0
+    s.recv_from_cpu_pkt       //= hb.recv_from_cpu_pkt
+    s.send_to_cpu_pkt         //= hb.send_to_cpu_pkt
+    hb.send_to_inter_cgra_noc //= ht.recv_from_host
+    ht.send_to_host           //= hb.recv_from_inter_cgra_noc
+    c0.send_to_inter_cgra_noc //= ht.recv_from_cgra
+    ht.send_to_cgra           //= c0.recv_from_inter_cgra_noc
+    s.ring.send[0]            //= ht.recv_from_mesh
+    s.ring.recv[0]            //= ht.send_to_mesh
+
+    for i in range( 1, s.num_cgras ):
       s.ring.send[i] //= s.cgra[i].recv_from_inter_cgra_noc
       s.ring.recv[i] //= s.cgra[i].send_to_inter_cgra_noc
 
@@ -92,14 +119,6 @@ class RingMultiCgraRTL(Component):
     for cgra_id in range(s.num_cgras):
       s.cgra[cgra_id].address_lower //= DataAddrType(controller2addr_map[cgra_id][0])
       s.cgra[cgra_id].address_upper //= DataAddrType(controller2addr_map[cgra_id][1])
-
-    s.recv_from_cpu_pkt //= s.cgra[0].recv_from_cpu_pkt
-    s.send_to_cpu_pkt //= s.cgra[0].send_to_cpu_pkt
-
-    for i in range(1, s.num_cgras):
-      s.cgra[i].recv_from_cpu_pkt.val //= 0
-      s.cgra[i].recv_from_cpu_pkt.msg //= CtrlPktType()
-      s.cgra[i].send_to_cpu_pkt.rdy //= 0
 
     # Connects the tiles on the boundary of each two ajacent CGRAs.
     for cgra_row in range(cgra_rows):
