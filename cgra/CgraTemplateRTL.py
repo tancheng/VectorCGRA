@@ -9,10 +9,11 @@ Author : Cheng Tan
 from ..controller.ControllerRTL import ControllerRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
-from ..lib.basic.val_rdy.queues import BypassQueueRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
+from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
+from ..noc.NoCHostTapRTL import NoCHostTapRTL
 from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
 from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 from ..tile.TileRTL import TileRTL
@@ -35,6 +36,7 @@ from ..fu.single.LoopControlRTL import LoopControlRTL
 from ..fu.single.ConstRTL import ConstRTL
 from ..fu.float.FpAddRTL import FpAddRTL
 from ..fu.float.FpMulRTL import FpMulRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 fu_map = {
   "add": AdderRTL,
@@ -79,14 +81,16 @@ class CgraTemplateRTL(Component):
                 total_steps, mem_access_is_combinational,
                 FunctionUnit, FuList, TileList, LinkList,
                 dataSPM, controller2addr_map, idTo2d_map,
-                is_multi_cgra = True, cgra_id = 0,
+                is_multi_cgra              = True,
+                cgra_id                    = 0,
                 provided_max_per_cgra_rows = None,
                 provided_max_per_cgra_cols = None,
-                provided_max_num_rd_tiles = None,
-                provided_max_num_wr_tiles = None,
-                has_dma_ports = False,
-                DmaDataType = mk_dma_data(),
-                DmaCmdType = mk_dma_cmd()):
+                provided_max_num_rd_tiles  = None,
+                provided_max_num_wr_tiles  = None,
+                has_dma_ports              = False,
+                DmaDataType                = mk_dma_data(),
+                DmaCmdType                 = mk_dma_cmd(),
+                num_noc_vcs                = 1 ):
     """
     provided_max_per_cgra_rows: the row number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
     provided_max_per_cgra_cols: the column number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
@@ -141,10 +145,20 @@ class CgraTemplateRTL(Component):
            data_mem_size_global)
 
     # Interfaces
-    s.recv_from_cpu_pkt = RecvIfcRTL(CtrlPktType)
-    s.send_to_cpu_pkt = SendIfcRTL(CtrlPktType)
-    s.recv_from_inter_cgra_noc = RecvIfcRTL(NocPktType)
-    s.send_to_inter_cgra_noc = SendIfcRTL(NocPktType)
+    if is_multi_cgra:
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
+        s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
+      else:
+        s.recv_from_inter_cgra_noc = [
+          RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
+        s.send_to_inter_cgra_noc   = [
+          SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
+        ]
+    else:
+      s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
+      s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
 
     # Optional DMA engine-facing ports. The controller owns command decode and
     # forwards DMA SPM access to the data memory.
@@ -199,12 +213,20 @@ class CgraTemplateRTL(Component):
                                       DmaCmdType,
                                       DmaDataType)
     s.cgra_id = InPort(CgraIdType)
+    # Only VectorAllReduceRTL sends global-reduce packets; without it in
+    # any tile the controller leaves its reduce unit out.
+    has_global_reduce = any(
+      isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL)
+      for i in range(s.num_tiles)
+      for fu in map_fu2rtl(TileList[i].getAllValidFuTypes()))
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   max_num_tiles, controller2addr_map, idTo2d_map,
                                   has_dma_ports,
                                   DmaDataType,
-                                  DmaCmdType)
+                                  DmaCmdType,
+                                  has_global_reduce = has_global_reduce,
+                                  num_noc_vcs = num_noc_vcs)
     # Connects controller id.
     s.controller.cgra_id //= s.cgra_id
     # Tie off the controller's im2col ports (no engine attached here).
@@ -221,6 +243,7 @@ class CgraTemplateRTL(Component):
 
     # Connections data mem cgra ID.
     s.data_mem.cgra_id //= s.cgra_id
+    s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
     s.data_mem.address_lower //= s.address_lower
@@ -261,16 +284,43 @@ class CgraTemplateRTL(Component):
     s.data_mem.send_to_noc_store_pkt //= s.controller.recv_from_tile_store_request_pkt
 
     if is_multi_cgra:
-      s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
-      s.send_to_inter_cgra_noc //= s.controller.send_to_inter_cgra_noc
+      if num_noc_vcs == 1:
+        s.recv_from_inter_cgra_noc //= s.controller.recv_from_inter_cgra_noc
+        s.send_to_inter_cgra_noc   //= s.controller.send_to_inter_cgra_noc
+      else:
+        for v in range( num_noc_vcs ):
+          s.recv_from_inter_cgra_noc[v] //= (
+            s.controller.recv_from_inter_cgra_noc[v]
+          )
+          s.send_to_inter_cgra_noc[v] //= (
+            s.controller.send_to_inter_cgra_noc[v]
+          )
     else:
-      s.bypass_queue = BypassQueueRTL(NocPktType, 1)
-      s.bypass_queue.send //= s.controller.recv_from_inter_cgra_noc
-      s.bypass_queue.recv //= s.controller.send_to_inter_cgra_noc
-
-    # Connects the ctrl interface between CPU and controller.
-    s.recv_from_cpu_pkt //= s.controller.recv_from_cpu_pkt
-    s.send_to_cpu_pkt //= s.controller.send_to_cpu_pkt
+      s.host_bridge = NoCHostBridgeRTL(
+        NocPktType, multi_cgra_rows, multi_cgra_columns, max_num_tiles,
+        controller2addr_map, idTo2d_map, num_noc_vcs = num_noc_vcs,
+      )
+      s.host_tap    = NoCHostTapRTL(
+        NocPktType, max_num_tiles, multi_cgra_rows, multi_cgra_columns,
+        num_noc_vcs = num_noc_vcs, has_mesh = False,
+      )
+      hb   = s.host_bridge
+      ht   = s.host_tap
+      ctrl = s.controller
+      hb.node_id          //= s.cgra_id
+      s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt
+      s.send_to_cpu_pkt   //= hb.send_to_cpu_pkt
+      if num_noc_vcs == 1:
+        hb.send_to_inter_cgra_noc   //= ht.recv_from_host
+        ht.send_to_host             //= hb.recv_from_inter_cgra_noc
+        ctrl.send_to_inter_cgra_noc //= ht.recv_from_cgra
+        ht.send_to_cgra             //= ctrl.recv_from_inter_cgra_noc
+      else:
+        for v in range( num_noc_vcs ):
+          hb.send_to_inter_cgra_noc[v]   //= ht.recv_from_host[v]
+          ht.send_to_host[v]             //= hb.recv_from_inter_cgra_noc[v]
+          ctrl.send_to_inter_cgra_noc[v] //= ht.recv_from_cgra[v]
+          ht.send_to_cgra[v]             //= ctrl.recv_from_inter_cgra_noc[v]
 
     # Assigns tile id.
     for i in range(s.num_tiles):
@@ -295,6 +345,8 @@ class CgraTemplateRTL(Component):
     # to avoid PyMTL3 MultiWriterError.
     recv_data_grounded_for_from_mem = set()
     send_data_rdy_grounded_for_to_mem = set()
+    connected_rd_mem_ports = set()
+    connected_wr_mem_ports = set()
 
     for link in LinkList:
 
@@ -304,6 +356,7 @@ class CgraTemplateRTL(Component):
         if not link.disabled:
           s.data_mem.recv_raddr[memPort] //= s.tile[dstTileIndex].to_mem_raddr
           s.data_mem.send_rdata[memPort] //= s.tile[dstTileIndex].from_mem_rdata
+          connected_rd_mem_ports.add(memPort)
 
         # Grounds the generic routing port since it is unused for memory links when in single-CGRA mode.
         # NOTE `recv_data` is used to receive data between multiple CGRAs.
@@ -319,6 +372,7 @@ class CgraTemplateRTL(Component):
         if not link.disabled:
           s.tile[srcTileIndex].to_mem_waddr //= s.data_mem.recv_waddr[memPort]
           s.tile[srcTileIndex].to_mem_wdata //= s.data_mem.recv_wdata[memPort]
+          connected_wr_mem_ports.add(memPort)
 
         # Grounds the generic routing port ready signal when in single-CGRA mode.
         # NOTE `send_data` is used to send data between multiple CGRAs.
@@ -332,6 +386,20 @@ class CgraTemplateRTL(Component):
         dstTileIndex = link.dstTile.getIndex(TileList)
         if not link.disabled:
           s.tile[srcTileIndex].send_data[link.srcPort] //= s.tile[dstTileIndex].recv_data[link.dstPort]
+
+    # Grounds unused data_mem tile ports (disabled links or heterogeneous
+    # CGRAs with fewer local memory tiles than max_num_{rd,wr}_tiles).
+    for mem_port in range(max_num_rd_tiles):
+      if mem_port not in connected_rd_mem_ports:
+        s.data_mem.recv_raddr[mem_port].val //= 0
+        s.data_mem.recv_raddr[mem_port].msg //= DataAddrType(0)
+        s.data_mem.send_rdata[mem_port].rdy //= 0
+    for mem_port in range(max_num_wr_tiles):
+      if mem_port not in connected_wr_mem_ports:
+        s.data_mem.recv_waddr[mem_port].val //= 0
+        s.data_mem.recv_waddr[mem_port].msg //= DataAddrType(0)
+        s.data_mem.recv_wdata[mem_port].val //= 0
+        s.data_mem.recv_wdata[mem_port].msg //= DataType()
 
     # (cgra_idx_x, cgra_idx_y) is the coordinate of the current cgra in multi-cgra(Cartesian coordinate system).
     """
@@ -360,12 +428,18 @@ class CgraTemplateRTL(Component):
       for tile_idx_y in range(per_cgra_rows):
         for tile_idx_x in range(per_cgra_columns):
           tile_id = tile_idx_y * per_cgra_columns + tile_idx_x
-          # Only connects if the port is valid
+
+          # Connect valid boundary ports; tie off unused boundary outputs.
           if tile_idx_y == per_cgra_rows - 1:
             if PORT_INDEX_NORTH not in TileList[tile_id].getInvalidOutPorts():
               s.tile[tile_id].send_data[PORT_INDEX_NORTH] //= s.send_data_on_boundary_north[tile_idx_x]
+            else:
+              s.send_data_on_boundary_north[tile_idx_x].val //= 0
+              s.send_data_on_boundary_north[tile_idx_x].msg //= DataType(0, 0)
             if PORT_INDEX_NORTH not in TileList[tile_id].getInvalidInPorts():
               s.tile[tile_id].recv_data[PORT_INDEX_NORTH] //= s.recv_data_on_boundary_north[tile_idx_x]
+            else:
+              s.recv_data_on_boundary_north[tile_idx_x].rdy //= 0
 
           if tile_idx_y == 0:
             # Corner case: In multi-cgra, for each row of CGRAs except the bottom row,
@@ -379,6 +453,10 @@ class CgraTemplateRTL(Component):
               s.tile[tile_id].recv_data[PORT_INDEX_SOUTH].val //= 0
               s.tile[tile_id].recv_data[PORT_INDEX_SOUTH].msg //= DataType(0, 0)
 
+              s.send_data_on_boundary_south[tile_idx_x].val //= 0
+              s.send_data_on_boundary_south[tile_idx_x].msg //= DataType(0, 0)
+              s.recv_data_on_boundary_south[tile_idx_x].rdy //= 0
+
           if tile_idx_x == 0:
             # Corner case: In multi-cgra, for each column of CGRAs except the first column,
             # the west port of the first column tiles must be connected to the adjacent/west cgra.
@@ -390,12 +468,20 @@ class CgraTemplateRTL(Component):
               s.tile[tile_id].send_data[PORT_INDEX_WEST].rdy //= 0
               s.tile[tile_id].recv_data[PORT_INDEX_WEST].val //= 0
               s.tile[tile_id].recv_data[PORT_INDEX_WEST].msg //= DataType(0, 0)
+              s.send_data_on_boundary_west[tile_idx_y].val   //= 0
+              s.send_data_on_boundary_west[tile_idx_y].msg   //= DataType(0, 0)
+              s.recv_data_on_boundary_west[tile_idx_y].rdy   //= 0
 
           if tile_idx_x == per_cgra_columns - 1:
             if PORT_INDEX_EAST not in TileList[tile_id].getInvalidOutPorts():
               s.tile[tile_id].send_data[PORT_INDEX_EAST] //= s.send_data_on_boundary_east[tile_idx_y]
+            else:
+              s.send_data_on_boundary_east[tile_idx_y].val //= 0
+              s.send_data_on_boundary_east[tile_idx_y].msg //= DataType(0, 0)
             if PORT_INDEX_EAST not in TileList[tile_id].getInvalidInPorts():
               s.tile[tile_id].recv_data[PORT_INDEX_EAST] //= s.recv_data_on_boundary_east[tile_idx_y]
+            else:
+              s.recv_data_on_boundary_east[tile_idx_y].rdy //= 0
 
     for tile_idx_y in range(per_cgra_rows):
       for tile_idx_x in range(per_cgra_columns):

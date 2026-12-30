@@ -14,8 +14,20 @@ from pymtl3 import *
 
 # Total number of commands that are supported/recognized by controller.
 # Needs to be updated once more commands are added/supported.
-NUM_CMDS = 59
+NUM_CMDS = 60
 
+# Commands are interpreted by the DESTINATION node, so the same opcode may
+# carry node-specific payload semantics. In particular CMD_CONFIG and
+# CMD_LAUNCH are shared by CGRA nodes and NoC-attached accelerators
+# (NoCAccelWrapperRTL); which one a packet targets is determined by its
+# destination node id (see the node registry in multi_cgra/arch_parser):
+#   - CGRA node:        CMD_CONFIG writes a ctrl word (payload.ctrl) into the
+#                       dst tile's ctrl memory at payload.ctrl_addr;
+#                       CMD_LAUNCH starts the dst tile.
+#   - Accelerator node: CMD_CONFIG writes CSR[payload.data_addr] =
+#                       payload.data; CMD_LAUNCH starts the accelerator.
+# Intermediate controllers only forward by destination and must not
+# reinterpret these opcodes.
 CMD_LAUNCH                           = 0
 CMD_PAUSE                            = 1
 CMD_TERMINATE                        = 2
@@ -91,6 +103,9 @@ CMD_IM2COL_KW                        = 56  # config: kernel width kW           (
 CMD_IM2COL_LOG2_STRIDE               = 57  # config: log2(stride)              (data)
 CMD_IM2COL_DST_SRAM_BASE             = 58  # config: output base in CGRA SRAM  (data_addr)
 
+# Direct node-to-node streaming between NoC-attached accelerators.
+CMD_STREAM_DATA                      = 59  # Node -> Node (Req class): zero-copy stream data token
+
 CMD_SYMBOL_DICT = {
   CMD_LAUNCH:                           "(LAUNCH_KERNEL)",
   CMD_PAUSE:                            "(PAUSE_EXECUTION)",
@@ -151,5 +166,6 @@ CMD_SYMBOL_DICT = {
   CMD_IM2COL_KW:                        "(IM2COL_KW)",
   CMD_IM2COL_LOG2_STRIDE:               "(IM2COL_LOG2_STRIDE)",
   CMD_IM2COL_DST_SRAM_BASE:             "(IM2COL_DST_SRAM_BASE)",
+  CMD_STREAM_DATA:                      "(STREAM_DATA)",
 }
 

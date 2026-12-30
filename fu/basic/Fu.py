@@ -17,7 +17,7 @@ from ...lib.opt_type import *
 
 class Fu(Component):
 
-  def construct(s, CtrlPktType, num_inports, num_outports, latency = 1, vector_factor_power = 0, custom_vector_control = False):
+  def construct(s, CtrlPktType, num_inports, num_outports, latency = 1, vector_factor_power = 0):
 
     # Constants.
     num_entries = 2
@@ -65,11 +65,10 @@ class Fu(Component):
 
     # Connections.
     s.vector_factor_power //= vector_factor_power
+    # A step counts one control slot. Reset discards a partial vector.
     s.vector_step = Wire(1)
     s.vector_reset = Wire(1)
-    if not custom_vector_control:
-      s.vector_step //= s.recv_opt.val
-      s.vector_reset //= s.reset
+    s.connect_vector_control()
 
     @update
     def update_mem():
@@ -100,13 +99,16 @@ class Fu(Component):
     def update_vector_factor_counter():
       if s.vector_reset:
         s.vector_factor_counter <<= 0
-      else:
-        if s.vector_step:
-          if s.recv_opt.msg.is_last_ctrl & \
-             ~s.reached_vector_factor:
-            s.vector_factor_counter <<= s.next_vector_count
-          elif s.recv_opt.msg.is_last_ctrl & s.reached_vector_factor:
-            s.vector_factor_counter <<= 0
+      elif s.vector_step & s.recv_opt.msg.is_last_ctrl:
+        if s.reached_vector_factor:
+          s.vector_factor_counter <<= 0
+        else:
+          s.vector_factor_counter <<= s.next_vector_count
+
+  def connect_vector_control(s):
+    # Track every valid control slot, including vector boundaries owned by other FUs.
+    s.vector_step //= s.recv_opt.val
+    s.vector_reset //= s.reset
 
   def line_trace(s):
     opt_str = " #"

@@ -15,7 +15,14 @@ from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.messages import *
 from ...lib.opt_type import *
-from ...lib.util.common import DMA_MVIN, DMA_MVOUT
+from ...lib.util.common import (
+  DMA_MVIN,
+  DMA_MVOUT,
+  NOC_NUM_VCS,
+  kVcCtrl,
+  kVcReq,
+  kVcResp,
+)
 from ...lib.util.data_struct_attr import (
   kAttrDmaTag, kAttrSpmAddr, kAttrSpmData,
 )
@@ -89,10 +96,7 @@ class TestHarness(Component):
     s.src_from_noc.send //= s.dut.recv_from_inter_cgra_noc
     s.dut.send_to_inter_cgra_noc //= s.sink_to_noc.recv
 
-    s.dut.recv_from_cpu_pkt.val //= 0
-    s.dut.recv_from_cpu_pkt.msg //= CpuPktType()
     s.dut.send_to_ctrl_ring_pkt.rdy //= 0
-    s.dut.send_to_cpu_pkt.rdy //= 0
     s.dut.recv_from_ctrl_ring_pkt.val //= 0
     s.dut.recv_from_ctrl_ring_pkt.msg //= CpuPktType()
     # Im2col engine ports are unused in this test.
@@ -254,19 +258,21 @@ from_noc_pkts = [
 
 ]
 
+# 1-VC round-robin order reflects NoCNiRTL's class-grouped egress inputs
+# ([ctrl, req(ld_req, st_req, cpu_req), resp(ld_resp, reduce)]).
 expected_to_noc_pkts = [
                    # src  dst src_x src_y dst_x dst_y src_tile dst_tile opq vc                 cmd
     InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_REQUEST,  data = DataType(0,   0), data_addr = 1)),
-    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(11,  1), data_addr = 11)),
     InterCgraPktType(0,   2,  0,    0,    2,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_STORE_REQUEST, data = DataType(110, 1), data_addr = 11)),
+    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(11,  1), data_addr = 11)),
 
     InterCgraPktType(0,   2,  0,    0,    2,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_REQUEST,  data = DataType(0,   0), data_addr = 8)),
-    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(14,  1), data_addr = 14)),
     InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_STORE_REQUEST, data = DataType(300, 1), data_addr = 3)),
+    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(14,  1), data_addr = 14)),
 
     InterCgraPktType(0,   3,  0,    0,    3,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_REQUEST,  data = DataType(0,   0), data_addr = 13)),
-    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(12,  1), data_addr = 12)),
     InterCgraPktType(0,   3,  0,    0,    3,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_STORE_REQUEST, data = DataType(150, 1), data_addr = 15)),
+    InterCgraPktType(0,   0,  0,    0,    0,    0,    0,       0,    0, 0,  0, CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(12,  1), data_addr = 12)),
 ]
 
 def test_simple(cmdline_opts):
@@ -322,88 +328,125 @@ def test_global_reduce_mul(cmdline_opts):
 
 
 #-------------------------------------------------------------------------
-# DMA done vs. NoC packets colliding on send_to_cpu_pkt_queue
+# Remote DMA completion over NoC Resp VC (simultaneous with tile resp)
 #-------------------------------------------------------------------------
+# Issues DMA config + MVIN from a remote host node over the NoC, then
+# fires dma_done and a tile load response in the same cycle; both must
+# exit over the NoC Resp VC without dropping either packet, with
+# CMD_DMA_DONE addressed to the originating host and preserving opaque.
 
-class DmaCollisionTestHarness(Component):
-  '''Drives dma_done and NoC packets that target the CPU in the same
-  cycle; every one of them must reach send_to_cpu_pkt.'''
+class DmaDoneRespTestHarness( Component ):
 
-  def construct(s, from_noc_pkts, dma_done_msgs, expected_cpu_pkts):
-    DmaDoneType = mk_dma_done(mk_dma_cmd().get_field_type(kAttrDmaTag).nbits)
+  def construct( s, noc_ctrl_in_pkts, tile_ld_resp_pkts,
+                 dma_done_msgs, exp_noc_resp_pkts,
+                 num_noc_vcs = NOC_NUM_VCS ):
+    DmaCmdType  = mk_dma_cmd()
+    DmaDoneType = mk_dma_done( DmaCmdType.get_field_type( kAttrDmaTag ).nbits )
 
-    s.src_from_noc  = TestSrcRTL(InterCgraPktType, from_noc_pkts)
-    s.src_dma_done  = TestSrcRTL(DmaDoneType, dma_done_msgs)
-    cmp_fn = lambda a, b : a.payload.cmd == b.payload.cmd and \
-                           a.payload.data == b.payload.data
-    s.sink_to_cpu   = TestSinkRTL(IntraCgraPktType, expected_cpu_pkts,
-                                  cmp_fn = cmp_fn)
+    s.num_noc_vcs  = num_noc_vcs
+    s.src_noc_ctrl = TestSrcRTL( InterCgraPktType, noc_ctrl_in_pkts )
+    s.src_ld_resp  = TestSrcRTL( InterCgraPktType, tile_ld_resp_pkts,
+                                 initial_delay = 10 )
+    s.src_dma_done = TestSrcRTL( DmaDoneType, dma_done_msgs,
+                                 initial_delay = 10 )
+    cmp_fn = (
+      lambda a, b:
+        a.dst == b.dst and a.dst_x == b.dst_x and a.dst_y == b.dst_y and
+        a.opaque == b.opaque and
+        a.payload.cmd == b.payload.cmd and
+        a.payload.data == b.payload.data
+    )
+    s.sink_noc_resp = TestSinkRTL( InterCgraPktType, exp_noc_resp_pkts,
+                                   cmp_fn = cmp_fn )
 
-    s.dut = ControllerRTL(InterCgraPktType,
-                          num_cgra_rows,
-                          num_cgra_columns,
-                          num_tiles,
-                          controller2addr_map,
-                          idTo2d_map,
-                          has_dma_ports = True)
+    s.dut = ControllerRTL( InterCgraPktType,
+                           num_cgra_rows,
+                           num_cgra_columns,
+                           num_tiles,
+                           controller2addr_map,
+                           idTo2d_map,
+                           has_dma_ports = True,
+                           num_noc_vcs   = num_noc_vcs )
 
-    s.dut.cgra_id //= cgra_id
-    s.src_from_noc.send //= s.dut.recv_from_inter_cgra_noc
+    s.dut.cgra_id       //= cgra_id
+    s.src_ld_resp.send  //= s.dut.recv_from_tile_load_response_pkt
     s.src_dma_done.send //= s.dut.dma_done
-    s.dut.send_to_cpu_pkt //= s.sink_to_cpu.recv
+    s.dut.dma_cmd.rdy   //= 1
 
-    # Everything else is quiescent.
-    for ifc in [s.dut.recv_from_tile_load_request_pkt,
-                s.dut.recv_from_tile_load_response_pkt,
-                s.dut.recv_from_tile_store_request_pkt,
-                s.dut.recv_from_cpu_pkt,
-                s.dut.recv_from_ctrl_ring_pkt,
-                s.dut.recv_from_im2col_pkt,
-                s.dut.recv_from_dma_spm_wr_req,
-                s.dut.recv_from_dma_spm_rd_req,
-                s.dut.recv_from_sram_load_response]:
+    if num_noc_vcs == 1:
+      s.src_noc_ctrl.send          //= s.dut.recv_from_inter_cgra_noc
+      s.dut.send_to_inter_cgra_noc //= s.sink_noc_resp.recv
+    else:
+      noc_in  = s.dut.recv_from_inter_cgra_noc
+      noc_out = s.dut.send_to_inter_cgra_noc
+      s.src_noc_ctrl.send  //= noc_in[kVcCtrl]
+      noc_in[kVcReq].val   //= 0
+      noc_in[kVcReq].msg   //= InterCgraPktType()
+      noc_in[kVcResp].val  //= 0
+      noc_in[kVcResp].msg  //= InterCgraPktType()
+      noc_out[kVcCtrl].rdy //= 1
+      noc_out[kVcReq].rdy  //= 1
+      noc_out[kVcResp]     //= s.sink_noc_resp.recv
+
+    for ifc in [ s.dut.recv_from_tile_load_request_pkt,
+                 s.dut.recv_from_tile_store_request_pkt,
+                 s.dut.recv_from_ctrl_ring_pkt,
+                 s.dut.recv_from_im2col_pkt,
+                 s.dut.recv_from_dma_spm_wr_req,
+                 s.dut.recv_from_dma_spm_rd_req,
+                 s.dut.recv_from_sram_load_response ]:
       ifc.val //= 0
       ifc.msg //= ifc.msg.get_type()()
-    for ifc in [s.dut.send_to_inter_cgra_noc,
-                s.dut.send_to_ctrl_ring_pkt,
-                s.dut.send_to_im2col_engine_pkt,
-                s.dut.send_to_sram_load_request_from_noc,
-                s.dut.send_to_tile_load_response,
-                s.dut.send_to_sram_store_request_from_noc,
-                s.dut.dma_cmd,
-                s.dut.send_to_dma_spm_rd_resp,
-                s.dut.send_to_sram_store_request_from_dma,
-                s.dut.send_to_sram_load_request_from_dma]:
+    for ifc in [ s.dut.send_to_ctrl_ring_pkt,
+                 s.dut.send_to_im2col_engine_pkt,
+                 s.dut.send_to_sram_load_request_from_noc,
+                 s.dut.send_to_tile_load_response,
+                 s.dut.send_to_sram_store_request_from_noc,
+                 s.dut.send_to_dma_spm_rd_resp,
+                 s.dut.send_to_sram_store_request_from_dma,
+                 s.dut.send_to_sram_load_request_from_dma ]:
       ifc.rdy //= 0
 
-  def done(s):
-    return s.src_from_noc.done() and s.src_dma_done.done() and \
-           s.sink_to_cpu.done()
+  def done( s ):
+    return ( s.src_noc_ctrl.done() and s.src_ld_resp.done() and
+             s.src_dma_done.done() and s.sink_noc_resp.done() )
 
-  def line_trace(s):
+  def line_trace( s ):
     return s.dut.line_trace()
 
-def test_dma_done_does_not_drop_noc_cpu_pkts(cmdline_opts):
-  DmaDoneType = mk_dma_done(mk_dma_cmd().get_field_type(kAttrDmaTag).nbits)
-  # Both NoC packets target the CPU queue; the first one arrives in the
-  # same cycle as dma_done, the second one right after.
-  from_noc = [
-      InterCgraPktType(1, 0, 1, 0, 0, 0, 0, num_tiles, 0, 0, 0,
-                       CgraPayloadType(CMD_COMPLETE, data = DataType(7, 1))),
-      InterCgraPktType(2, 0, 2, 0, 0, 0, 0, num_tiles, 0, 0, 0,
-                       CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(42, 1),
-                                       data_addr = 3)),
+
+def test_dma_done_routes_over_noc_resp_vc( cmdline_opts ):
+  DmaDoneType = mk_dma_done( mk_dma_cmd().get_field_type( kAttrDmaTag ).nbits )
+  # Remote host node 3 configures tag=5 and launches MVIN on CGRA 0.
+  noc_ctrl_in = [
+    InterCgraPktType( 3, 0, 3, 0, 0, 0, num_tiles, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_DMA_CONFIG_TAG,
+                                       data = DataType( 5, 1 ) ) ),
+    InterCgraPktType( 3, 0, 3, 0, 0, 0, num_tiles, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_DMA_MVIN ) ),
   ]
-  dma_done = [DmaDoneType(5)]
+  tile_ld_resp = [
+    InterCgraPktType( 0, 2, 0, 0, 2, 0, 0, 1, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType( 42, 1 ),
+                                       data_addr = 3 ) ),
+  ]
+  dma_done = [ DmaDoneType( 5 ) ]
+  # dma_done connects directly to NoCNiRTL recv_resp, while tile_ld_resp
+  # traverses a 1-cycle ChannelRTL, so CMD_DMA_DONE exits first.
   expected = [
-      IntraCgraPktType(payload = CgraPayloadType(CMD_DMA_DONE, data = DataType(5, 1))),
-      IntraCgraPktType(payload = CgraPayloadType(CMD_COMPLETE, data = DataType(7, 1))),
-      IntraCgraPktType(payload = CgraPayloadType(CMD_LOAD_RESPONSE, data = DataType(42, 1))),
+    InterCgraPktType( 0, 3, 0, 0, 3, 0, num_tiles, num_tiles, 0, 5, 0,
+                      CgraPayloadType( CMD_DMA_DONE,
+                                       data = DataType( 5, 1 ) ) ),
+    InterCgraPktType( 0, 2, 0, 0, 2, 0, 0, 1, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType( 42, 1 ),
+                                       data_addr = 3 ) ),
   ]
-  th = DmaCollisionTestHarness(from_noc, dma_done, expected)
+  th = DmaDoneRespTestHarness( noc_ctrl_in, tile_ld_resp, dma_done, expected )
   th.elaborate()
-  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
-  run_sim(th)
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th, max_cycles = 30 )
 
 
 #-------------------------------------------------------------------------
@@ -413,7 +456,6 @@ def test_dma_done_does_not_drop_noc_cpu_pkts(cmdline_opts):
 def _tie_off_unused( dut, skip ):
   recv_ifcs = [
     'recv_from_inter_cgra_noc',
-    'recv_from_cpu_pkt',
     'recv_from_ctrl_ring_pkt',
     'recv_from_im2col_pkt',
     'recv_from_tile_load_request_pkt',
@@ -427,7 +469,6 @@ def _tie_off_unused( dut, skip ):
   send_ifcs = [
     'send_to_inter_cgra_noc',
     'send_to_ctrl_ring_pkt',
-    'send_to_cpu_pkt',
     'send_to_im2col_engine_pkt',
     'send_to_sram_load_request_from_noc',
     'send_to_tile_load_response',
@@ -448,15 +489,17 @@ def _tie_off_unused( dut, skip ):
 
 
 #-------------------------------------------------------------------------
-# CPU / Ctrl-ring routing and leaf-counter-complete discard
+# Ctrl-ring routing, launch-host tracking, and leaf-counter discard
 #-------------------------------------------------------------------------
 
 class CtrlRingTestHarness( Component ):
 
-  def construct( s, cpu_pkts, ring_in_pkts, noc_in_pkts,
-                 exp_noc_out_pkts, exp_ring_out_pkts ):
-    s.src_cpu   = TestSrcRTL( IntraCgraPktType, cpu_pkts )
-    s.src_ring  = TestSrcRTL( IntraCgraPktType, ring_in_pkts )
+  def construct( s, ring_in_pkts, noc_in_pkts,
+                 exp_noc_out_pkts, exp_ring_out_pkts,
+                 has_global_reduce  = True,
+                 ring_initial_delay = 0 ):
+    s.src_ring  = TestSrcRTL( IntraCgraPktType, ring_in_pkts,
+                              initial_delay = ring_initial_delay )
     s.src_noc   = TestSrcRTL( InterCgraPktType, noc_in_pkts )
     s.sink_noc  = TestSinkRTL( InterCgraPktType, exp_noc_out_pkts )
     s.sink_ring = TestSinkRTL( IntraCgraPktType, exp_ring_out_pkts )
@@ -466,69 +509,103 @@ class CtrlRingTestHarness( Component ):
                            num_cgra_columns,
                            num_tiles,
                            controller2addr_map,
-                           idTo2d_map )
+                           idTo2d_map,
+                           has_global_reduce = has_global_reduce )
 
     s.dut.cgra_id                //= cgra_id
-    s.src_cpu.send               //= s.dut.recv_from_cpu_pkt
     s.src_ring.send              //= s.dut.recv_from_ctrl_ring_pkt
     s.src_noc.send               //= s.dut.recv_from_inter_cgra_noc
     s.dut.send_to_inter_cgra_noc //= s.sink_noc.recv
     s.dut.send_to_ctrl_ring_pkt  //= s.sink_ring.recv
 
     _tie_off_unused( s.dut, {
-      'recv_from_cpu_pkt', 'recv_from_ctrl_ring_pkt',
+      'recv_from_ctrl_ring_pkt',
       'recv_from_inter_cgra_noc', 'send_to_inter_cgra_noc',
       'send_to_ctrl_ring_pkt',
     } )
 
   def done( s ):
-    return ( s.src_cpu.done() and s.src_ring.done() and s.src_noc.done() and
+    return ( s.src_ring.done() and s.src_noc.done() and
              s.sink_noc.done() and s.sink_ring.done() )
 
   def line_trace( s ):
     return s.dut.line_trace()
 
 
-def test_cpu_ctrl_ring_and_leaf_discard( cmdline_opts ):
-  # CPU -> crossbar -> NoC (src_tile_id = num_tiles) and ctrl ring -> NoC.
-  cpu_pkts = [
-    IntraCgraPktType( 0, 2, 0, 1, 0, 0, 1, 0, 0, 0,
-                      CgraPayloadType( CMD_CONFIG, data = DataType(17, 1) ) ),
-  ]
-  ring_in_pkts = [
-    IntraCgraPktType(
-      3, 1, 0, 2, 0, 0, 2, 0, 0, 0,
-      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
-    ),
-  ]
-  # NoC -> ctrl ring, with CMD_LEAF_COUNTER_COMPLETE interleaved.
+def test_ctrl_ring_launch_host_and_leaf_discard( cmdline_opts ):
+  # NoC -> ctrl ring, with CMD_LEAF_COUNTER_COMPLETE discarded and
+  # CMD_LAUNCH from remote host node 3 latching launch_host_id = 3.
   noc_in_pkts = [
     InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
                       CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
     InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
                       CgraPayloadType( CMD_LEAF_COUNTER_COMPLETE ) ),
-    InterCgraPktType( 2, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0,
+    InterCgraPktType( 3, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0,
                       CgraPayloadType( CMD_LAUNCH ) ),
   ]
-  # recv_from_ctrl_ring_pkt feeds the crossbar directly (0-cycle latency),
-  # while recv_from_cpu_pkt traverses NormalQueueRTL (1-cycle latency).
+  # Ctrl ring -> NoC after launch_host_id has latched:
+  #   - explicit non-zero dst_cgra_id = 2 is preserved;
+  #   - tile-emitted CMD_COMPLETE with dst_cgra_id = 0 redirects to
+  #     launch_host_id = 3.
+  ring_in_pkts = [
+    IntraCgraPktType(
+      3, 1, 0, 2, 0, 0, 2, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
+    ),
+    IntraCgraPktType(
+      2, num_tiles, 0, 0, 0, 0, 0, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(77, 1) ),
+    ),
+  ]
   exp_noc_out = [
     InterCgraPktType(
       0, 2, 0, 0, 2, 0, 3, 1, 0, 0, 0,
       CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
     ),
-    InterCgraPktType( 0, 1, 0, 0, 1, 0, num_tiles, 2, 0, 0, 0,
-                      CgraPayloadType( CMD_CONFIG, data = DataType(17, 1) ) ),
+    InterCgraPktType(
+      0, 3, 0, 0, 3, 0, 2, num_tiles, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(77, 1) ),
+    ),
   ]
   exp_ring_out = [
     IntraCgraPktType( 2, 3, 1, 0, 1, 0, 0, 0, 0, 0,
                       CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
-    IntraCgraPktType( 1, 0, 2, 0, 2, 0, 0, 0, 0, 0,
+    IntraCgraPktType( 1, 0, 3, 0, 3, 0, 0, 0, 0, 0,
                       CgraPayloadType( CMD_LAUNCH ) ),
   ]
-  th = CtrlRingTestHarness( cpu_pkts, ring_in_pkts, noc_in_pkts,
-                            exp_noc_out, exp_ring_out )
+  th = CtrlRingTestHarness( ring_in_pkts, noc_in_pkts,
+                            exp_noc_out, exp_ring_out,
+                            ring_initial_delay = 6 )
   th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+#-------------------------------------------------------------------------
+# Controller without the global reduce unit
+#-------------------------------------------------------------------------
+
+def test_no_global_reduce_unit_drains_reduce_pkts( cmdline_opts ):
+  # Built without the reduce unit, the controller drops stray reduce
+  # packets from the NoC and keeps forwarding everything else.
+  noc_in_pkts = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_COUNT,
+                                       data = DataType(2, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD,
+                                       data = DataType(5, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 2, 3, 0, 0, 0,
+                      CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
+  ]
+  exp_ring_out = [
+    IntraCgraPktType( 2, 3, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_CONST, data = DataType(11, 1) ) ),
+  ]
+  th = CtrlRingTestHarness( [], noc_in_pkts, [], exp_ring_out,
+                            has_global_reduce = False )
+  th.elaborate()
+  assert not hasattr( th.dut, 'global_reduce_unit' )
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )
 
@@ -539,7 +616,7 @@ def test_cpu_ctrl_ring_and_leaf_discard( cmdline_opts ):
 
 class DmaCfgAndBridgeTestHarness( Component ):
 
-  def construct( s, cpu_pkts, exp_dma_cmds,
+  def construct( s, noc_in_pkts, exp_dma_cmds,
                  wr_reqs, rd_reqs, rd_resps ):
     DmaCmdType        = mk_dma_cmd()
     DmaDataType       = mk_dma_data()
@@ -550,7 +627,7 @@ class DmaCfgAndBridgeTestHarness( Component ):
     DmaSpmReadReq     = mk_dma_spm_read_req( DmaSpmAddrType.nbits )
     DmaSpmReadResp    = mk_dma_spm_read_resp( DmaSpmDataType.nbits )
 
-    s.src_cpu      = TestSrcRTL( IntraCgraPktType, cpu_pkts )
+    s.src_noc      = TestSrcRTL( InterCgraPktType, noc_in_pkts )
     s.sink_dma_cmd = TestSinkRTL( DmaCmdType, exp_dma_cmds )
 
     s.src_wr_req   = TestSrcRTL( DmaSpmWriteReq, wr_reqs )
@@ -569,7 +646,7 @@ class DmaCfgAndBridgeTestHarness( Component ):
                            has_dma_ports = True )
 
     s.dut.cgra_id    //= cgra_id
-    s.src_cpu.send   //= s.dut.recv_from_cpu_pkt
+    s.src_noc.send   //= s.dut.recv_from_inter_cgra_noc
     s.dut.dma_cmd    //= s.sink_dma_cmd.recv
 
     s.src_wr_req.send                         //= (
@@ -583,14 +660,14 @@ class DmaCfgAndBridgeTestHarness( Component ):
     s.dut.send_to_dma_spm_rd_resp             //= s.sink_rd_resp.recv
 
     _tie_off_unused( s.dut, {
-      'recv_from_cpu_pkt', 'dma_cmd',
+      'recv_from_inter_cgra_noc', 'dma_cmd',
       'recv_from_dma_spm_wr_req', 'send_to_sram_store_request_from_dma',
       'recv_from_dma_spm_rd_req', 'send_to_sram_load_request_from_dma',
       'recv_from_sram_load_response', 'send_to_dma_spm_rd_resp',
     } )
 
   def done( s ):
-    return ( s.src_cpu.done() and s.sink_dma_cmd.done() and
+    return ( s.src_noc.done() and s.sink_dma_cmd.done() and
              s.src_wr_req.done() and s.sink_wr_req.done() and
              s.src_rd_req.done() and s.sink_rd_req.done() and
              s.src_rd_resp.done() and s.sink_rd_resp.done() )
@@ -609,21 +686,21 @@ def test_dma_cfg_launch_and_spm_bridge( cmdline_opts ):
   DmaSpmReadReq  = mk_dma_spm_read_req( DmaSpmAddrType.nbits )
   DmaSpmReadResp = mk_dma_spm_read_resp( DmaSpmDataType.nbits )
 
-  cpu_pkts = [
-    IntraCgraPktType( payload = CgraPayloadType(
+  noc_in_pkts = [
+    InterCgraPktType( payload = CgraPayloadType(
       CMD_DMA_CONFIG_DRAM_ADDR_LO, data = DataType(0x12345678, 1) ) ),
-    IntraCgraPktType( payload = CgraPayloadType(
+    InterCgraPktType( payload = CgraPayloadType(
       CMD_DMA_CONFIG_DRAM_ADDR_HI, data = DataType(0x0000000A, 1) ) ),
-    IntraCgraPktType( payload = CgraPayloadType(
+    InterCgraPktType( payload = CgraPayloadType(
       CMD_DMA_CONFIG_SPM_ADDR, data_addr = 6 ) ),
-    IntraCgraPktType( payload = CgraPayloadType(
+    InterCgraPktType( payload = CgraPayloadType(
       CMD_DMA_CONFIG_BYTES, data = DataType(64, 1) ) ),
-    IntraCgraPktType( payload = CgraPayloadType(
+    InterCgraPktType( payload = CgraPayloadType(
       CMD_DMA_CONFIG_TAG, data = DataType(3, 1) ) ),
-    IntraCgraPktType( payload = CgraPayloadType( CMD_DMA_MVIN ) ),
-    IntraCgraPktType( payload = CgraPayloadType(
+    InterCgraPktType( payload = CgraPayloadType( CMD_DMA_MVIN ) ),
+    InterCgraPktType( payload = CgraPayloadType(
       CMD_DMA_CONFIG_TAG, data = DataType(9, 1) ) ),
-    IntraCgraPktType( payload = CgraPayloadType( CMD_DMA_MVOUT ) ),
+    InterCgraPktType( payload = CgraPayloadType( CMD_DMA_MVOUT ) ),
   ]
   exp_dma_cmds = [
     DmaCmdType( DMA_MVIN,  0x0000000A12345678, 6, 64, 3 ),
@@ -633,7 +710,7 @@ def test_dma_cfg_launch_and_spm_bridge( cmdline_opts ):
   rd_reqs  = [ DmaSpmReadReq( 8 ) ]
   rd_resps = [ DmaSpmReadResp( 0xDEADBEEF ) ]
 
-  th = DmaCfgAndBridgeTestHarness( cpu_pkts, exp_dma_cmds,
+  th = DmaCfgAndBridgeTestHarness( noc_in_pkts, exp_dma_cmds,
                                    wr_reqs, rd_reqs, rd_resps )
   th.elaborate()
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
@@ -646,9 +723,9 @@ def test_dma_cfg_launch_and_spm_bridge( cmdline_opts ):
 
 class Im2colTestHarness( Component ):
 
-  def construct( s, cpu_pkts, im2col_preload_pkts,
+  def construct( s, noc_in_pkts, im2col_preload_pkts,
                  exp_im2col_cmds, exp_noc_pkts ):
-    s.src_cpu         = TestSrcRTL( IntraCgraPktType, cpu_pkts )
+    s.src_noc         = TestSrcRTL( InterCgraPktType, noc_in_pkts )
     s.src_im2col      = TestSrcRTL( IntraCgraPktType, im2col_preload_pkts )
     s.sink_im2col_cmd = TestSinkRTL( IntraCgraPktType, exp_im2col_cmds )
     s.sink_noc        = TestSinkRTL( InterCgraPktType, exp_noc_pkts )
@@ -662,18 +739,18 @@ class Im2colTestHarness( Component ):
                            has_im2col_engine = True )
 
     s.dut.cgra_id                   //= cgra_id
-    s.src_cpu.send                  //= s.dut.recv_from_cpu_pkt
+    s.src_noc.send                  //= s.dut.recv_from_inter_cgra_noc
     s.src_im2col.send               //= s.dut.recv_from_im2col_pkt
     s.dut.send_to_im2col_engine_pkt //= s.sink_im2col_cmd.recv
     s.dut.send_to_inter_cgra_noc    //= s.sink_noc.recv
 
     _tie_off_unused( s.dut, {
-      'recv_from_cpu_pkt', 'recv_from_im2col_pkt',
+      'recv_from_inter_cgra_noc', 'recv_from_im2col_pkt',
       'send_to_im2col_engine_pkt', 'send_to_inter_cgra_noc',
     } )
 
   def done( s ):
-    return ( s.src_cpu.done() and s.src_im2col.done() and
+    return ( s.src_noc.done() and s.src_im2col.done() and
              s.sink_im2col_cmd.done() and s.sink_noc.done() )
 
   def line_trace( s ):
@@ -681,7 +758,14 @@ class Im2colTestHarness( Component ):
 
 
 def test_im2col_cmd_fork_and_preload( cmdline_opts ):
-  cpu_pkts = [
+  noc_in_pkts = [
+    InterCgraPktType( payload = CgraPayloadType(
+      CMD_IM2COL_H, data = DataType(8, 1) ) ),
+    InterCgraPktType( payload = CgraPayloadType(
+      CMD_IM2COL_DST_SRAM_BASE, data_addr = 10 ) ),
+    InterCgraPktType( payload = CgraPayloadType( CMD_IM2COL_LAUNCH ) ),
+  ]
+  exp_im2col_cmds = [
     IntraCgraPktType( payload = CgraPayloadType(
       CMD_IM2COL_H, data = DataType(8, 1) ) ),
     IntraCgraPktType( payload = CgraPayloadType(
@@ -701,7 +785,8 @@ def test_im2col_cmd_fork_and_preload( cmdline_opts ):
                                        data = DataType(77, 1),
                                        data_addr = 10 ) ),
   ]
-  th = Im2colTestHarness( cpu_pkts, im2col_preload, cpu_pkts, exp_noc )
+  th = Im2colTestHarness( noc_in_pkts, im2col_preload, exp_im2col_cmds,
+                          exp_noc )
   th.elaborate()
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )
@@ -718,9 +803,6 @@ class UnwiredCtrlRingHarness( Component ):
                            num_cgra_rows, num_cgra_columns,
                            num_tiles, controller2addr_map, idTo2d_map )
     s.dut.cgra_id //= 0
-    s.dut.recv_from_cpu_pkt.val                //= 0
-    s.dut.recv_from_cpu_pkt.msg                //= IntraCgraPktType()
-    s.dut.send_to_cpu_pkt.rdy                  //= 1
     s.dut.recv_from_inter_cgra_noc.val         //= 0
     s.dut.recv_from_inter_cgra_noc.msg         //= InterCgraPktType()
     s.dut.send_to_inter_cgra_noc.rdy           //= 1
@@ -751,3 +833,314 @@ def test_unwired_ctrl_ring_elaboration( cmdline_opts ):
   th.elaborate()
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th, max_cycles = 5 )
+
+
+#-------------------------------------------------------------------------
+# CMD_COMPLETE waits for pending data-memory writes
+#-------------------------------------------------------------------------
+
+class CompleteDrainHarness( Component ):
+
+  def construct( s, ring_in_pkts, exp_noc_out_pkts, pending_cycles ):
+    s.src_ring = TestSrcRTL( IntraCgraPktType, ring_in_pkts )
+    s.sink_noc = TestSinkRTL( InterCgraPktType, exp_noc_out_pkts )
+
+    s.dut = ControllerRTL( InterCgraPktType,
+                           num_cgra_rows,
+                           num_cgra_columns,
+                           num_tiles,
+                           controller2addr_map,
+                           idTo2d_map )
+
+    s.dut.cgra_id                //= cgra_id
+    s.src_ring.send              //= s.dut.recv_from_ctrl_ring_pkt
+    s.dut.send_to_inter_cgra_noc //= s.sink_noc.recv
+
+    _tie_off_unused( s.dut, {
+      'recv_from_ctrl_ring_pkt', 'send_to_inter_cgra_noc',
+    } )
+
+    # Stands in for DataMemControllerRTL.write_pending: high for the first
+    # pending_cycles cycles after reset.
+    s.cycle = Wire( 8 )
+
+    @update_ff
+    def count_cycles():
+      if s.reset:
+        s.cycle <<= 0
+      elif s.cycle < 255:
+        s.cycle <<= s.cycle + 1
+
+    @update
+    def drive_pending():
+      s.dut.mem_write_pending @= s.cycle < pending_cycles
+
+  def done( s ):
+    return s.src_ring.done() and s.sink_noc.done()
+
+  def line_trace( s ):
+    return s.dut.line_trace()
+
+
+def _complete_out_cycle( pending_cycles, cmdline_opts ):
+  ring_in_pkts = [
+    IntraCgraPktType(
+      3, 1, 0, 2, 0, 0, 2, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
+    ),
+  ]
+  exp_noc_out = [
+    InterCgraPktType(
+      0, 2, 0, 0, 2, 0, 3, 1, 0, 0, 0,
+      CgraPayloadType( CMD_COMPLETE, data = DataType(99, 1) ),
+    ),
+  ]
+  th = CompleteDrainHarness( ring_in_pkts, exp_noc_out, pending_cycles )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  th.apply( DefaultPassGroup() )
+  th.sim_reset()
+  out_cycle = None
+  for ncycles in range( 50 ):
+    out = th.dut.send_to_inter_cgra_noc
+    if ( out_cycle is None ) and out.val & out.rdy:
+      out_cycle = ncycles
+    th.sim_tick()
+    # The sink compares the packet with exp_noc_out on its tick.
+    if th.done():
+      break
+  assert out_cycle is not None, "CMD_COMPLETE never left the controller"
+  assert th.done()
+  return out_cycle
+
+
+def test_complete_waits_for_pending_writes( cmdline_opts ):
+  # Without pending writes COMPLETE goes out right away; with writes
+  # pending for 10 cycles it leaves only once they have landed.
+  free_cycle = _complete_out_cycle( 0, cmdline_opts )
+  held_cycle = _complete_out_cycle( 10, cmdline_opts )
+  assert free_cycle < 10
+  assert held_cycle >= 10
+
+
+#-------------------------------------------------------------------------
+# 3-VC ControllerRTL egress separation and Resp > Ctrl priority
+#-------------------------------------------------------------------------
+
+class MultiVcControllerHarness( Component ):
+
+  def construct( s, ring_in_pkts, tile_ld_req_pkts, tile_ld_resp_pkts,
+                 noc_ctrl_in_pkts, noc_resp_in_pkts,
+                 exp_noc_ctrl_out, exp_noc_req_out, exp_noc_resp_out,
+                 exp_ring_out, exp_tile_resp_out,
+                 has_global_reduce = True,
+                 noc_req_in_pkts   = None,
+                 exp_mem_ld_req    = None ):
+    s.dut = ControllerRTL(
+      InterCgraPktType,
+      num_cgra_rows, num_cgra_columns,
+      num_tiles, controller2addr_map, idTo2d_map,
+      has_global_reduce = has_global_reduce,
+      num_noc_vcs       = NOC_NUM_VCS,
+    )
+    s.dut.cgra_id           //= 0
+    s.dut.mem_write_pending //= 0
+
+    s.src_ring     = TestSrcRTL( IntraCgraPktType, ring_in_pkts )
+    s.src_ld_req   = TestSrcRTL( InterCgraPktType, tile_ld_req_pkts )
+    s.src_ld_resp  = TestSrcRTL( InterCgraPktType, tile_ld_resp_pkts )
+    s.src_noc_ctrl = TestSrcRTL( InterCgraPktType, noc_ctrl_in_pkts )
+    s.src_noc_req  = TestSrcRTL( InterCgraPktType, noc_req_in_pkts or [] )
+    s.src_noc_resp = TestSrcRTL( InterCgraPktType, noc_resp_in_pkts )
+
+    cmp_inter = (
+      lambda a, b:
+        a.dst == b.dst and a.dst_x == b.dst_x and a.dst_y == b.dst_y and
+        a.payload.cmd == b.payload.cmd and
+        a.payload.data == b.payload.data and
+        a.payload.data_addr == b.payload.data_addr
+    )
+    cmp_intra = (
+      lambda a, b:
+        a.payload.cmd == b.payload.cmd and
+        a.payload.data == b.payload.data
+    )
+
+    s.snk_noc_ctrl  = TestSinkRTL( InterCgraPktType, exp_noc_ctrl_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_noc_req   = TestSinkRTL( InterCgraPktType, exp_noc_req_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_noc_resp  = TestSinkRTL( InterCgraPktType, exp_noc_resp_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_ring      = TestSinkRTL( IntraCgraPktType, exp_ring_out,
+                                   cmp_fn = cmp_intra )
+    s.snk_tile_resp = TestSinkRTL( InterCgraPktType, exp_tile_resp_out,
+                                   cmp_fn = cmp_inter )
+    s.snk_mem_ld    = TestSinkRTL( InterCgraPktType, exp_mem_ld_req or [],
+                                   cmp_fn = cmp_inter )
+
+    s.src_ring.send                  //= s.dut.recv_from_ctrl_ring_pkt
+    s.src_ld_req.send                //= s.dut.recv_from_tile_load_request_pkt
+    s.src_ld_resp.send               //= s.dut.recv_from_tile_load_response_pkt
+    s.dut.send_to_ctrl_ring_pkt      //= s.snk_ring.recv
+    s.dut.send_to_tile_load_response //= s.snk_tile_resp.recv
+
+    s.src_noc_ctrl.send //= s.dut.recv_from_inter_cgra_noc[kVcCtrl]
+    s.src_noc_req.send  //= s.dut.recv_from_inter_cgra_noc[kVcReq]
+    s.src_noc_resp.send //= s.dut.recv_from_inter_cgra_noc[kVcResp]
+
+    s.dut.send_to_inter_cgra_noc[kVcCtrl] //= s.snk_noc_ctrl.recv
+    s.dut.send_to_inter_cgra_noc[kVcReq]  //= s.snk_noc_req.recv
+    s.dut.send_to_inter_cgra_noc[kVcResp] //= s.snk_noc_resp.recv
+
+    s.dut.recv_from_tile_store_request_pkt.val    //= 0
+    s.dut.recv_from_tile_store_request_pkt.msg    //= InterCgraPktType()
+    s.dut.send_to_sram_load_request_from_noc      //= s.snk_mem_ld.recv
+    s.dut.send_to_sram_store_request_from_noc.rdy //= 1
+    s.dut.send_to_im2col_engine_pkt.rdy           //= 0
+    s.dut.recv_from_im2col_pkt.val                //= 0
+    s.dut.recv_from_im2col_pkt.msg                //= IntraCgraPktType()
+
+  def done( s ):
+    return (
+      s.src_ring.done() and s.src_ld_req.done() and s.src_ld_resp.done() and
+      s.src_noc_ctrl.done() and s.src_noc_req.done() and
+      s.src_noc_resp.done() and
+      s.snk_noc_ctrl.done() and s.snk_noc_req.done() and
+      s.snk_noc_resp.done() and s.snk_ring.done() and
+      s.snk_tile_resp.done() and s.snk_mem_ld.done()
+    )
+
+  def line_trace( s ):
+    return s.dut.line_trace()
+
+
+def test_controller_3vc_routing_and_resp_priority( cmdline_opts ):
+  # Egress separation: ctrl-ring CMD_COMPLETE -> VC0, tile load req
+  # (addr 10 -> CGRA 2) -> VC1, tile load resp -> VC2.
+  ring_in = [
+    IntraCgraPktType( 2, num_tiles, 0, 1, 0, 0, 1, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(9, 1) ) ),
+  ]
+  tile_ld_req = [
+    InterCgraPktType( 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_REQUEST,
+                                       data = DataType(0, 1),
+                                       data_addr = 10 ) ),
+  ]
+  tile_ld_resp = [
+    InterCgraPktType( 0, 1, 0, 0, 1, 0, 0, 2, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType(88, 1),
+                                       data_addr = 3 ) ),
+  ]
+
+  exp_noc_ctrl = [
+    InterCgraPktType( 0, 1, 0, 0, 1, 0, 2, num_tiles, 0, 0, 0,
+                      CgraPayloadType( CMD_COMPLETE, DataType(9, 1) ) ),
+  ]
+  exp_noc_req = [
+    InterCgraPktType( 0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_REQUEST,
+                                       data = DataType(0, 1),
+                                       data_addr = 10 ) ),
+  ]
+  exp_noc_resp = [ tile_ld_resp[0] ]
+
+  # Simultaneous VC0 CMD_CONFIG and VC2 CMD_GLOBAL_REDUCE_ADD_RESPONSE:
+  # VC2 must win send_to_ctrl_ring_pkt first without dropping VC0;
+  # tile-bound VC2 CMD_LOAD_RESPONSE drains to send_to_tile_load_response.
+  noc_ctrl_in = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0,
+                      CgraPayloadType( CMD_CONFIG, DataType(11, 1) ) ),
+  ]
+  noc_resp_in = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD_RESPONSE,
+                                       data = DataType(22, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0,
+                      CgraPayloadType( CMD_LOAD_RESPONSE,
+                                       data = DataType(33, 1),
+                                       data_addr = 10 ) ),
+  ]
+  exp_ring_out = [
+    IntraCgraPktType( 0, 2, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD_RESPONSE,
+                                       data = DataType(22, 1) ) ),
+    IntraCgraPktType( 0, 2, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_CONFIG, DataType(11, 1) ) ),
+  ]
+  exp_tile_resp = [ noc_resp_in[1] ]
+
+  th = MultiVcControllerHarness(
+    ring_in, tile_ld_req, tile_ld_resp, noc_ctrl_in, noc_resp_in,
+    exp_noc_ctrl, exp_noc_req, exp_noc_resp,
+    exp_ring_out, exp_tile_resp,
+  )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+def test_controller_3vc_no_global_reduce_drains_reduce_pkts( cmdline_opts ):
+  # Built in 3-VC mode without the global reduce unit, stray reduce
+  # packets arriving on VC0 drain instead of stalling subsequent VC0
+  # control packets.
+  noc_ctrl_in = [
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_COUNT,
+                                       data = DataType(2, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_GLOBAL_REDUCE_ADD,
+                                       data = DataType(5, 1) ) ),
+    InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0,
+                      CgraPayloadType( CMD_LAUNCH, DataType(17, 1) ) ),
+  ]
+  exp_ring_out = [
+    IntraCgraPktType( 0, 1, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_LAUNCH, DataType(17, 1) ) ),
+  ]
+  th = MultiVcControllerHarness(
+    [], [], [], noc_ctrl_in, [],
+    [], [], [],
+    exp_ring_out, [],
+    has_global_reduce = False,
+  )
+  th.elaborate()
+  assert not hasattr( th.dut, 'global_reduce_unit' )
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+def test_controller_3vc_drains_unknown_vc_pkts( cmdline_opts ):
+  # Stray / unrecognized opcodes on any VC (e.g., an accelerator-only
+  # command or host-bound CMD_DMA_DONE arriving on Req, Resp, or Ctrl)
+  # must drain instead of head-of-line blocking subsequent valid packets.
+  stray = InterCgraPktType( 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                            CgraPayloadType( CMD_DMA_DONE ) )
+  valid_ctrl = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0,
+    CgraPayloadType( CMD_LAUNCH, DataType(41, 1) ),
+  )
+  valid_req = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    CgraPayloadType( CMD_LOAD_REQUEST, data_addr = 2 ),
+  )
+  valid_resp = InterCgraPktType(
+    1, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0,
+    CgraPayloadType( CMD_LOAD_RESPONSE, DataType(63, 1), data_addr = 3 ),
+  )
+  exp_ring = [
+    IntraCgraPktType( 0, 1, 1, 0, 1, 0, 0, 0, 0, 0,
+                      CgraPayloadType( CMD_LAUNCH, DataType(41, 1) ) ),
+  ]
+  th = MultiVcControllerHarness(
+    [], [], [], [ stray, valid_ctrl ], [ stray, valid_resp ],
+    [], [], [],
+    exp_ring, [ valid_resp ],
+    noc_req_in_pkts = [ stray, valid_req ],
+    exp_mem_ld_req  = [ valid_req ],
+  )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )

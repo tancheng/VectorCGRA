@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 610" width="880" height="610" role="img">
+  <title>MeshMultiCgraTemplateRTL before and after all-accelerator meshes (#412)</title>
+  <desc>Left: on #411 a 2x2 tap-mode mesh needs CGRA 0 in slot 0 and at least one CGRA, because packet widths are maxima over CGRAs. Right: every slot is a NoC accelerator; the host tap shares router 0 with accelerator A, memory-home accelerators M and M2 hold the data, and the packet widths come from max_num_tiles / max_num_rd_tiles.</desc>
+  <defs>
+<marker id="a_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/></marker>
+<marker id="s_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#000000"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <rect x="14" y="26" width="420" height="340" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="224" y="43" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Before (#411): slot 0 and &gt;= 1 slot must hold a CGRA</text>
+  <text x="24" y="355" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="start" font-style="italic">MeshMultiCgraTemplateRTL(2x2), tap mode (host_node_ids = None)</text>
+  <path d="M 227,300 L 404,300" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <path d="M 227,168 L 404,168" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <path d="M 218,291 L 218,177" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <path d="M 413,291 L 413,177" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="218" cy="300" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="218" y="303" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R0</text>
+  <path d="M 202,284 L 212,294" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="413" cy="300" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="413" y="303" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R1</text>
+  <path d="M 397,284 L 407,294" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="218" cy="168" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="218" y="171" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R2</text>
+  <path d="M 202,152 L 212,162" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="413" cy="168" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="413" y="171" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R3</text>
+  <path d="M 397,152 L 407,162" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <rect x="54" y="194" width="150" height="92" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="129.0" y="209" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 0</text>
+  <text x="129.0" y="223" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">NoCNiRTL + ControllerRTL</text>
+  <text x="129.0" y="234" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">tiles + SPM [0, 31]</text>
+  <rect x="72" y="248" width="114" height="30" fill="#f3f3f3" stroke="#000000" stroke-width="1.0"/>
+  <text x="129" y="261" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle" font-weight="bold">NoCHostTapRTL</text>
+  <text x="129" y="272" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle">host shares R0 with CGRA 0</text>
+  <rect x="249" y="194" width="150" height="92" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="324.0" y="209" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 1</text>
+  <text x="324.0" y="223" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">NoCNiRTL + ControllerRTL</text>
+  <text x="324.0" y="234" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">tiles + SPM [32, 63]</text>
+  <rect x="54" y="62" width="150" height="92" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="129.0" y="77" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA 2</text>
+  <text x="129.0" y="91" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">NoCNiRTL + ControllerRTL</text>
+  <text x="129.0" y="102" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">tiles + SPM [64, 95]</text>
+  <rect x="249" y="62" width="150" height="92" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="324.0" y="77" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel 3</text>
+  <text x="324.0" y="91" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">NoCNiRTL + NoCAccelWrapperRTL</text>
+  <text x="324.0" y="102" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">memory master or memory home</text>
+  <path d="M 18,280 L 54,280" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <text x="20" y="275" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="start" font-weight="bold">CPU</text>
+  <text x="224" y="320" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="middle" font-weight="bold">packet widths = max over CGRA shapes</text>
+  <rect x="446" y="26" width="420" height="340" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="656" y="43" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">After (#412): every slot is a NoC accelerator</text>
+  <text x="456" y="355" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#555555" text-anchor="start" font-style="italic">MeshMultiCgraTemplateRTL(2x2): widths default to 4 tiles / 2 read ports</text>
+  <path d="M 659,300 L 836,300" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <path d="M 659,168 L 836,168" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <path d="M 650,291 L 650,177" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <path d="M 845,291 L 845,177" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="650" cy="300" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="650" y="303" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R0</text>
+  <path d="M 634,284 L 644,294" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="845" cy="300" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="845" y="303" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R1</text>
+  <path d="M 829,284 L 839,294" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="650" cy="168" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="650" y="171" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R2</text>
+  <path d="M 634,152 L 644,162" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="845" cy="168" r="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="845" y="171" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle" font-weight="bold">R3</text>
+  <path d="M 829,152 L 839,162" fill="none" stroke="#000000" stroke-width="0.9" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <rect x="486" y="194" width="150" height="92" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="561.0" y="209" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel A  (slot 0)</text>
+  <text x="561.0" y="223" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">VecAddConst, memory master</text>
+  <text x="561.0" y="234" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">(2) M2 -&gt; M, +5</text>
+  <rect x="504" y="248" width="114" height="30" fill="#f3f3f3" stroke="#c51717" stroke-width="1.6"/>
+  <text x="561" y="261" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle" font-weight="bold">NoCHostTapRTL</text>
+  <text x="561" y="272" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">shares R0 with slot-0 node</text>
+  <rect x="681" y="194" width="150" height="92" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="756.0" y="209" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel M  (slot 1)</text>
+  <text x="756.0" y="223" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">memory home</text>
+  <rect x="696" y="238" width="120" height="40" fill="#ecffd7" stroke="#c51717" stroke-width="1.6"/>
+  <text x="756.0" y="253" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">SPM [32, 63]</text>
+  <text x="756.0" y="267" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">written by A, read by B</text>
+  <rect x="486" y="62" width="150" height="92" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="561.0" y="77" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel B  (slot 2)</text>
+  <text x="561.0" y="91" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="middle">VecAddConst, memory master</text>
+  <text x="561.0" y="102" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">(3) M -&gt; M2, +10</text>
+  <rect x="681" y="62" width="150" height="92" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="756.0" y="77" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel M2  (slot 3)</text>
+  <text x="756.0" y="91" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">memory home</text>
+  <rect x="696" y="106" width="120" height="40" fill="#ecffd7" stroke="#c51717" stroke-width="1.6"/>
+  <text x="756.0" y="121" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">SPM [96, 127]</text>
+  <text x="756.0" y="135" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">(1) inputs, (4) results</text>
+  <path d="M 450,280 L 486,280" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <text x="452" y="275" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#000000" text-anchor="start" font-weight="bold">CPU</text>
+  <text x="656" y="320" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">packet widths = max_num_tiles / max_num_rd_tiles (default 4 / 2)</text>
+  <rect x="14" y="380" width="420" height="126" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
+  <text x="224" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">Template elaboration on #411</text>
+  <text x="26" y="417" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• cgra_ids = all − hosts − accels; assert cgra_ids non-empty</text>
+  <text x="26" y="432" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• CtrlPktType / NocPktType: max over id2cgraSize_map, id2dataSPM</text>
+  <text x="26" y="447" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• tap mode: NoCHostTapRTL wired to cgra_by_id[0]</text>
+  <text x="26" y="462" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• assert node 0 is a CGRA without host_node_ids (ArchParser too)</text>
+  <text x="26" y="477" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• no mesh of accelerators only, even with memory-home nodes</text>
+  <rect x="446" y="380" width="420" height="126" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
+  <text x="656" y="398" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">Template elaboration with #412</text>
+  <text x="458" y="417" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• no CGRA: max_num_tiles / max_num_rd_tiles, default 4 / 2</text>
+  <text x="458" y="432" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• with CGRAs: widths derived as before; explicit values must match</text>
+  <text x="458" y="447" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• CGRA-only logic (CgraTemplateRTL, tile boundaries) skipped cleanly</text>
+  <text x="458" y="462" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• tap mode: NoCHostTapRTL wired to noc_node_by_id[0], any node kind</text>
+  <text x="458" y="477" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="start" font-weight="bold">• ArchParser: any slot (node 0 included) may be an accelerator</text>
+  <text x="458" y="492" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• designs with CGRAs → same Verilog as #411 (module hashes aside)</text>
+  <text x="440" y="524" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">e2e: (1) host stores inputs into M2   (2) A: M2 -&gt; M over the NoC   (3) B: M -&gt; M2 over the NoC   (4) COMPLETE + LOADs back to the host</text>
+  <rect x="24" y="546" width="18" height="10" fill="#e8f6ff" stroke="#004455" stroke-width="1.0"/>
+  <text x="48" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">CGRA</text>
+  <rect x="92" y="546" width="18" height="10" fill="#fffbd7" stroke="#544300" stroke-width="1.0"/>
+  <text x="116" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">accelerator</text>
+  <rect x="186" y="546" width="18" height="10" fill="#ecffd7" stroke="#2b5400" stroke-width="1.0"/>
+  <text x="210" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">globally addressable SPM (#411)</text>
+  <rect x="370" y="546" width="18" height="10" fill="#f3f3f3" stroke="#000000" stroke-width="1.0"/>
+  <text x="394" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">host</text>
+  <path d="M 436,551 L 462,551" fill="none" stroke="#c51717" stroke-width="2"/>
+  <text x="468" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">new or changed in #412</text>
+  <circle cx="594" cy="551" r="7" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+  <text x="606" y="555" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">3-VC credit mesh router</text>
+  <text x="440" y="590" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">#412: a mesh may consist of NoC accelerators only; memory-home accelerators provide the global memory</text>
+</svg>

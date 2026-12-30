@@ -316,7 +316,7 @@ def sim_gep_2d_sum(cmdline_opts, mem_access_is_combinational):
                                     DataAddrType = DataAddrType,
                                     num_registers_per_reg_bank = num_registers_per_reg_bank)
 
-  src_opt_pkt0_ = script_factory.makeVectorCGRAPkts(arg_values = {"arg0": kBaseA})
+  src_opt_pkt0_ = script_factory.makeVectorCGRAPkts(arg_values = {"ptr0": kBaseA})
 
   src_opt_pkt0 = []
   for x, y in src_opt_pkt0_:

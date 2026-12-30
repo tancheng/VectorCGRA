@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="-9 2 745 272" width="745" height="272" role="img">
+  <title>MemUnitRTL &amp; StreamingMemUnitRTL Structural Refactor</title>
+  <desc>Architecture comparison showing (a) legacy monolithic 165-line per-opcode comb_logic in MemUnitRTL and 7 unreset registers plus address-wraparound hazard in StreamingMemUnitRTL, vs. (b) clean 3-plane decode, unified load/store handshake, and reset-safe overflow-guarded streaming FSM.</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="1" spacingy="1" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_c51717_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/>
+  </marker>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="-9" y="2" width="745" height="272" fill="#ffffff" stroke="none"/>
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="312" y1="10" x2="312" y2="248" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  </g>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="a_wrap" data-kind="container">
+    <rect x="8" y="10" width="294" height="204" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="b_mem_c" data-kind="container">
+    <rect x="322" y="10" width="406" height="98" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="b_strm_c" data-kind="container">
+    <rect x="322" y="118" width="406" height="96" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 150,72 L 164,72" fill="none" stroke="#c51717" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 150,165 L 164,165" fill="none" stroke="#c51717" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 444,66 L 468,66" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 590,58 L 614,58" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 614,74 L 590,74" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 444,173 L 468,173" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 590,173 L 614,173" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="a_mem" data-kind="node">
+    <rect x="16" y="36" width="134" height="72" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="83" y="69.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">MemUnitRTL</text>
+  <text x="83" y="82.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">165-L comb_logic</text>
+    <g id="a_dead" data-kind="node">
+    <rect x="164" y="36" width="130" height="72" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="229" y="69.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">5× Copy-Paste</text>
+  <text x="229" y="82.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">LD &amp; STR Ops</text>
+    <g id="a_strm" data-kind="node">
+    <rect x="16" y="128" width="134" height="74" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="83" y="162.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">StreamingMemUnit</text>
+  <text x="83" y="175.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">7 Unreset FFs</text>
+    <g id="a_wrap_haz" data-kind="node">
+    <rect x="164" y="128" width="130" height="74" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="229" y="162.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Wrap Hazard</text>
+  <text x="229" y="175.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">2^N−1 · Dead Reg</text>
+    <g id="b_dec" data-kind="node">
+    <rect x="330" y="34" width="114" height="64" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="387" y="63.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Decode &amp; Mux</text>
+  <text x="387" y="76.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Eff. Addr · Pred</text>
+    <g id="b_hs" data-kind="node">
+    <rect x="468" y="34" width="122" height="64" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="529" y="63.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Unified Ld/St</text>
+  <text x="529" y="76.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Pred-0 Bypass</text>
+    <g id="b_st" data-kind="node">
+    <rect x="614" y="34" width="106" height="64" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="667" y="63.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Guard &amp; Vec</text>
+  <text x="667" y="76.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">In-Flight FF</text>
+    <g id="b_cfg" data-kind="node">
+    <rect x="330" y="142" width="114" height="62" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="387" y="170.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Config Regs</text>
+  <text x="387" y="183.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Reset = 0</text>
+    <g id="b_fsm" data-kind="node">
+    <rect x="468" y="142" width="122" height="62" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="529" y="170.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Stream FSM</text>
+  <text x="529" y="183.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">req_done Guard</text>
+    <g id="b_out" data-kind="node">
+    <rect x="614" y="142" width="106" height="62" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="667" y="170.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Mem &amp; Out</text>
+  <text x="667" y="183.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">No Wrap · 0 Warn</text>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="14" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">Legacy MemUnit &amp; StreamingMemUnit</text>
+    <text x="155" y="235.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">Monolithic decode · Unreset streaming FFs · Wrap bug</text>
+    <text x="155" y="262.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(a) Before: Copy-Paste Comb Logic &amp; Unreset Streaming State</text>
+    <text x="328" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">MemUnitRTL (3-Plane Structural)</text>
+    <text x="328" y="130.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">StreamingMemUnitRTL (Reset-Safe FSM)</text>
+    <text x="525" y="235.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#2b5400" text-anchor="middle">Clean planes · Explicit reset on all FFs · Overflow-safe streaming</text>
+    <text x="525" y="262.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(b) After: Structural 3-Plane MemUnit &amp; Reset-Safe Streaming FSM</text>
+  </g>
+</svg>

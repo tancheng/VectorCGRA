@@ -45,6 +45,7 @@ class TestHarness(Component):
     s.dut = FunctionUnit(IntraCgraPktType, num_inports, num_outports)
 
     s.dut.clear //= 0
+    s.dut.shared_step //= 0
     connect(s.src_in0.send, s.dut.recv_in[0])
     connect(s.src_in1.send, s.dut.recv_in[1])
     connect(s.src_in2.send, s.dut.recv_in[2])
@@ -58,9 +59,9 @@ class TestHarness(Component):
   def line_trace(s):
     return s.dut.line_trace()
 
-def test_div(cmdline_opts):
+@pytest.mark.parametrize('data_bitwidth', [8, 16, 32])
+def test_div(data_bitwidth, cmdline_opts):
   FU = ExclusiveDivRTL
-  data_bitwidth = 32
   DataType = mk_data(data_bitwidth, 1)
   PredicateType = mk_predicate(1, 1)
   num_inports = 4
@@ -102,6 +103,7 @@ def test_div_handshake(cmdline_opts, width, latency, pipelined):
   dut = config_model_with_cmdline_opts(dut, cmdline_opts, [])
   dut.apply(DefaultPassGroup())
   dut.sim_reset()
+  dut.shared_step @= 0
   ports = [b2(1), b2(2)]
   dut.recv_opt.val @= 1
   dut.recv_opt.msg @= CtrlType(OPT_DIV, ports)

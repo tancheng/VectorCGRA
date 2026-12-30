@@ -1,0 +1,903 @@
+# kernel_gemv_int (CGRA-Flow dataflow/test/benchmark/gemv/gemv_int.cpp), y = A * x
+# with N = 4, mapped by Neura onto a 4x4 KingMesh CGRA. Kernel arguments are
+# bound to word addresses: A = #0, x = #34, y = #68. Data moves over all four
+# diagonal ports (NORTHEAST/NORTHWEST/SOUTHEAST/SOUTHWEST).
+array_config:
+  columns: 4
+  rows: 4
+  compiled_ii: 11
+  cores:
+  - column: 0
+    row: 0
+    core_id: '0'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 0
+        operations:
+        - opcode: GRANT_ONCE
+          id: 0
+          time_step: 0
+          invalid_iterations: 0
+          src_operands:
+          - operand: '#0'
+            color: RED
+          dst_operands:
+          - operand: NORTHEAST
+            color: RED
+  - column: 1
+    row: 0
+    core_id: '1'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 0
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 110
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: NORTH
+            color: RED
+          dst_operands:
+          - operand: NORTH
+            color: RED
+      - index_per_ii: 1
+        operations:
+        - opcode: RETURN_VOID
+          id: 107
+          time_step: 12
+          invalid_iterations: 1
+          src_operands:
+          - operand: NORTH
+            color: RED
+      - index_per_ii: 9
+        operations:
+        - opcode: DATA_MOV
+          id: 83
+          time_step: 9
+          invalid_iterations: 0
+          src_operands:
+          - operand: NORTH
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+  - column: 0
+    row: 1
+    core_id: '4'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 1
+        operations:
+        - opcode: STORE
+          id: 118
+          time_step: 12
+          invalid_iterations: 1
+          src_operands:
+          - operand: NORTHEAST
+            color: RED
+          - operand: $0
+            color: RED
+      - index_per_ii: 2
+        operations:
+        - opcode: SHL
+          id: 27
+          time_step: 2
+          invalid_iterations: 0
+          src_operands:
+          - operand: EAST
+            color: RED
+          - operand: '#2'
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 3
+        operations:
+        - opcode: GEP
+          id: 43
+          time_step: 3
+          invalid_iterations: 0
+          src_operands:
+          - operand: '#0'
+            color: RED
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: EAST
+            color: RED
+      - index_per_ii: 7
+        operations:
+        - opcode: LOAD
+          id: 82
+          time_step: 7
+          invalid_iterations: 0
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: $8
+            color: RED
+        - opcode: DATA_MOV
+          id: 56
+          time_step: 7
+          invalid_iterations: 0
+          src_operands:
+          - operand: NORTH
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 8
+        operations:
+        - opcode: MUL
+          id: 93
+          time_step: 8
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $8
+            color: RED
+          dst_operands:
+          - operand: NORTHEAST
+            color: RED
+        - opcode: DATA_MOV
+          id: 67
+          time_step: 8
+          invalid_iterations: 0
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 9
+        operations:
+        - opcode: GEP
+          id: 76
+          time_step: 9
+          invalid_iterations: 0
+          src_operands:
+          - operand: '#68'
+            color: RED
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+  - column: 1
+    row: 1
+    core_id: '5'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 0
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 98
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: SOUTH
+            color: RED
+        - opcode: CTRL_MOV
+          id: 88
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: NORTH
+            color: RED
+          dst_operands:
+          - operand: $1
+            color: RED
+      - index_per_ii: 1
+        operations:
+        - opcode: PHI_START
+          id: 16
+          time_step: 1
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTHWEST
+            color: RED
+          - operand: SOUTH
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+          - operand: $8
+            color: RED
+        - opcode: DATA_MOV
+          id: 12
+          time_step: 1
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTHWEST
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+        - opcode: CTRL_MOV
+          id: 114
+          time_step: 12
+          invalid_iterations: 1
+          src_operands:
+          - operand: NORTH
+            color: RED
+          dst_operands:
+          - operand: $16
+            color: RED
+      - index_per_ii: 2
+        operations:
+        - opcode: PHI_START
+          id: 15
+          time_step: 2
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $16
+            color: RED
+          dst_operands:
+          - operand: EAST
+            color: RED
+          - operand: $0
+            color: RED
+        - opcode: CTRL_MOV
+          id: 89
+          time_step: 13
+          invalid_iterations: 1
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: $10
+            color: RED
+      - index_per_ii: 3
+        operations:
+        - opcode: PHI_START
+          id: 24
+          time_step: 3
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $9
+            color: RED
+          dst_operands:
+          - operand: $9
+            color: RED
+          - operand: NORTH
+            color: RED
+          - operand: EAST
+            color: RED
+      - index_per_ii: 4
+        operations:
+        - opcode: PHI_START
+          id: 50
+          time_step: 4
+          invalid_iterations: 0
+          src_operands:
+          - operand: WEST
+            color: RED
+          - operand: $10
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+          - operand: EAST
+            color: RED
+      - index_per_ii: 5
+        operations:
+        - opcode: PHI_START
+          id: 26
+          time_step: 5
+          invalid_iterations: 0
+          src_operands:
+          - operand: $8
+            color: RED
+          - operand: $1
+            color: RED
+          dst_operands:
+          - operand: NORTH
+            color: RED
+          - operand: $1
+            color: RED
+      - index_per_ii: 6
+        operations:
+        - opcode: GEP
+          id: 63
+          time_step: 6
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $9
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+        - opcode: DATA_MOV
+          id: 54
+          time_step: 6
+          invalid_iterations: 0
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: $8
+            color: RED
+      - index_per_ii: 7
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 61
+          time_step: 7
+          invalid_iterations: 0
+          src_operands:
+          - operand: $1
+            color: RED
+          - operand: $8
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+          - operand: $0
+            color: RED
+      - index_per_ii: 8
+        operations:
+        - opcode: ADD
+          id: 75
+          time_step: 8
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: '#1'
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+          - operand: SOUTH
+            color: RED
+        - opcode: CTRL_MOV
+          id: 90
+          time_step: 8
+          invalid_iterations: 0
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: $9
+            color: RED
+      - index_per_ii: 9
+        operations:
+        - opcode: ICMP_EQ
+          id: 92
+          time_step: 9
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: '#4'
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 10
+        operations:
+        - opcode: NOT
+          id: 99
+          time_step: 10
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: SOUTH
+            color: RED
+          - operand: NORTH
+            color: RED
+          - operand: NORTHEAST
+            color: RED
+  - column: 2
+    row: 1
+    core_id: '6'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 0
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 78
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: $8
+            color: RED
+          - operand: $16
+            color: RED
+          dst_operands:
+          - operand: $11
+            color: RED
+      - index_per_ii: 1
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 80
+          time_step: 12
+          invalid_iterations: 1
+          src_operands:
+          - operand: $17
+            color: RED
+          - operand: $10
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+      - index_per_ii: 3
+        operations:
+        - opcode: DATA_MOV
+          id: 19
+          time_step: 3
+          invalid_iterations: 0
+          src_operands:
+          - operand: WEST
+            color: RED
+          dst_operands:
+          - operand: $1
+            color: RED
+      - index_per_ii: 4
+        operations:
+        - opcode: ADD
+          id: 41
+          time_step: 4
+          invalid_iterations: 0
+          src_operands:
+          - operand: WEST
+            color: RED
+          - operand: '#1'
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+          - operand: $8
+            color: RED
+      - index_per_ii: 5
+        operations:
+        - opcode: ICMP_EQ
+          id: 48
+          time_step: 5
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: '#4'
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+          - operand: WEST
+            color: RED
+          - operand: NORTH
+            color: RED
+          - operand: $9
+            color: RED
+        - opcode: DATA_MOV
+          id: 57
+          time_step: 5
+          invalid_iterations: 0
+          src_operands:
+          - operand: WEST
+            color: RED
+          dst_operands:
+          - operand: $17
+            color: RED
+      - index_per_ii: 6
+        operations:
+        - opcode: NOT
+          id: 62
+          time_step: 6
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+          - operand: NORTH
+            color: RED
+          - operand: $10
+            color: RED
+          - operand: NORTHWEST
+            color: RED
+          - operand: $16
+            color: RED
+      - index_per_ii: 7
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 81
+          time_step: 7
+          invalid_iterations: 0
+          src_operands:
+          - operand: $8
+            color: RED
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+      - index_per_ii: 8
+        operations:
+        - opcode: PHI_START
+          id: 25
+          time_step: 8
+          invalid_iterations: 0
+          src_operands:
+          - operand: $1
+            color: RED
+          - operand: $11
+            color: RED
+          dst_operands:
+          - operand: $8
+            color: RED
+          - operand: $0
+            color: RED
+      - index_per_ii: 9
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 60
+          time_step: 9
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $9
+            color: RED
+          dst_operands:
+          - operand: NORTHWEST
+            color: RED
+        - opcode: DATA_MOV
+          id: 40
+          time_step: 9
+          invalid_iterations: 0
+          src_operands:
+          - operand: NORTH
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 10
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 77
+          time_step: 10
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $10
+            color: RED
+          dst_operands:
+          - operand: NORTH
+            color: RED
+  - column: 0
+    row: 2
+    core_id: '8'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 6
+        operations:
+        - opcode: LOAD
+          id: 49
+          time_step: 6
+          invalid_iterations: 0
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: SOUTH
+            color: RED
+  - column: 1
+    row: 2
+    core_id: '9'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 0
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 109
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: SOUTH
+            color: RED
+          dst_operands:
+          - operand: SOUTH
+            color: RED
+        - opcode: DATA_MOV
+          id: 1160000
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: SOUTHWEST
+            color: RED
+      - index_per_ii: 4
+        operations:
+        - opcode: DATA_MOV
+          id: 31
+          time_step: 4
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTH
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 5
+        operations:
+        - opcode: GEP
+          id: 42
+          time_step: 5
+          invalid_iterations: 0
+          src_operands:
+          - operand: '#34'
+            color: RED
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+      - index_per_ii: 6
+        operations:
+        - opcode: DATA_MOV
+          id: 36
+          time_step: 6
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTH
+            color: RED
+          dst_operands:
+          - operand: $1
+            color: RED
+      - index_per_ii: 7
+        operations:
+        - opcode: DATA_MOV
+          id: 70
+          time_step: 7
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTHEAST
+            color: RED
+          dst_operands:
+          - operand: $8
+            color: RED
+      - index_per_ii: 8
+        operations:
+        - opcode: DATA_MOV
+          id: 38
+          time_step: 8
+          invalid_iterations: 0
+          src_operands:
+          - operand: EAST
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 9
+        operations:
+        - opcode: ADD
+          id: 100
+          time_step: 9
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTHWEST
+            color: RED
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: EAST
+            color: RED
+      - index_per_ii: 10
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 79
+          time_step: 10
+          invalid_iterations: 0
+          src_operands:
+          - operand: $1
+            color: RED
+          - operand: $8
+            color: RED
+          dst_operands:
+          - operand: SOUTH
+            color: RED
+        - opcode: DATA_MOV
+          id: 65
+          time_step: 10
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTHEAST
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+  - column: 2
+    row: 2
+    core_id: '10'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 0
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 108
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: SOUTHWEST
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+        - opcode: CTRL_MOV
+          id: 86
+          time_step: 11
+          invalid_iterations: 1
+          src_operands:
+          - operand: SOUTH
+            color: RED
+          dst_operands:
+          - operand: $9
+            color: RED
+      - index_per_ii: 1
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 112
+          time_step: 12
+          invalid_iterations: 1
+          src_operands:
+          - operand: $1
+            color: RED
+          - operand: $10
+            color: RED
+          dst_operands:
+          - operand: $10
+            color: RED
+      - index_per_ii: 6
+        operations:
+        - opcode: PHI_START
+          id: 17
+          time_step: 6
+          invalid_iterations: 0
+          src_operands:
+          - operand: NORTH
+            color: RED
+          - operand: $0
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+        - opcode: DATA_MOV
+          id: 53
+          time_step: 6
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTH
+            color: RED
+          dst_operands:
+          - operand: $8
+            color: RED
+      - index_per_ii: 7
+        operations:
+        - opcode: PHI_START
+          id: 28
+          time_step: 7
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $10
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+        - opcode: DATA_MOV
+          id: 72
+          time_step: 7
+          invalid_iterations: 0
+          src_operands:
+          - operand: SOUTH
+            color: RED
+          dst_operands:
+          - operand: $10
+            color: RED
+      - index_per_ii: 8
+        operations:
+        - opcode: PHI_START
+          id: 29
+          time_step: 8
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $9
+            color: RED
+          dst_operands:
+          - operand: SOUTH
+            color: RED
+          - operand: $0
+            color: RED
+      - index_per_ii: 9
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 59
+          time_step: 9
+          invalid_iterations: 0
+          src_operands:
+          - operand: $0
+            color: RED
+          - operand: $8
+            color: RED
+          dst_operands:
+          - operand: $0
+            color: RED
+      - index_per_ii: 10
+        operations:
+        - opcode: GRANT_PREDICATE
+          id: 111
+          time_step: 10
+          invalid_iterations: 0
+          src_operands:
+          - operand: WEST
+            color: RED
+          - operand: $8
+            color: RED
+          dst_operands:
+          - operand: WEST
+            color: RED
+        - opcode: DATA_MOV
+          id: 106
+          time_step: 10
+          invalid_iterations: 0
+          src_operands:
+          - operand: WEST
+            color: RED
+          dst_operands:
+          - operand: $1
+            color: RED
+  - column: 2
+    row: 3
+    core_id: '14'
+    entries:
+    - entry_id: entry0
+      instructions:
+      - index_per_ii: 5
+        operations:
+        - opcode: GRANT_ONCE
+          id: 1
+          time_step: 5
+          invalid_iterations: 0
+          src_operands:
+          - operand: '#0'
+            color: RED
+          dst_operands:
+          - operand: SOUTH
+            color: RED

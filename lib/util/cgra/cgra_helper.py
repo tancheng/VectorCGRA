@@ -1,9 +1,11 @@
 from .Link import Link
 from ..common import *
 
-def get_links(tiles):
+def get_links(tiles, base_topology = None):
     """
     Get the links of tiles in one CGRA for a general RxC mesh.
+    `base_topology="mesh"` leaves out the diagonal links; any other value
+    (including None) adds them, giving a king mesh.
                 
     Mapping way of tiles in a single CGRA (Cartesian coordinate system):
         ^
@@ -85,6 +87,8 @@ def get_links(tiles):
 
     # --- 4. Diagonal Connections ---
     # Creates bidirectional links for all diagonally adjacent tiles.
+    if base_topology is not None and str(base_topology).lower() == "mesh":
+        return links
     for r in range(per_cgra_row - 1):
         for c in range(per_cgra_col - 1):
             
@@ -156,54 +160,38 @@ def configure_boundary_ports(cgra_id, tiles_flat,
     def get_tile(x, y):
         return tiles_flat[y * num_tile_cols + x]
 
-    # Enables NORTH ports if there's a neighbor to the north
-    if cgra_y < num_cgra_rows - 1:
-        # This CGRA has a neighbor above
-        # Gets the tile shape of the neighbor CGRA.
+    # Enables NORTH ports if there's a CGRA neighbor to the north
+    if (cgra_y < num_cgra_rows - 1 and
+            (cgra_id + num_cgra_cols) in id2shape_map):
         neighbor_cgra_id = cgra_id + num_cgra_cols
         num_neighbor_tile_rows, num_neighbor_tile_cols = id2shape_map[neighbor_cgra_id]
-
-        # Top row of tiles in this CGRA should have NORTH ports enabled
-        # y axis of the top row tiles of the current CGRA.
         top_row_y = num_tile_rows - 1
         valid_port_num = min(num_tile_cols, num_neighbor_tile_cols)
         for tile_x in range(valid_port_num):
             set_port_validity(get_tile(tile_x, top_row_y), PORT_INDEX_NORTH, is_valid)
 
-    # Enables SOUTH ports if there's a neighbor to the south
-    if cgra_y > 0:
-        # This CGRA has a neighbor below
-        # Gets the tile shape of the neighbor CGRA.
+    # Enables SOUTH ports if there's a CGRA neighbor to the south
+    if cgra_y > 0 and (cgra_id - num_cgra_cols) in id2shape_map:
         neighbor_cgra_id = cgra_id - num_cgra_cols
         num_neighbor_tile_rows, num_neighbor_tile_cols = id2shape_map[neighbor_cgra_id]
-
-        # Bottom row of tiles in this CGRA should have SOUTH ports enabled
         bottom_row_y = 0
         valid_port_num = min(num_tile_cols, num_neighbor_tile_cols)
         for tile_x in range(valid_port_num):
             set_port_validity(get_tile(tile_x, bottom_row_y), PORT_INDEX_SOUTH, is_valid)
 
-    # Enables EAST ports if there's a neighbor to the east
-    if cgra_x < num_cgra_cols - 1:
-        # This CGRA has a neighbor to the right.
-        # Gets the tile shape of the neighbor CGRA.
+    # Enables EAST ports if there's a CGRA neighbor to the east
+    if cgra_x < num_cgra_cols - 1 and (cgra_id + 1) in id2shape_map:
         neighbor_cgra_id = cgra_id + 1
         num_neighbor_tile_rows, num_neighbor_tile_cols = id2shape_map[neighbor_cgra_id]
-
-        # Rightmost column of tiles in this CGRA should have EAST ports enabled
         east_col_x = num_tile_cols - 1
         valid_port_num = min(num_tile_rows, num_neighbor_tile_rows)
         for tile_y in range(valid_port_num):
             set_port_validity(get_tile(east_col_x, tile_y), PORT_INDEX_EAST, is_valid)
 
-    # Enables WEST ports if there's a neighbor to the west
-    if cgra_x > 0:
-        # This CGRA has a neighbor to the left.
-        # Gets the tile shape of the neighbor CGRA.
+    # Enables WEST ports if there's a CGRA neighbor to the west
+    if cgra_x > 0 and (cgra_id - 1) in id2shape_map:
         neighbor_cgra_id = cgra_id - 1
         num_neighbor_tile_rows, num_neighbor_tile_cols = id2shape_map[neighbor_cgra_id]
-
-        # Leftmost column of tiles in this CGRA should have WEST ports enabled
         west_col_x = 0
         valid_port_num = min(num_tile_rows, num_neighbor_tile_rows)
         for tile_y in range(valid_port_num):
