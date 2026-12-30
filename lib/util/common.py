@@ -109,7 +109,7 @@ kFromIm2colIdx           = 6
 # response delivery can never be blocked by saturated request buffers.
 NOC_NUM_VCS = 3
 kVcCtrl     = 0  # Control (CONFIG, CONST, LAUNCH, COMPLETE, REDUCE_REQ)
-kVcReq      = 1  # Memory requests (LOAD_REQUEST, STORE_REQUEST)
+kVcReq      = 1  # Requests (LOAD_REQUEST, STORE_REQUEST, STREAM_DATA)
 kVcResp     = 2  # Responses (LOAD_RESPONSE, GLOBAL_REDUCE_*_RESPONSE)
 
 

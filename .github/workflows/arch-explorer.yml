@@ -1,0 +1,178 @@
+name: Architecture Explorer & PR Diff
+
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - "multi_cgra/**"
+      - "cgra/**"
+      - "controller/**"
+      - "tile/**"
+      - "mem/**"
+      - "noc/**"
+      - "rf/**"
+      - "fu/**"
+      - "lib/**"
+      - "doc/arch-explorer/**"
+      - "doc/figures/**"
+      - ".github/workflows/arch-explorer.yml"
+  pull_request:
+    branches: [ "master" ]
+    paths:
+      - "multi_cgra/**"
+      - "cgra/**"
+      - "controller/**"
+      - "tile/**"
+      - "mem/**"
+      - "noc/**"
+      - "rf/**"
+      - "fu/**"
+      - "lib/**"
+      - "doc/arch-explorer/**"
+      - "doc/figures/**"
+      - ".github/workflows/arch-explorer.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: "arch-explorer-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'pages' }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-arch-diff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compute PR architecture diff & validate explorer
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          python3 doc/arch-explorer/extract_arch.py \
+            --diff "origin/${BASE_REF}" \
+            --out /tmp/arch_spec.json \
+            --markdown /tmp/arch_diff.md
+
+          cat /tmp/arch_diff.md >> "$GITHUB_STEP_SUMMARY"
+
+          node -e '
+            const fs = require("fs");
+            const html = fs.readFileSync("doc/arch-explorer/index.html", "utf8");
+            const m = html.match(/<script>\n([\s\S]*?)<\/script>/);
+            if (!m) throw new Error("Missing inline script in doc/arch-explorer/index.html");
+            new Function(m[1]);
+          '
+
+      - name: Post or update sticky PR architecture diff comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- vectorcgra-arch-diff -->";
+            const md = fs.readFileSync("/tmp/arch_diff.md", "utf8").trim();
+            const hasChanges = !md.includes("_No structural RTL module, port, parameter, command, operation, or packet schema changes detected._");
+            const body = `${marker}\n${md}\n\n<sub>Generated automatically by \`doc/arch-explorer/extract_arch.py\` · [Browse live architecture on master](https://tancheng.github.io/VectorCGRA/arch-explorer/)</sub>`;
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else if (hasChanges) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }
+
+  deploy-pages:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Architecture Explorer site
+        run: |
+          python3 doc/arch-explorer/extract_arch.py \
+            --out doc/arch-explorer/arch_spec.json \
+            --embed-html doc/arch-explorer/index.html
+
+          rm -rf _site
+          mkdir -p _site/arch-explorer _site/figures
+          touch _site/.nojekyll
+
+          cp doc/arch-explorer/index.html _site/arch-explorer/
+          cp doc/arch-explorer/arch_spec.json _site/arch-explorer/
+          if [ -d doc/arch-explorer/assets ]; then
+            cp -R doc/arch-explorer/assets _site/arch-explorer/
+          fi
+          cp -R doc/figures/. _site/figures/
+
+          cat > _site/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8" />
+            <meta http-equiv="refresh" content="0; url=./arch-explorer/" />
+            <title>VectorCGRA Architecture Explorer</title>
+          </head>
+          <body>
+            <p>Redirecting to <a href="./arch-explorer/">VectorCGRA Architecture Explorer</a>…</p>
+          </body>
+          </html>
+          EOF
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
