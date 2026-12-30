@@ -105,24 +105,51 @@ class ArchParser:
         return factories
 
     def build_controller2addr_map(self, words_per_node: int) -> dict:
-        """Returns controller2addr_map for MeshMultiCgraTemplateRTL: every
-        memory-owning slot (each CGRA and each `local_spm` accelerator)
-        owns `words_per_node` words at node_id * words_per_node. NoCNiRTL
-        needs equal region sizes, so a local_spm node's spm_words must
-        equal words_per_node. `noc_spm` accelerators get no entry."""
+        """Returns controller2addr_map for MeshMultiCgraTemplateRTL.
+
+        Every memory-owning slot (each CGRA and each `local_spm`
+        accelerator) gets one power-of-2 region aligned to its own size;
+        `noc_spm` accelerators get no entry.
+
+        - A CGRA, or a `local_spm` node with spm_words <= words_per_node,
+          sits at node_id * words_per_node, as before. CGRA addresses
+          therefore never depend on accelerator sizes.
+        - A `local_spm` node with spm_words > words_per_node does not fit
+          in its own slot. It goes above every slot
+          (num_cgras * words_per_node), aligned up to its size, in node
+          order.
+
+        data_mem_size_global must cover the highest address; see
+        `addr_space_words`."""
+        assert words_per_node >= 1 and \
+            (words_per_node & (words_per_node - 1)) == 0, \
+            f"words_per_node ({words_per_node}) must be a power of 2"
         accel_nodes = self.parse_accel_nodes()
         addr_map = {}
+        big_nodes = []
         for node_id in range(self.num_cgras):
             spec = accel_nodes.get(node_id)
             if spec is not None and spec["data_mode"] != "local_spm":
                 continue
-            if spec is not None and spec["spm_words"] != words_per_node:
-                raise ValueError(
-                    f"node {node_id}: spm_words is {spec['spm_words']}, but "
-                    f"every address region has {words_per_node} words")
+            size = words_per_node if spec is None else spec["spm_words"]
+            if size > words_per_node:
+                big_nodes.append((node_id, size))
+                continue
             base = node_id * words_per_node
-            addr_map[node_id] = [base, base + words_per_node - 1]
+            addr_map[node_id] = [base, base + size - 1]
+        cursor = self.num_cgras * words_per_node
+        for node_id, size in big_nodes:
+            base = -(-cursor // size) * size
+            addr_map[node_id] = [base, base + size - 1]
+            cursor = base + size
         return addr_map
+
+    @staticmethod
+    def addr_space_words(controller2addr_map: dict) -> int:
+        """Smallest power-of-2 data_mem_size_global that holds every
+        region of `controller2addr_map`."""
+        top = max(hi for _, hi in controller2addr_map.values()) + 1
+        return 1 << (top - 1).bit_length()
 
     def parse_dataSPM(self) -> dict[int, DataSPM]:
         if self.id2shape_map is None:
