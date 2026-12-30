@@ -147,10 +147,11 @@ class CtrlMemDynamicRTL(Component):
          (s.ctrl_payload.cmd == CMD_UPDATE_COUNTER_SHADOW_VALUE) | \
          (s.ctrl_payload.cmd == CMD_RESET_LEAF_COUNTER):
         s.recv_pkt_from_controller_queue.send.rdy @= 1
-      # A reduce response is dequeued only when the FU takes it.
+      # A reduce response is dequeued only when the FU takes it, or when the
+      # kernel was terminated and no FU will ever take it.
       if (s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
          (s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE):
-        s.recv_pkt_from_controller_queue.send.rdy @= s.send_to_element.rdy
+        s.recv_pkt_from_controller_queue.send.rdy @= s.send_to_element.rdy | ~s.start_iterate_ctrl
       # TODO: Extend for the other commands. Maybe another queue to
       # handle complicated actions.
       # else:
