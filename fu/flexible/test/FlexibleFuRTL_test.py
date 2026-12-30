@@ -309,7 +309,7 @@ def test_flexible_fu_ctrl_mem_return( cmdline_opts ):
 
   ret_data    = DataType( 42, 1 )
   ret_opt     = CtrlType( OPT_RET, pick_register )
-  exp_payload = CgraPayloadType( CMD_COMPLETE, ret_data, 0, ret_opt, 0, 0 )
+  exp_payload = CgraPayloadType( CMD_COMPLETE, ret_data, 0, CtrlType( OPT_RET ), 0, 0 )
   th = TestHarness(
       FlexibleFuRTL, FuList, IntraCgraPktType, DataType, CtrlType,
       data_mem_size, ctrl_mem_size, num_inports, num_outports,

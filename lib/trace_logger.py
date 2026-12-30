@@ -217,13 +217,24 @@ class CgraTraceLogger:
       },
     }
 
-  def _extract_controller(self, controller):
-    """Extract controller state."""
+  def _extract_controller(self, controller, cpu_src=None):
+    """Extract controller state (reading CPU ports from cpu_src if given)."""
     try:
-      cpu_recv_val = self._safe_int(controller.recv_from_cpu_pkt.val)
-      cpu_recv_rdy = self._safe_int(controller.recv_from_cpu_pkt.rdy)
-      cpu_send_val = self._safe_int(controller.send_to_cpu_pkt.val)
-      cpu_send_rdy = self._safe_int(controller.send_to_cpu_pkt.rdy)
+      if cpu_src is not None and hasattr(cpu_src, "recv_from_cpu_pkt"):
+        cpu_owner = cpu_src
+      elif hasattr(controller, "recv_from_cpu_pkt"):
+        cpu_owner = controller
+      else:
+        cpu_owner = None
+
+      cpu_recv_val = (self._safe_int(cpu_owner.recv_from_cpu_pkt.val)
+                      if cpu_owner is not None else 0)
+      cpu_recv_rdy = (self._safe_int(cpu_owner.recv_from_cpu_pkt.rdy)
+                      if cpu_owner is not None else 0)
+      cpu_send_val = (self._safe_int(cpu_owner.send_to_cpu_pkt.val)
+                      if cpu_owner is not None else 0)
+      cpu_send_rdy = (self._safe_int(cpu_owner.send_to_cpu_pkt.rdy)
+                      if cpu_owner is not None else 0)
 
       ring_send_val = self._safe_int(controller.send_to_ctrl_ring_pkt.val)
       ring_send_rdy = self._safe_int(controller.send_to_ctrl_ring_pkt.rdy)
@@ -231,8 +242,9 @@ class CgraTraceLogger:
       ring_recv_rdy = self._safe_int(controller.recv_from_ctrl_ring_pkt.rdy)
 
       try:
-        cpu_recv_cmd = self._safe_int(
-            controller.recv_from_cpu_pkt.msg.payload.cmd)
+        cpu_recv_cmd = (self._safe_int(
+            cpu_owner.recv_from_cpu_pkt.msg.payload.cmd)
+            if cpu_owner is not None else 0)
       except:
         cpu_recv_cmd = 0
 
@@ -302,6 +314,10 @@ class CgraTraceLogger:
     for i, tile in enumerate(cgra.tile):
       tiles.append(self._extract_tile(tile, i))
 
+    cpu_src = getattr(cgra, "host_bridge", None)
+    if cpu_src is None and hasattr(cgra, "recv_from_cpu_pkt"):
+      cpu_src = cgra
+
     record = {
       "cycle": self.cycle,
       "cgra_id": self._safe_int(cgra.cgra_id),
@@ -309,7 +325,7 @@ class CgraTraceLogger:
       "height": self.height,
       "topology": self.topology,
       "tiles": tiles,
-      "controller": self._extract_controller(cgra.controller),
+      "controller": self._extract_controller(cgra.controller, cpu_src=cpu_src),
       "data_mem": self._extract_data_mem(cgra.data_mem),
     }
 

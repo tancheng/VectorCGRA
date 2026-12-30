@@ -31,13 +31,16 @@ class TestHarness(Component):
   def construct(s, FunctionUnit, DataUnit, IntraCgraPktType, DataType,
                 ConfigType, num_inports, num_outports, data_mem_size,
                 src0_msgs, src1_msgs, src_const_msgs, ctrl_msgs,
-                sink_msgs):
+                sink_msgs, sink_initial_delay = 0,
+                sink_interval_delay = 0):
 
     s.src_in0 = TestSrcRTL(DataType, src0_msgs)
     s.src_in1 = TestSrcRTL(DataType, src1_msgs)
     s.src_const = TestSrcRTL(DataType, src_const_msgs)
     s.src_opt = TestSrcRTL(ConfigType, ctrl_msgs)
-    s.sink_out = TestSinkRTL(DataType, sink_msgs)
+    s.sink_out = TestSinkRTL(DataType, sink_msgs,
+                             initial_delay = sink_initial_delay,
+                             interval_delay = sink_interval_delay)
 
     s.dut = FunctionUnit(IntraCgraPktType, num_inports, num_outports)
     s.data_mem = DataUnit(DataType, data_mem_size)
@@ -165,4 +168,93 @@ def test_PseudoMem():
                    num_inports, num_outports, data_mem_size, src_in0,
                    src_in1, src_const, src_opt, sink_out)
   run_sim(th)
+
+
+def test_mem_all_ops_and_pred_zero_ld( cmdline_opts ):
+  DataType        = mk_data( 16, 1 )
+  num_inports     = 2
+  num_outports    = 1
+  ConfigType      = mk_ctrl( num_inports, num_outports )
+  data_mem_size   = 8
+  DataAddrType    = mk_bits( clog2( data_mem_size ) )
+  CtrlAddrType    = mk_bits( 3 )
+  CgraPayloadType = mk_cgra_payload(
+    DataType, DataAddrType, ConfigType, CtrlAddrType,
+  )
+  IntraCgraPktType = mk_intra_cgra_pkt( 1, 1, 1, CgraPayloadType )
+  FuInType         = mk_bits( clog2( num_inports + 1 ) )
+  pick             = [ FuInType( x + 1 ) for x in range( num_inports ) ]
+
+  # Exercises OPT_STR_CONST, OPT_LD_CONST, OPT_ADD_CONST_LD, and
+  # predicate-0 OPT_LD / OPT_ADD_CONST_LD (must bypass SRAM cleanly).
+  src_in0 = [
+    DataType( 42, 1 ),  # STR_CONST data -> addr 5
+    DataType( 2,  1 ),  # ADD_CONST_LD base=2 + const=3 -> addr 5
+    DataType( 5,  0 ),  # LD with pred=0 -> fake DataType(0, 0)
+    DataType( 2,  0 ),  # ADD_CONST_LD with pred=0 -> fake DataType(0, 0)
+  ]
+  src_const = [
+    DataType( 5, 1 ),  # STR_CONST addr
+    DataType( 5, 1 ),  # LD_CONST addr
+    DataType( 3, 1 ),  # ADD_CONST_LD offset
+    DataType( 3, 1 ),  # ADD_CONST_LD (pred=0) offset
+  ]
+  src_opt = [
+    ConfigType( OPT_STR_CONST,    pick ),
+    ConfigType( OPT_LD_CONST,     pick ),
+    ConfigType( OPT_ADD_CONST_LD, pick ),
+    ConfigType( OPT_LD,           pick ),
+    ConfigType( OPT_ADD_CONST_LD, pick ),
+  ]
+  sink_out = [
+    DataType( 42, 1 ),
+    DataType( 42, 1 ),
+    DataType( 0,  0 ),
+    DataType( 0,  0 ),
+  ]
+  th = TestHarness(
+    MemUnitRTL, DataMemRTL, IntraCgraPktType, DataType, ConfigType,
+    num_inports, num_outports, data_mem_size,
+    src_in0, [], src_const, src_opt, sink_out,
+  )
+  run_test_sim( th, cmdline_opts, duts = [ 'dut' ] )
+
+
+def test_mem_vector_factor_stalled_last_ctrl( cmdline_opts ):
+  # With vector_factor_power=2 (target=4) and a stalled sink
+  # (initial_delay=3), stalled cycles on a last-control OPT_LD must not
+  # advance vector_factor_counter: only the 4th completed load gets pred=1.
+  DataType        = mk_data( 16, 1 )
+  num_inports     = 2
+  num_outports    = 1
+  ConfigType      = mk_ctrl( num_inports, num_outports )
+  data_mem_size   = 8
+  DataAddrType    = mk_bits( clog2( data_mem_size ) )
+  CtrlAddrType    = mk_bits( 3 )
+  CgraPayloadType = mk_cgra_payload(
+    DataType, DataAddrType, ConfigType, CtrlAddrType,
+  )
+  IntraCgraPktType = mk_intra_cgra_pkt( 1, 1, 1, CgraPayloadType )
+  FuInType         = mk_bits( clog2( num_inports + 1 ) )
+  pick             = [ FuInType( x + 1 ) for x in range( num_inports ) ]
+
+  ld_last = ConfigType(
+    OPT_LD, pick, vector_factor_power = b3(2), is_last_ctrl = b1(1),
+  )
+  src_opt   = [ ConfigType( OPT_STR_CONST, pick ),
+                ld_last, ld_last, ld_last, ld_last ]
+  src_const = [ DataType( 3, 1 ) ]
+  src_in0   = [ DataType( 99, 1 ), DataType( 3, 1 ), DataType( 3, 1 ),
+                DataType( 3, 1 ), DataType( 3, 1 ) ]
+  sink_out  = [ DataType( 99, 0 ), DataType( 99, 0 ),
+                DataType( 99, 0 ), DataType( 99, 1 ) ]
+
+  th = TestHarness(
+    MemUnitRTL, DataMemRTL, IntraCgraPktType, DataType, ConfigType,
+    num_inports, num_outports, data_mem_size,
+    src_in0, [], src_const, src_opt, sink_out,
+    sink_initial_delay = 3, sink_interval_delay = 2,
+  )
+  run_test_sim( th, cmdline_opts, duts = [ 'dut' ] )
+
 

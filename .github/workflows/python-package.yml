@@ -84,8 +84,20 @@ jobs:
         pytest ../fu/flexible/test/FuOutMuxRTL_test.py ../fu/flexible/test/FlexibleFuRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Tile translation.
         pytest ../tile/test/TileRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # NoC Network Interface (NI) and Host Bridge
+        pytest ../noc/test/NoCNiRTL_test.py ../noc/test/NoCHostBridgeRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Controller
         pytest ../controller/test/ControllerRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # NoC accelerator wrapper (network interface for NoC-attached accelerators).
+        pytest ../multi_cgra/test/NoCAccelWrapperRTL_test.py ../multi_cgra/test/NoCAccelStream_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # Heterogeneous mesh: CGRA + NoC-attached accelerator nodes.
+        pytest ../multi_cgra/test/MeshMultiCgraHeteroNode_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # Memory-home NoC accelerators (globally addressable accelerator SPM, #411).
+        pytest ../multi_cgra/test/NoCAccelMemHome_test.py ../multi_cgra/arch_parser/test/AccelArchParser_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # Meshes with no CGRA: all NoC accelerators (#412).
+        pytest ../multi_cgra/test/MeshAllAccel_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # NoC-native im2col reference accelerator.
+        pytest ../multi_cgra/test/Im2colNoCNodeRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # TODO: Need to check vector/heterogneous modules exist in the generated Verilog.
         # CGRA simulation/translation (including heterogeneous, kingmesh, vector).
         pytest ../cgra/test/CgraRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
@@ -96,6 +108,8 @@ jobs:
         pytest ../multi_cgra/test/RingMultiCgraRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Multi-cgra with mesh topology.
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_verilog_homo_2x2_4x4 -xvs --test-verilog --dump-vtb --dump-vcd
+        # Multi-cgra credit-based VC mesh deadlock & isolation (#397).
+        pytest ../multi_cgra/test/MeshMultiCgraRTL_vc_deadlock_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Const Queue
         pytest ../mem/const/test/ConstQueueDynamicRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Data Mem
@@ -127,8 +141,8 @@ jobs:
         source ${HOME}/venv/bin/activate
         # MeshMultiCgraTemplateRTL Test
         pytest ../multi_cgra/test/MeshMultiCgraTemplateRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
-        # Single CGRA with links between non-adjacent tiles (skip links).
-        pytest ../multi_cgra/arch_parser/test/Overrides_test.py::test_single_cgra_skip_links -xvs --test-verilog --dump-vtb --dump-vcd
+        # Single CGRA with links between non-adjacent tiles (express links).
+        pytest ../multi_cgra/arch_parser/test/Overrides_test.py::test_single_cgra_express_links -xvs --test-verilog --dump-vtb --dump-vcd
 
   synth-sv-tb:
 
@@ -166,6 +180,8 @@ jobs:
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_fir_vector_global_reduce_translation -xvs --test-verilog --dump-vtb --dump-vcd
         # Generate 2x2 Systolic-array .v file with explicit file & module names.
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_systolic_2x2_2x2_translation -xvs --test-verilog --dump-vtb --dump-vcd
+        # Generate 2x2 3-VC credit mesh .v file for yosys-slang synth smoke test (#397).
+        pytest ../multi_cgra/test/MeshMultiCgraRTL_vc_deadlock_test.py::test_vc_mesh_synth_translation -xvs
 
     - name: Test synthesis for CGRA template
       run: |
@@ -176,6 +192,8 @@ jobs:
         wget -q https://raw.githubusercontent.com/tancheng/mflowgen/1ffa473fb802e8a78855cffd4769eabb86fbf4b1/adks/freepdk-45nm/pkgs/base/stdcells.lib
         # Reads the PyMTL3 SystemVerilog directly with the yosys-slang frontend.
         yosys -m slang -s ../.github/synth/synth.ys -l synth.log
+        # Synthesis smoke test for 2x2 3-VC credit-based inter-CGRA mesh (#397).
+        yosys -m slang -s ../.github/synth/synth_vc_mesh.ys -l synth_vc_mesh.log
         end_time=$(date +%s)
         duration=$((end_time - start_time))
         echo "Synthesis step duration: $duration seconds"

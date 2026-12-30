@@ -225,8 +225,8 @@ IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
 #   while (idx != 4200):         (ICMP_EQ #4200)
 #     i = idx / 70               (DIV #70)
 #     j = idx % 70               (REM #70)
-#     a = A[arg6 + i * 70 + j]   (GEP_2D stride=70, LOAD)
-#     b = B[arg7 + i * 70 + j]   (GEP_2D stride=70, LOAD)
+#     a = A[ptr6 + i * 70 + j]   (GEP_2D stride=70, LOAD)
+#     b = B[ptr7 + i * 70 + j]   (GEP_2D stride=70, LOAD)
 #     sum += a * b               (MUL, ADD)
 #     idx += 1                   (ADD #1)
 #   return sum                   (RETURN_VALUE at core 2)
@@ -300,7 +300,7 @@ def sim_conv(cmdline_opts, mem_access_is_combinational):
       num_registers_per_reg_bank = num_registers_per_reg_bank)
 
   src_opt_pkt0_ = script_factory.makeVectorCGRAPkts(
-      arg_values = {"arg6": kBaseA, "arg7": kBaseB})
+      arg_values = {"ptr6": kBaseA, "ptr7": kBaseB})
 
   # Order the packets according to the x (first) and y (second) coordinates.
   src_opt_pkt0 = []
