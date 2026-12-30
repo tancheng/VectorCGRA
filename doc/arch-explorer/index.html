@@ -1805,10 +1805,13 @@
     document.getElementById("meta-commit").innerHTML = `<strong>${esc(spec.meta.short_commit)}</strong>`;
     document.getElementById("meta-stats").innerHTML = `<strong>${spec.stats.total_rtl_modules}</strong> RTL · <strong>${spec.stats.external_modules}</strong> Refs · <strong>${spec.stats.figures}</strong> Figs`;
     bindGlobal();
-    const hashMatch = (window.location.hash || "").match(/module=([A-Za-z0-9_]+)/);
+    const hashStr = window.location.hash || "";
+    const hashMatch = hashStr.match(/module=([A-Za-z0-9_]+)/);
+    const sysMatch = hashStr.match(/sys=(vc_mesh|cgra_vs_accel|dma|im2col)/);
     if (hashMatch && getAnyModule(hashMatch[1])) {
       zoomInto(hashMatch[1], true);
     } else {
+      if (sysMatch) state.sysView = sysMatch[1];
       renderAll();
     }
   });
