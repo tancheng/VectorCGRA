@@ -9,9 +9,25 @@
 ========================================================
 </pre>
 [![Github Action](https://github.com/tancheng/VectorCGRA/actions/workflows/python-package.yml/badge.svg)](https://github.com/tancheng/VectorCGRA/actions/workflows/python-package.yml)
+[![Architecture Explorer](https://img.shields.io/badge/Architecture-Interactive%202D%20Explorer-blue)](https://tancheng.github.io/VectorCGRA/arch-explorer/)
 [![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
 
 VectorCGRA (vectorizable Coarse-Grained Reconfigurable Accelerator) generator is a parameterizable CGRA generator to generate synthesizable Verilog for different CGRAs based on user-specified configurations (e.g., CGRA size, type of the computing units in each tile, number of lanes for vectorization, communication connection, etc.).
+
+Interactive Architecture Explorer
+--------------------------------------------------------
+
+Browse VectorCGRA's live AST-extracted RTL hierarchy, 2D layered dataflow schematics, ports, `//=` connections, `CMD_*`/`OPT_*` ISA, and `doc/figures/` diagrams:
+
+- **Online (GitHub Pages)**: https://tancheng.github.io/VectorCGRA/arch-explorer/
+- **Local (no server required)**: open [`doc/arch-explorer/index.html`](doc/arch-explorer/index.html) directly in a browser (supports deep-linking such as `index.html#module=TileRTL`).
+- **PR Architecture Diff**: see [`doc/arch-explorer/README.md`](doc/arch-explorer/README.md) for running `extract_arch.py --diff origin/master` locally; GitHub Actions posts structural architecture diffs automatically on RTL PRs.
+
+<p align="center">
+  <a href="https://tancheng.github.io/VectorCGRA/arch-explorer/">
+    <img src="doc/arch-explorer/assets/demo_tile_zoom.png" alt="VectorCGRA Interactive 2D Architecture Explorer (TileRTL)" width="820" />
+  </a>
+</p>
 
 Installation
 --------------------------------------------------------
@@ -86,15 +102,12 @@ commands will create and activate the virtual environment:
 
 ### Install PyMTL3 and Python requirements
 
+The pinned versions (including pymtl3 and pymtl3-net) live in
+[`requirements.txt`](requirements.txt); CI installs from the same file.
+
 ```
- % pip install py==1.11.0
- % pip install -U git+https://github.com/pymtl/pymtl3
- % pip install -U git+https://github.com/cornell-brg/pymtl3-net@c7b3d11
- % pip install wheel
- % pip install --upgrade pip setuptools twine
- % pip install hypothesis
- % pip install pytest
- % pip install py-markdown-table
+ % pip install --upgrade pip setuptools
+ % pip install -r https://raw.githubusercontent.com/tancheng/VectorCGRA/master/requirements.txt
  % pip list
 ```
 Take a look at the [workflow](https://github.com/tancheng/VectorCGRA/blob/master/.github/workflows/python-package.yml) if you encounter any problem to run the test in this repo.

@@ -8,8 +8,10 @@ for two backward-compatible topologies:
     connecting Host <-> CGRA with local CGRA self-loopback (for Im2col
     preload and single-CGRA global reduction).
   - Co-located multi-CGRA slot-0 mode (has_mesh = True): 3x3 per-VC
-    XbarRTL sharing a single mesh/ring terminal between Host and CGRA 0
-    when all grid slots are occupied by CGRAs.
+    XbarRTL sharing a single mesh/ring terminal between Host and the
+    node in slot 0 when no dedicated host slot is used. The "cgra" side
+    may be a CGRA or a NoC accelerator node (#412): routing only reads
+    dst, the opcode and dst_tile_id.
 
 Each VC instantiates an independent XbarRTL so cross-VC isolation and
 deadlock freedom are preserved identically to dedicated router slots.

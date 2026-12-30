@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 636" width="824" height="636" role="img">
+  <title>NoC streaming between accelerators (CMD_STREAM_DATA)</title>
+  <desc>(a) Today a producer accelerator stores its output into a CGRA SPM bank, reports CMD_COMPLETE, and the CPU launches the consumer, which loads the data back. No real accelerator uses the stream ports yet; in the tests A and B are a test source and a test sink. (b) With CMD_STREAM_DATA the producer sends each token directly to the consumer node over the Req VC. (c) Inside the wrappers: a stream egress source and a stream ingress filter on top of NoCNiRTL.</desc>
+  <defs>
+<marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/></marker>
+<marker id="arrow_c51717_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/></marker>
+<marker id="arrow_004455_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#004455"/></marker>
+<marker id="arrow_2b5400_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#2b5400"/></marker>
+<marker id="arrow_8c8c8c_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#8c8c8c"/></marker>
+<marker id="arrow_544300_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#544300"/></marker>
+  </defs>
+  <rect x="0" y="0" width="824" height="636" fill="#ffffff" stroke="none"/>
+  <rect x="150" y="30" width="90" height="28" fill="#f2f2f2" stroke="#000000" stroke-width="1.1"/>
+  <text x="195" y="48" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">CPU</text>
+  <rect x="20" y="110" width="104" height="46" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="72" y="128" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel A</text>
+  <text x="72" y="145" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">(producer; test source)</text>
+  <rect x="266" y="110" width="104" height="46" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="318" y="128" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel B</text>
+  <text x="318" y="145" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">(consumer; test sink)</text>
+  <rect x="143" y="210" width="104" height="46" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="195" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA k</text>
+  <text x="195" y="245" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">SPM bank</text>
+  <path d="M 80,156 L 150,210" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <circle cx="104" cy="176" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="104" y="179" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">1</text>
+  <path d="M 60,110 L 160,58" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+  <circle cx="98" cy="80" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="98" y="83" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">2</text>
+  <path d="M 230,58 L 318,110" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+  <circle cx="286" cy="80" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="286" y="83" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">3</text>
+  <path d="M 300,156 L 238,210" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <circle cx="258" cy="176" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="258" y="179" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">4</text>
+  <path d="M 247,228 L 318,156" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" stroke-dasharray="3,2" marker-end="url(#arrow_004455_xs)"/>
+  <circle cx="296" cy="200" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="296" y="203" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">5</text>
+  <text x="195" y="284" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(a) Today: hand-off through an SPM bank</text>
+  <rect x="562" y="30" width="90" height="28" fill="#f2f2f2" stroke="#000000" stroke-width="1.1"/>
+  <text x="607" y="48" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">CPU</text>
+  <rect x="432" y="110" width="104" height="46" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="484" y="128" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel A</text>
+  <text x="484" y="145" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">(producer; test source)</text>
+  <rect x="678" y="110" width="104" height="46" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="730" y="128" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">Accel B</text>
+  <text x="730" y="145" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">(consumer; test sink)</text>
+  <rect x="555" y="210" width="104" height="46" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="607" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle" font-weight="bold">CGRA k</text>
+  <text x="607" y="245" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle">SPM bank</text>
+  <path d="M 572,58 L 484,110" fill="none" stroke="#c51717" stroke-width="0.95" stroke-linejoin="miter" stroke-dasharray="3,2" marker-end="url(#arrow_c51717_xs)"/>
+  <circle cx="520" cy="80" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="520" y="83" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">0</text>
+  <path d="M 536,133 L 678,133" fill="none" stroke="#004455" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <circle cx="607" cy="124" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="607" y="127" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">1</text>
+  <text x="607" y="148" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#004455" text-anchor="middle">CMD_STREAM_DATA</text>
+  <rect x="555" y="210" width="104" height="46" fill="#ffffff" stroke="#8c8c8c" stroke-width="0.9" stroke-dasharray="3,2"/>
+  <text x="607" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#8c8c8c" text-anchor="middle" font-weight="bold">CGRA k</text>
+  <text x="607" y="245" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#8c8c8c" text-anchor="middle">SPM not touched</text>
+  <text x="607" y="284" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(b) With #367: stream straight to the consumer</text>
+  <line x1="406" y1="20" x2="406" y2="380" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  <circle cx="24" cy="306" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="24" y="309" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">1</text>
+  <text x="36" y="309" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">A ⇒ SPM: CMD_STORE_REQUEST ×N (whole output)</text>
+  <circle cx="24" cy="320" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="24" y="323" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">2</text>
+  <text x="36" y="323" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">A ⇒ CPU: CMD_COMPLETE (after all stores left A)</text>
+  <circle cx="24" cy="334" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="24" y="337" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">3</text>
+  <text x="36" y="337" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">CPU ⇒ B: CMD_CONFIG ×k, CMD_LAUNCH</text>
+  <circle cx="24" cy="348" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="24" y="351" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">4</text>
+  <text x="36" y="351" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">B ⇒ SPM: CMD_LOAD_REQUEST ×N</text>
+  <circle cx="24" cy="362" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="24" y="365" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">5</text>
+  <text x="36" y="365" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">SPM ⇒ B: CMD_LOAD_RESPONSE ×N</text>
+  <text x="20" y="384" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start" font-style="italic">B starts only after A has finished; the data crosses the mesh twice, plus N load requests.</text>
+  <circle cx="436" cy="306" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="436" y="309" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">0</text>
+  <text x="448" y="309" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">once: CPU ⇒ A: CMD_CONFIG to CSR[all ones] = B's node id</text>
+  <circle cx="436" cy="320" r="6.5" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="436" y="323" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">1</text>
+  <text x="448" y="323" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">A ⇒ B: one CMD_STREAM_DATA packet per output token</text>
+  <text x="448" y="337" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">B consumes tokens as A produces them (A, B overlap)</text>
+  <text x="448" y="351" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start">Req class / Req VC, like a store (posted, no reply)</text>
+  <text x="432" y="384" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="start" font-style="italic">Data crosses the mesh once and never lands in an SPM bank.</text>
+  <line x1="8" y1="398" x2="816" y2="398" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  <rect x="16" y="414" width="380" height="128" fill="#fffbd7" stroke="#544300" stroke-width="1.25"/>
+  <text x="24" y="429" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start" font-weight="bold">Accel A node (enable_stream_ports=True)</text>
+  <rect x="26" y="444" width="74" height="86" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  <text x="63" y="466" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">A core</text>
+  <text x="63" y="482" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle" font-style="italic">test-only</text>
+  <text x="63" y="494" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle" font-style="italic">source</text>
+  <rect x="132" y="444" width="140" height="40" fill="#fffbd7" stroke="#544300" stroke-width="0.9"/>
+  <text x="202" y="460" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">stream pkt build</text>
+  <text x="202" y="474" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">dst = stream_dst_node</text>
+  <rect x="132" y="494" width="140" height="36" fill="#ecffd7" stroke="#2b5400" stroke-width="0.9"/>
+  <text x="202" y="509" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">stream_dst_node reg</text>
+  <text x="202" y="522" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">← CMD_CONFIG to CSR[all ones]</text>
+  <rect x="300" y="444" width="86" height="86" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
+  <text x="343" y="464" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCNiRTL</text>
+  <text x="343" y="480" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">recv_req[2]</text>
+  <text x="343" y="494" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">→ Req VC</text>
+  <text x="343" y="508" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">egress</text>
+  <path d="M 100,464 L 132,464" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <text x="63" y="518" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#004455" text-anchor="middle">recv_stream_data →</text>
+  <path d="M 202,494 L 202,484" fill="none" stroke="#2b5400" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_2b5400_xs)"/>
+  <path d="M 272,464 L 300,464" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <rect x="428" y="414" width="380" height="128" fill="#fffbd7" stroke="#544300" stroke-width="1.25"/>
+  <text x="436" y="429" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="start" font-weight="bold">Accel B node (enable_stream_ports=True)</text>
+  <rect x="438" y="444" width="86" height="86" fill="#ffffff" stroke="#000000" stroke-width="1.0"/>
+  <text x="481" y="464" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">NoCNiRTL</text>
+  <text x="481" y="480" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">Req VC</text>
+  <text x="481" y="494" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">ingress queue</text>
+  <text x="481" y="508" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">→ send_req</text>
+  <rect x="552" y="444" width="140" height="40" fill="#fffbd7" stroke="#544300" stroke-width="0.9"/>
+  <text x="622" y="460" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#000000" text-anchor="middle">cmd == STREAM_DATA ?</text>
+  <text x="622" y="474" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="middle">yes → core, else drain</text>
+  <rect x="720" y="444" width="78" height="86" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  <text x="759" y="466" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10" fill="#000000" text-anchor="middle" font-weight="bold">B core</text>
+  <text x="759" y="482" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle" font-style="italic">test-only</text>
+  <text x="759" y="494" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#c51717" text-anchor="middle" font-style="italic">sink</text>
+  <path d="M 524,464 L 552,464" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <path d="M 692,464 L 720,464" fill="none" stroke="#004455" stroke-width="0.95" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <text x="759" y="518" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#004455" text-anchor="middle">→ send_stream_data</text>
+  <path d="M 386,487 L 438,487" fill="none" stroke="#004455" stroke-width="1.6" stroke-linejoin="miter" marker-end="url(#arrow_004455_xs)"/>
+  <text x="412" y="480" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#555555" text-anchor="middle" font-style="italic">mesh</text>
+  <text x="412" y="566" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="10.5" fill="#000000" text-anchor="middle">(c) Inside the two wrappers: one extra Req-class egress source and one Req-class ingress filter on top of NoCNiRTL</text>
+  <text x="412" y="584" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#c51717" text-anchor="middle" font-style="italic">Caveat: no end-to-end stream credits yet; if B stops draining, its backpressure stalls the Req VC toward B.</text>
+  <text x="412" y="606" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#c51717" text-anchor="middle" font-weight="bold">Status: no real accelerator uses the stream ports yet. Im2col (#366) has no stream mode; it still reads and writes CGRA SPM.</text>
+  <text x="412" y="622" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9.5" fill="#c51717" text-anchor="middle" font-style="italic">In NoCAccelStream_test.py, A and B are bare NoCAccelWrapperRTLs driven by a test source and a test sink, not real accelerators.</text>
+</svg>
