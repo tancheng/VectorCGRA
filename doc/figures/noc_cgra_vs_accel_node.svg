@@ -45,7 +45,7 @@
   <text x="446" y="219" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="8.5" fill="#000000" text-anchor="start">• optional: stream port (#367)</text>
   <rect x="28" y="268" width="70" height="150" fill="#ffffff" stroke="#004455" stroke-width="0.9"/>
   <text x="63" y="284" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="9" fill="#000000" text-anchor="middle" font-weight="bold">ctrl ring</text>
-  <text x="63" y="296" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle">RingNetworkRTL</text>
+  <text x="63" y="296" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#000000" text-anchor="middle">CtrlRingRTL</text>
   <text x="63" y="312" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#555555" text-anchor="middle" font-style="italic">controller +</text>
   <text x="63" y="322" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="7.5" fill="#555555" text-anchor="middle" font-style="italic">every tile</text>
   <path d="M 63,234 L 63,268" fill="none" stroke="#c51717" stroke-width="0.95" marker-end="url(#a_c51717)"/>
