@@ -19,6 +19,18 @@ address_upper InPorts. Only memory-home accelerators may (and must) own
 an entry in controller2addr_map; the template drives their address
 ports from it, like a CGRA's.
 
+A mesh may hold no CGRA at all (#412): every non-host slot is then an
+accelerator, and memory-home accelerators provide the global memory.
+Packet widths normally follow the largest CGRA; with no CGRA they come
+from max_num_tiles / max_num_rd_tiles (tile-id and read-port field
+widths of the NoC and CPU packets), which default to
+kAccelOnlyNumTiles / kAccelOnlyNumRdTiles (4 / 2). Without CGRAs the
+tile id only carries the host marker (dst_tile_id == max_num_tiles), so
+any value >= 1 works; a testbench or host that builds packets itself
+must use the same two numbers. In the default tap mode
+(no host_node_ids) NoCHostTapRTL shares router 0 with whatever node sits
+in slot 0, CGRA or accelerator.
+
 Author : Cheng Tan, Yanghui Ou
   Date : Jan 10, 2025; Dec 25, 2026
 """
@@ -39,6 +51,11 @@ from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
 
+# Packet shape of a mesh with no CGRA (#412) when the caller passes none:
+# 3-bit tile id, 2-bit read-port id. With CGRAs the widths are derived.
+kAccelOnlyNumTiles   = 4
+kAccelOnlyNumRdTiles = 2
+
 
 class MeshMultiCgraTemplateRTL( Component ):
 
@@ -57,7 +74,9 @@ class MeshMultiCgraTemplateRTL( Component ):
                  noc_credit_line = 2,
                  noc_chl_lat     = 0,
                  host_node_ids   = None,
-                 id2node_factory = None ):
+                 id2node_factory = None,
+                 max_num_tiles    = None,
+                 max_num_rd_tiles = None ):
 
     # Derives all types from CgraPayloadType.
     CgraDataType = CgraPayloadType.get_field_type( kAttrData )
@@ -72,7 +91,7 @@ class MeshMultiCgraTemplateRTL( Component ):
     assert all( 0 <= h < total_nodes for h in host_ids ), \
         f'host_node_ids must be within [0, {total_nodes})'
     assert len( host_ids ) < total_nodes, \
-        'at least one mesh slot must remain a CGRA'
+        'at least one mesh slot must hold a CGRA or an accelerator node'
     stale_map_ids = host_node_set & set( controller2addr_map )
     assert not stale_map_ids, (
       f'controller2addr_map must not contain host slots: '
@@ -92,10 +111,6 @@ class MeshMultiCgraTemplateRTL( Component ):
       f'id2node_factory ids must not overlap host_node_ids: '
       f'{sorted( clash_ids )}'
     )
-    assert host_ids or 0 not in accel_node_set, (
-      'without host_node_ids the host bridge is co-located with CGRA 0 '
-      '(NoCHostTapRTL), so node 0 must be a CGRA'
-    )
     # Accelerator slots in controller2addr_map are checked after the
     # nodes are built: only a memory-home node (serves_mem_req) may own
     # an address range (#411).
@@ -103,21 +118,44 @@ class MeshMultiCgraTemplateRTL( Component ):
     non_cgra_set = host_node_set | accel_node_set
 
     cgra_ids = [ i for i in range( total_nodes ) if i not in non_cgra_set ]
-    assert cgra_ids, 'at least one mesh slot must remain a CGRA'
 
     # In heterogeneous multi-CGRA architectures, CtrlPktType and
     # NocPktType accommodate the largest CGRA shape for uniform width.
-    cgra_size: List[List[int]] = [ id2cgraSize_map[cid] for cid in cgra_ids ]
-    max_per_cgra_rows, max_per_cgra_cols = max(
-      cgra_size, key = lambda x: x[0] * x[1]
-    )
-    max_num_tiles    = max_per_cgra_rows * max_per_cgra_cols
-    max_num_rd_tiles = max(
-      id2dataSPM[cid].getNumOfValidReadPorts() for cid in cgra_ids
-    )
-    max_num_wr_tiles = max(
-      id2dataSPM[cid].getNumOfValidWritePorts() for cid in cgra_ids
-    )
+    # With no CGRA (#412) the two packet-shape numbers come from the
+    # caller or default to kAccelOnlyNumTiles / kAccelOnlyNumRdTiles; with
+    # CGRAs they may be given but must match, because every CGRA derives
+    # the same packet types from its own shape.
+    if cgra_ids:
+      cgra_size: List[List[int]] = [
+        id2cgraSize_map[cid] for cid in cgra_ids
+      ]
+      max_per_cgra_rows, max_per_cgra_cols = max(
+        cgra_size, key = lambda x: x[0] * x[1]
+      )
+      derived_num_tiles    = max_per_cgra_rows * max_per_cgra_cols
+      derived_num_rd_tiles = max(
+        id2dataSPM[cid].getNumOfValidReadPorts() for cid in cgra_ids
+      )
+      max_num_wr_tiles = max(
+        id2dataSPM[cid].getNumOfValidWritePorts() for cid in cgra_ids
+      )
+      assert max_num_tiles in ( None, derived_num_tiles ), (
+        f'max_num_tiles ({max_num_tiles}) must match the largest CGRA '
+        f'({derived_num_tiles} tiles)'
+      )
+      assert max_num_rd_tiles in ( None, derived_num_rd_tiles ), (
+        f'max_num_rd_tiles ({max_num_rd_tiles}) must match the CGRAs '
+        f'({derived_num_rd_tiles} read ports)'
+      )
+      max_num_tiles    = derived_num_tiles
+      max_num_rd_tiles = derived_num_rd_tiles
+    else:
+      if max_num_tiles is None:
+        max_num_tiles = kAccelOnlyNumTiles
+      if max_num_rd_tiles is None:
+        max_num_rd_tiles = kAccelOnlyNumRdTiles
+      assert max_num_tiles >= 1 and max_num_rd_tiles >= 1, \
+          'max_num_tiles and max_num_rd_tiles must be >= 1'
 
     CtrlPktType = mk_intra_cgra_pkt( cgra_columns, cgra_rows,
                                      max_num_tiles, CgraPayloadType )
@@ -256,7 +294,10 @@ class MeshMultiCgraTemplateRTL( Component ):
 
     # Host bridge attachment:
     #   - Dedicated router slot(s) when host_node_ids is provided.
-    #   - Co-located at terminal 0 via NoCHostTapRTL when all CGRAs.
+    #   - Otherwise co-located at terminal 0 via NoCHostTapRTL, sharing
+    #     router 0 with the node in slot 0 (a CGRA or an accelerator:
+    #     every node has the same per-VC NoC ports, and the tap only
+    #     looks at dst and the opcode).
     if host_ids:
       s.host_bridge = [
         NoCHostBridgeRTL(
@@ -296,7 +337,7 @@ class MeshMultiCgraTemplateRTL( Component ):
       )
       hb = s.host_bridge
       ht = s.host_tap
-      c0 = cgra_by_id[0]
+      c0 = noc_node_by_id[0]
       hb.node_id          //= 0
       ht.tap_node_id      //= 0
       s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt

@@ -429,16 +429,21 @@ def test_2x2_two_hosts_complete_returns_to_launch_host_e2e(cmdline_opts):
                  host_node_ids = [0, 3], spm_node_id = 1, host = 1)
 
 
-def test_accel_slot_rejected_on_tap_or_host_slot():
-  """An accelerator may not take node 0 when the host is co-located with
-  CGRA 0 (NoCHostTapRTL), nor a slot listed in host_node_ids."""
-  for kwargs, msg in [
-      (dict(accel_node_id = 0), 'node 0 must be a CGRA'),
-      (dict(accel_node_id = 3, host_node_ids = [3]), 'overlap host_node_ids'),
-  ]:
-    dut, *_ = build_hetero_multi_cgra(2, 2, **kwargs)
-    with pytest.raises(AssertionError, match = msg):
-      dut.elaborate()
+def test_accel_slot_rejected_on_host_slot():
+  """An accelerator may not take a slot listed in host_node_ids. (Node 0
+  in tap mode is allowed since #412; see test_2x2_accel_on_tap_slot_e2e.)"""
+  dut, *_ = build_hetero_multi_cgra(2, 2, accel_node_id = 3,
+                                    host_node_ids = [3])
+  with pytest.raises(AssertionError, match = 'overlap host_node_ids'):
+    dut.elaborate()
+
+
+def test_2x2_accel_on_tap_slot_e2e(cmdline_opts):
+  """2x2 Mesh in the default tap mode with the accelerator in slot 0
+  (#412): NoCHostTapRTL shares router 0 with the accelerator, CGRAs 1..3
+  hold the data."""
+  run_hetero_e2e(2, 2, accel_node_id = 0, cmdline_opts = cmdline_opts,
+                 spm_node_id = 1)
 
 
 def test_vec_add_const_noc_node_yosys_synth(tmp_path, cmdline_opts):

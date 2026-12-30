@@ -59,8 +59,8 @@ class ArchParser:
             if override.get("node_type", "cgra") != "accelerator":
                 continue
             node_id = override["cgra_y"] * self.cgra_columns + override["cgra_x"]
-            assert node_id != 0, ("Node 0 must be a CGRA: the host bridge taps into "
-                                  "node 0's slot (NoCHostTapRTL, #404).")
+            # Any slot, node 0 included, may be an accelerator: the host tap
+            # shares router 0 with whatever node sits there (#412).
             data_mode = override.get("data_mode", "noc_spm")
             if data_mode not in ACCEL_DATA_MODES:
                 raise ValueError(
