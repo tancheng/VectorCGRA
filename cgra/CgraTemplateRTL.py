@@ -12,10 +12,9 @@ from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
+from ..noc.CtrlRingRTL import CtrlRingRTL
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
-from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 from ..tile.TileRTL import TileRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
@@ -61,6 +60,7 @@ fu_map = {
   "mem_indexed": MemUnitRTL,
   "alloca": None,
   "shift": ShifterRTL,
+  "vector_all_reduce": VectorAllReduceRTL,
 }
 
 def map_fu2rtl(fu_type: list[str]):
@@ -90,7 +90,8 @@ class CgraTemplateRTL(Component):
                 has_dma_ports              = False,
                 DmaDataType                = mk_dma_data(),
                 DmaCmdType                 = mk_dma_cmd(),
-                num_noc_vcs                = 1 ):
+                num_noc_vcs                = 1,
+                remote_reduce              = False ):
     """
     provided_max_per_cgra_rows: the row number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
     provided_max_per_cgra_cols: the column number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
@@ -129,8 +130,6 @@ class CgraTemplateRTL(Component):
     # tile number of the current cgra.
     s.num_tiles = len(TileList)
     num_cgras = multi_cgra_rows * multi_cgra_columns
-    # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    CtrlRingPos = mk_ring_pos(max_num_tiles + 1)
     CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
     DataAddrType = mk_bits(clog2(data_mem_size_global))
     DmaTagType = DmaCmdType.get_field_type(kAttrDmaTag)
@@ -213,12 +212,9 @@ class CgraTemplateRTL(Component):
                                       DmaCmdType,
                                       DmaDataType)
     s.cgra_id = InPort(CgraIdType)
-    # Only VectorAllReduceRTL sends global-reduce packets; without it in
-    # any tile the controller leaves its reduce unit out.
-    has_global_reduce = any(
-      isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL)
-      for i in range(s.num_tiles)
-      for fu in map_fu2rtl(TileList[i].getAllValidFuTypes()))
+    # Only local tiles use the ring. Remote partials reach CGRA 0 via the NoC.
+    has_reduce = any(tile.has_global_reduce for tile in s.tile)
+    has_global_reduce = has_reduce or (cgra_id == 0 and remote_reduce)
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   max_num_tiles, controller2addr_map, idTo2d_map,
@@ -234,8 +230,9 @@ class CgraTemplateRTL(Component):
     s.controller.recv_from_im2col_pkt.val      //= 0
     s.controller.recv_from_im2col_pkt.msg      //= CtrlPktType()
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
-    s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, max_num_tiles + 1, chl_lat = 0)
+    s.ctrl_ring = CtrlRingRTL(CtrlPktType, max_num_tiles + 1,
+                              has_reduce=has_reduce,
+                              controller_id=s.num_tiles)
 
     # Address lower and upper bound.
     s.address_lower = InPort(DataAddrType)

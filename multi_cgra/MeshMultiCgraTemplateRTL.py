@@ -41,7 +41,7 @@ from pymtl3_net.meshnet import MeshNetworkCreditRTL
 from pymtl3_net.meshnet.MeshNetworkRTL import MeshNetworkRTL
 from pymtl3_net.ocnlib.ifcs.positions import mk_mesh_pos
 
-from ..cgra.CgraTemplateRTL import CgraTemplateRTL
+from ..cgra.CgraTemplateRTL import CgraTemplateRTL, map_fu2rtl
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.messages import *
@@ -50,6 +50,7 @@ from ..lib.util.common import NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
+from .reduce import has_remote_reduce
 
 # Packet shape of a mesh with no CGRA (#412) when the caller passes none:
 # 3-bit tile id, 2-bit read-port id. With CGRAs the widths are derived.
@@ -186,6 +187,11 @@ class MeshMultiCgraTemplateRTL( Component ):
       s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
       s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
 
+    def tile_fus(cid):
+      return (map_fu2rtl(tile.getAllValidFuTypes()) for tile in id2validTiles[cid])
+
+    remote_reduce = has_remote_reduce(s, cgra_ids, tile_fus)
+
     # Components: pure CPU-port-free CGRAs on all CGRA slots.
     s.cgra = [
       CgraTemplateRTL(
@@ -207,6 +213,7 @@ class MeshMultiCgraTemplateRTL( Component ):
         max_num_rd_tiles, max_num_wr_tiles,
         DmaDataType = DmaDataType,
         num_noc_vcs = cgra_noc_vcs,
+        remote_reduce = remote_reduce,
       )
       for cid in cgra_ids
     ]

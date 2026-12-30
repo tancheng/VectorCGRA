@@ -12,15 +12,13 @@ from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.opt_type import *
 from ..lib.util.common import *
 from ..mem.data.DataMemControllerRTL import DataMemControllerRTL
+from ..noc.CtrlRingRTL import CtrlRingRTL
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
-from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
-from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 from ..tile.TileWithStreamingLoadRTL import TileWithStreamingLoadRTL
 from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
 from ..lib.util.common import *
-from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 
 
 class CgraWithStreamingLoadRTL(Component):
@@ -74,8 +72,6 @@ class CgraWithStreamingLoadRTL(Component):
     data_mem_num_wr_tiles = height + width - 1
 
     num_cgras = multi_cgra_rows * multi_cgra_columns
-    # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    CtrlRingPos = mk_ring_pos(s.num_tiles + 1)
     CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
     DataAddrType = mk_bits(clog2(data_mem_size_global))
     assert(data_mem_size_per_bank * num_banks_per_cgra <= \
@@ -128,9 +124,8 @@ class CgraWithStreamingLoadRTL(Component):
                                       s.num_tiles,
                                       mem_access_is_combinational,
                                       idTo2d_map)
-    # Only VectorAllReduceRTL sends global-reduce packets; without it the
-    # controller leaves its reduce unit out.
-    has_global_reduce = any(isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL) for fu in FuList)
+    # Per-tile FuList overrides also determine the controller and ring format.
+    has_global_reduce = any(tile.has_global_reduce for tile in s.tile)
     s.controller = ControllerRTL(NocPktType,
                                   multi_cgra_rows, multi_cgra_columns,
                                   s.num_tiles, controller2addr_map, idTo2d_map,
@@ -141,9 +136,9 @@ class CgraWithStreamingLoadRTL(Component):
     s.controller.recv_from_im2col_pkt.val      //= 0
     s.controller.recv_from_im2col_pkt.msg      //= CtrlPktType()
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
-    # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).
     if has_ctrl_ring:
-      s.ctrl_ring = RingNetworkRTL(CtrlPktType, CtrlRingPos, s.num_tiles + 1, chl_lat = 0)
+      s.ctrl_ring = CtrlRingRTL(CtrlPktType, s.num_tiles + 1,
+                                has_reduce=has_global_reduce)
     s.cgra_id = InPort(CgraIdType)
 
     # Address lower and upper bound.
