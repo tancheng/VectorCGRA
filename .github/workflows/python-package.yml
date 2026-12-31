@@ -82,6 +82,8 @@ jobs:
         pytest ../mem/ctrl/test/CtrlMemDynamicRTL_test.py -xvs
         # FlexibleFuRTL & FuOutMuxRTL translation.
         pytest ../fu/flexible/test/FuOutMuxRTL_test.py ../fu/flexible/test/FlexibleFuRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # VectorMulComboRTL
+        pytest ../fu/vector/test/VectorMulComboRTL_test.py -xvs --test-verilog
         # Tile translation.
         pytest ../tile/test/TileRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # NoC Network Interface (NI) and Host Bridge

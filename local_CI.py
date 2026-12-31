@@ -20,6 +20,7 @@ def run_tests():
         ["pytest", "..", "-v", "--tb=short"],
         ["pytest", "../mem/ctrl/test/CtrlMemDynamicRTL_test.py", "-xvs"],
         ["pytest", "../fu/flexible/test/FuOutMuxRTL_test.py", "../fu/flexible/test/FlexibleFuRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
+        ["pytest", "../fu/vector/test/VectorMulComboRTL_test.py", "-xvs", "--test-verilog"],
         ["pytest", "../tile/test/TileRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../noc/test/NoCNiRTL_test.py", "../noc/test/NoCHostBridgeRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../controller/test/ControllerRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
