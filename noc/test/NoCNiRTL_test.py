@@ -540,3 +540,54 @@ def test_ni_single_region_1x1( cmdline_opts ):
   th.elaborate()
   th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
   run_sim( th )
+
+
+#-------------------------------------------------------------------------
+# Test 6: regions of different sizes (#415 follow-up)
+#-------------------------------------------------------------------------
+# The LUT is indexed by addr >> log2(smallest region), so a larger region
+# fills several consecutive slots. Each Req must still reach the node
+# that owns its address, including the first and last word of a region.
+
+MIXED_C2A = { 0: [ 0, 31 ], 1: [ 32, 35 ], 2: [ 40, 47 ], 3: [ 64, 127 ] }
+
+@pytest.mark.parametrize( 'num_noc_vcs', [ 1, 3 ] )
+def test_ni_mixed_region_sizes( cmdline_opts, num_noc_vcs ):
+  DataType, PayloadType, PktType, idTo2d_map = mk_ni_types(
+    ncols = 2, nrows = 2, data_mem_size_global = 128
+  )
+  addr_to_dst = [ ( 0, 0 ), ( 31, 0 ), ( 32, 1 ), ( 35, 1 ), ( 40, 2 ),
+                  ( 47, 2 ), ( 64, 3 ), ( 100, 3 ), ( 127, 3 ) ]
+  req_msgs, exp_req = [], []
+  for addr, dst in addr_to_dst:
+    dst_x, dst_y = idTo2d_map[dst]
+    req_msgs.append( PktType( 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                              PayloadType( CMD_LOAD_REQUEST,
+                                           data_addr = addr ) ) )
+    exp_req.append( PktType( 0, dst, 0, 0, dst_x, dst_y, 0, 0, 0, 0, 0,
+                             PayloadType( CMD_LOAD_REQUEST,
+                                          data_addr = addr ) ) )
+  exp_out = [ exp_req ] if num_noc_vcs == 1 else [ [], exp_req, [] ]
+  th = NiEgressHarness(
+    PktType, 2, 2, MIXED_C2A, idTo2d_map, node_id = 0,
+    num_noc_vcs = num_noc_vcs,
+    ctrl_msgs = [], req_msgs = [ req_msgs ], resp_msgs = [],
+    exp_noc_out = exp_out,
+  )
+  th.elaborate()
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  run_sim( th )
+
+
+@pytest.mark.parametrize( 'c2a, msg', [
+  ( { 0: [ 0, 63 ], 1: [ 32, 35 ] }, 'overlaps' ),
+  ( { 0: [ 0, 31 ], 1: [ 36, 43 ] }, 'not aligned' ),
+  ( { 0: [ 0, 31 ], 1: [ 32, 37 ] }, 'not a positive power of 2' ),
+] )
+def test_ni_mixed_region_sizes_rejects_bad_map( c2a, msg ):
+  _, _, PktType, idTo2d_map = mk_ni_types(
+    ncols = 2, nrows = 2, data_mem_size_global = 64
+  )
+  with pytest.raises( AssertionError, match = msg ):
+    NoCNiRTL( PktType, 2, 2, c2a, idTo2d_map,
+              num_req_egress = 1 ).elaborate()

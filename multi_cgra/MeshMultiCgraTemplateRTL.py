@@ -167,6 +167,16 @@ class MeshMultiCgraTemplateRTL( Component ):
     s.num_cgras  = len( cgra_ids )
     s.num_nodes  = total_nodes
     DataAddrType = mk_bits( clog2( data_mem_size_global ) )
+    # Regions may differ in size, so the map can reach past
+    # num_slots * per-CGRA size; it must still fit the address space.
+    oversized = {
+      nid: rng for nid, rng in controller2addr_map.items()
+      if rng[1] >= data_mem_size_global
+    }
+    assert not oversized, (
+      f'controller2addr_map ranges {oversized} exceed '
+      f'data_mem_size_global ({data_mem_size_global})'
+    )
     cgra_noc_vcs = num_noc_vcs if use_vc_mesh else 1
 
     idTo2d_map = {

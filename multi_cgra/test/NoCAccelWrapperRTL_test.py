@@ -314,7 +314,8 @@ def test_noc_accel_wrapper_yosys_synth(tmp_path, cmdline_opts, num_noc_vcs):
 
 
 def test_noc_accel_wrapper_invalid_addr_map():
-  """Rejects misaligned or mixed-size controller2addr_map regions."""
+  """Rejects misaligned or overlapping controller2addr_map regions.
+  Regions of different sizes are allowed (#415 follow-up)."""
   _, _, _, _, _, PktType = mk_common_types()
   idTo2d_map = {0: (0, 0), 1: (1, 0), 2: (0, 1), 3: (1, 1)}
 
@@ -323,10 +324,14 @@ def test_noc_accel_wrapper_invalid_addr_map():
     dut = NoCAccelWrapperRTL(PktType, 2, 2, {0: [16, 47], 1: [48, 79]}, idTo2d_map)
     dut.elaborate()
 
-  # Mixed region lengths (32 vs 64).
-  with pytest.raises(AssertionError, match = "mixed region sizes"):
-    dut = NoCAccelWrapperRTL(PktType, 2, 2, {0: [0, 31], 1: [64, 127]}, idTo2d_map)
+  # A 64-word region overlapping a 32-word one.
+  with pytest.raises(AssertionError, match = "overlaps"):
+    dut = NoCAccelWrapperRTL(PktType, 2, 2, {0: [0, 31], 1: [0, 63]}, idTo2d_map)
     dut.elaborate()
+
+  # Mixed region lengths (32 vs 64) now elaborate.
+  NoCAccelWrapperRTL(PktType, 2, 2, {0: [0, 31], 1: [64, 127]},
+                     idTo2d_map).elaborate()
 
 
 def test_noc_accel_wrapper_no_hol_deadlock(cmdline_opts):

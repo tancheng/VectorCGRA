@@ -183,25 +183,41 @@ def test_local_spm_yaml_rejects_bad_spec(tmp_path, override, msg):
     parser.parse_accel_nodes()
 
 
-def test_local_spm_size_must_match_region(tmp_path):
-  parser = ArchParser(_yaml_with_override(tmp_path, spm_words = 16))
-  with pytest.raises(ValueError, match = "every address region has 32"):
-    parser.build_controller2addr_map(32)
+@pytest.mark.parametrize("spm_words, accel_range", [
+    (32, [32, 63]),    # same size: node 1's own slot
+    (16, [32, 47]),    # smaller: start of node 1's own slot
+    (2,  [32, 33]),
+    (64, [64, 127]),   # larger: above every slot, aligned to 64
+    (256, [256, 511]),
+])
+def test_local_spm_regions_of_any_size(tmp_path, spm_words, accel_range):
+  """A local_spm node may own a region of a different size than a CGRA's
+  (#415 follow-up). CGRA 0 keeps [0, 31] whatever the accelerator size."""
+  parser = ArchParser(_yaml_with_override(tmp_path, spm_words = spm_words))
+  addr_map = parser.build_controller2addr_map(32)
+  assert addr_map == {0: [0, 31], 1: accel_range}
+  assert ArchParser.addr_space_words(addr_map) == \
+      max(64, accel_range[1] + 1)
 
 
-def test_mesh_from_yaml_with_local_spm_accel_e2e(cmdline_opts):
+@pytest.mark.parametrize("spm_words", [32, 16, 64])
+def test_mesh_from_yaml_with_local_spm_accel_e2e(tmp_path, cmdline_opts,
+                                                 spm_words):
   """Builds the mesh from the local_spm YAML; the memory-home accelerator
   reads CGRA 0's SPM, writes into its own SPM, and the host reads the
-  result back from the accelerator over the NoC."""
-  parser = ArchParser(LOCAL_SPM_YAML_PATH)
+  result back from the accelerator over the NoC. The accelerator's SPM
+  may be smaller or larger than a CGRA's (#415 follow-up)."""
+  parser = ArchParser(_yaml_with_override(tmp_path, spm_words = spm_words))
   multi_param = parser.parse_multi_cgra_param()
   id2node_factory = parser.build_node_factories(LOCAL_SPM_REGISTRY)
   words = 32
   controller2addr_map = parser.build_controller2addr_map(words)
+  accel_base = controller2addr_map[1][0]
+  dst = accel_base + spm_words - 4  # near the top of the accelerator SPM
 
   cgra0 = multi_param.cgras[0][0]
   ctrl_mem_size = cgra0.configMemSize
-  data_mem_size_global = words * multi_param.rows * multi_param.cols
+  data_mem_size_global = ArchParser.addr_space_words(controller2addr_map)
   DataType     = mk_data(32, 1)
   DataAddrType = mk_bits(clog2(data_mem_size_global))
   CtrlType     = mk_ctrl(4, 2, 8, 8, 4)
@@ -228,9 +244,9 @@ def test_mesh_from_yaml_with_local_spm_accel_e2e(cmdline_opts):
                     PayloadType)
   inputs = [2, 4, 6]
   host.run([host.store(0, i, v) for i, v in enumerate(inputs)] +
-           host.vec_add_job(1, 0, words + 8, len(inputs), 1),
+           host.vec_add_job(1, 0, dst, len(inputs), 1),
            CMD_COMPLETE, 1)
-  results = host.run([host.load(1, words + 8 + i)
+  results = host.run([host.load(1, dst + i)
                       for i in range(len(inputs))],
                      CMD_LOAD_RESPONSE, len(inputs))
   assert results == [v + 1 for v in inputs]
