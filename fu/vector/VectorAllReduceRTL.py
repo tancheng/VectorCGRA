@@ -101,7 +101,10 @@ class VectorAllReduceRTL(Component):
       high = (i + 1) * sub_bw
       # s.connect() works with slice objects directly during elaboration.
       s.temp_result[i][0:sub_bw] //= s.in0_msg.payload[low:high]
-      s.temp_result[i][sub_bw:data_bitwidth] //= 0
+      # Extends the sign bit by hand, because PyMTL3 translates sext() of a
+      # list element to wrong Verilog.
+      for bit in range(sub_bw, data_bitwidth):
+        s.temp_result[i][bit] //= s.in0_msg.payload[high - 1]
 
     s.recv_const.rdy //= b1(0)
     for j in range(1, num_outports):
