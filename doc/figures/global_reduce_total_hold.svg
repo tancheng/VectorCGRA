@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="398" viewBox="0 0 880 398" font-family="Helvetica,Arial,sans-serif">
+<rect width="880" height="398" fill="#fff"/>
+<text x="92" y="32" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="bold">Cycle N: the total arrives, the neighbor is not ready</text>
+<text x="492" y="32" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="bold">Cycle N+k: the neighbor is ready</text>
+<path d="M20 48H864M20 230H864" stroke="#d5d8db"/>
+<text x="20" y="118" font-size="15" fill="#1f1f1f" text-anchor="start" font-weight="bold">Before</text>
+<text x="20" y="298" font-size="15" fill="#1f1f1f" text-anchor="start" font-weight="bold">After</text>
+<rect x="92" y="72" width="100" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="142.0" y="90" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Ctrl mem queue</text>
+<rect x="234" y="72" width="104" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="286.0" y="90" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Reduce FU</text>
+<rect x="380" y="72" width="84" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="422.0" y="90" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Neighbor tile</text>
+<path d="M195 118H225" stroke="#0072B2" stroke-width="1.6" fill="none"/>
+<path d="M231 118l-8 -4v8z" fill="#0072B2"/>
+<path d="M231 138H201" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M195 138l8 -4v8z" fill="#5f6368"/>
+<text x="213.0" y="170" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 1</text>
+<path d="M377 138H347" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M341 138l8 -4v8z" fill="#5f6368"/>
+<text x="359.0" y="170" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 0</text>
+<rect x="262.0" y="107" width="48" height="22" rx="11" fill="#fff" stroke="#C62828" stroke-dasharray="3 2"/>
+<text x="286.0" y="122" font-size="12" fill="#C62828" text-anchor="middle" font-weight="normal">total</text>
+<path d="M256.0 132L316.0 104" stroke="#C62828" stroke-width="2"/>
+<text x="92" y="196" font-size="13" fill="#C62828" text-anchor="start" font-weight="bold">The queue pops the total, and it is lost.</text>
+<rect x="492" y="72" width="100" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="542.0" y="90" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Ctrl mem queue</text>
+<rect x="634" y="72" width="104" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="686.0" y="90" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Reduce FU</text>
+<rect x="780" y="72" width="84" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="822.0" y="90" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Neighbor tile</text>
+<path d="M631 138H601" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M595 138l8 -4v8z" fill="#5f6368"/>
+<text x="613.0" y="170" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 1</text>
+<path d="M777 138H747" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M741 138l8 -4v8z" fill="#5f6368"/>
+<text x="759.0" y="170" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 1</text>
+<text x="686.0" y="122" font-size="12" fill="#C62828" text-anchor="middle" font-weight="normal">waiting</text>
+<text x="492" y="196" font-size="13" fill="#C62828" text-anchor="start" font-weight="bold">There is no total left. The tile hangs.</text>
+<rect x="92" y="252" width="100" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="142.0" y="270" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Ctrl mem queue</text>
+<rect x="234" y="252" width="104" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="286.0" y="270" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Reduce FU</text>
+<rect x="380" y="252" width="84" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="422.0" y="270" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Neighbor tile</text>
+<path d="M231 318H201" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M195 318l8 -4v8z" fill="#5f6368"/>
+<text x="213.0" y="350" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 0</text>
+<path d="M377 318H347" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M341 318l8 -4v8z" fill="#5f6368"/>
+<text x="359.0" y="350" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 0</text>
+<rect x="118.0" y="287" width="48" height="22" rx="11" fill="#0072B2"/>
+<text x="142.0" y="302" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">total</text>
+<text x="92" y="376" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="normal">The total stays in the queue.</text>
+<rect x="492" y="252" width="100" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="542.0" y="270" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Ctrl mem queue</text>
+<rect x="634" y="252" width="104" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="686.0" y="270" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Reduce FU</text>
+<rect x="780" y="252" width="84" height="84" rx="3" fill="#f6f7f8" stroke="#8a8f94"/>
+<text x="822.0" y="270" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal">Neighbor tile</text>
+<path d="M595 298H625" stroke="#0072B2" stroke-width="1.6" fill="none"/>
+<path d="M631 298l-8 -4v8z" fill="#0072B2"/>
+<path d="M631 318H601" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M595 318l8 -4v8z" fill="#5f6368"/>
+<text x="613.0" y="350" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 1</text>
+<path d="M741 298H771" stroke="#0072B2" stroke-width="1.6" fill="none"/>
+<path d="M777 298l-8 -4v8z" fill="#0072B2"/>
+<path d="M777 318H747" stroke="#5f6368" stroke-width="1.6" fill="none"/>
+<path d="M741 318l8 -4v8z" fill="#5f6368"/>
+<text x="759.0" y="350" font-size="12" fill="#1f1f1f" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">rdy = 1</text>
+<rect x="798.0" y="287" width="48" height="22" rx="11" fill="#0072B2"/>
+<text x="822.0" y="302" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">total</text>
+<text x="492" y="376" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="normal">The neighbor takes the total.</text>
+</svg>
