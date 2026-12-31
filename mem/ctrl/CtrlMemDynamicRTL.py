@@ -14,7 +14,7 @@ from pymtl3.stdlib.basic_rtl import RegisterFile
 from ...lib.basic.en_rdy.ifcs import SendIfcRTL
 from ...lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
-from ...lib.basic.val_rdy.queues import NormalQueueRTL
+from ...lib.basic.val_rdy.queues import NormalQueueRTL, NormalQueueWithClearRTL
 from ...lib.cmd_type import *
 from ...lib.opt_type import *
 from ...lib.util.common import *
@@ -71,7 +71,7 @@ class CtrlMemDynamicRTL(Component):
     # The ring already decoded the payload. Drop the routing header at the FIFO.
     s.recv_pkt_from_controller_queue = NormalQueueRTL(CgraPayloadType)
     s.ctrl_payload = Wire(CgraPayloadType)
-    s.recv_from_element_queue = NormalQueueRTL(CgraPayloadType)
+    s.recv_from_element_queue = NormalQueueWithClearRTL(CgraPayloadType)
     s.times = Wire(TimeType)
     s.start_iterate_ctrl = Wire(b1)
     s.sent_complete = Wire(b1)
@@ -150,6 +150,14 @@ class CtrlMemDynamicRTL(Component):
       # TODO: Extend for the other commands. Maybe another queue to
       # handle complicated actions.
       # else:
+
+    # The queue only drains while the ctrl iterates, so a partial left in it by a
+    # terminated kernel would be sent after the next launch.
+    @update
+    def update_recv_from_element_queue_clear():
+      s.recv_from_element_queue.clear @= \
+          s.recv_pkt_from_controller_queue.send.val & \
+          (s.ctrl_payload.cmd == CMD_TERMINATE)
 
     @update
     def update_ctrl_addr_outport():

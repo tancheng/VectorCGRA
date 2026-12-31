@@ -412,7 +412,9 @@ def test_terminate_clears_prologue_count():
   assert counts(dut) == (0, 0, 0)
   assert int(dut.prologue_count_reg_fu[1]) == 4
 
-def test_reduce_response_does_not_block_later_packets():
+# Returns a ctrl memory after reset, a function that makes a packet for it, and
+# a function that sends one.
+def mk_ctrl_mem():
   data_nbits = 16
   DataType = mk_data(data_nbits, 1)
   ctrl_mem_size = 4
@@ -465,6 +467,10 @@ def test_reduce_response_does_not_block_later_packets():
   dut.apply(DefaultPassGroup())
   dut.sim_reset()
   dut.sim_tick()
+  return dut, ctrl_pkt, send
+
+def test_reduce_response_does_not_block_later_packets():
+  dut, ctrl_pkt, send = mk_ctrl_mem()
 
   # No FU is ready for the totals, one before and one after the terminate.
   dut.send_to_element.rdy @= 0
@@ -477,6 +483,38 @@ def test_reduce_response_does_not_block_later_packets():
   dut.sim_tick()
   assert dut.start_iterate_ctrl == 0
   assert int(dut.prologue_count_reg_fu[1]) == 4
+
+# A tile sends its partial while the controller cannot take it, and the kernel is
+# terminated. The next kernel on the tile only sends its own partial.
+def test_terminate_drops_queued_partial():
+  dut, ctrl_pkt, send = mk_ctrl_mem()
+
+  def send_partial(value):
+    dut.recv_from_element.msg @= ctrl_pkt(CMD_GLOBAL_REDUCE_ADD, 0, value).payload
+    dut.recv_from_element.val @= 1
+    dut.sim_eval_combinational()
+    assert dut.recv_from_element.rdy
+    dut.sim_tick()
+    dut.recv_from_element.val @= 0
+
+  dut.send_pkt_to_controller.rdy @= 0
+  send(dut, ctrl_pkt(CMD_LAUNCH, 0, 0))
+  dut.sim_tick()
+  send_partial(10)
+  send(dut, ctrl_pkt(CMD_TERMINATE, 0, 0))
+  dut.sim_tick()
+
+  send(dut, ctrl_pkt(CMD_LAUNCH, 0, 0))
+  dut.sim_tick()
+  send_partial(20)
+  dut.send_pkt_to_controller.rdy @= 1
+  sent = []
+  for _ in range(5):
+    dut.sim_eval_combinational()
+    if dut.send_pkt_to_controller.val:
+      sent.append(int(dut.send_pkt_to_controller.msg.payload.data.payload))
+    dut.sim_tick()
+  assert sent == [20]
 
 @pytest.mark.parametrize("data_bits,addr_bits", [(8, 7), (32, 7), (64, 40)])
 def test_config_fifo(data_bits, addr_bits, cmdline_opts):
