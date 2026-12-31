@@ -16,15 +16,17 @@ from ...single.AdderRTL import AdderRTL
 from ...single.CompRTL import CompRTL
 from ...single.GrantRTL import GrantRTL
 from ...single.LogicRTL import LogicRTL
+from ...single.LoopCounterRTL import LoopCounterRTL
 from ...single.MemUnitRTL import MemUnitRTL
 from ...single.MulRTL import MulRTL
 from ...single.NahRTL import NahRTL
 from ...single.PhiRTL import PhiRTL
 from ...single.RetRTL import RetRTL
 from ...single.ShifterRTL import ShifterRTL
+from ...vector.VectorAllReduceRTL import VectorAllReduceRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
-from ....lib.cmd_type import CMD_COMPLETE
+from ....lib.cmd_type import CMD_COMPLETE, CMD_GLOBAL_REDUCE_ADD_RESPONSE
 from ....lib.messages import *
 from ....lib.opt_type import *
 
@@ -318,3 +320,41 @@ def test_flexible_fu_ctrl_mem_return( cmdline_opts ):
       const_msgs=[], ctrl_mem_sink_msgs=[ exp_payload ],
   )
   run_test( th, cmdline_opts )
+
+# LoopCounterRTL answers ready to every packet from the ctrl memory, so the
+# total is offered for one cycle even when the output cannot be taken yet.
+def test_flexible_fu_holds_reduce_total():
+  DataType         = mk_data( 16, 1 )
+  CtrlType         = mk_ctrl( 2, 1 )
+  CgraPayloadType  = mk_cgra_payload( DataType, mk_bits( 1 ), CtrlType,
+                                      mk_bits( 1 ) )
+  IntraCgraPktType = mk_intra_cgra_pkt( 1, 1, 1, CgraPayloadType )
+  FuInType         = mk_bits( 2 )
+
+  dut = FlexibleFuRTL( IntraCgraPktType, 2, 1, 1,
+                       [ VectorAllReduceRTL, LoopCounterRTL ] )
+  dut.elaborate()
+  dut.apply( DefaultPassGroup() )
+  dut.sim_reset()
+
+  dut.recv_opt.msg @= CtrlType( OPT_VEC_REDUCE_ADD_GLOBAL,
+                                [ FuInType( 1 ), FuInType( 2 ) ] )
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].msg @= DataType( 0x1234, 1 )
+  dut.recv_in[0].val @= 1
+  dut.send_to_ctrl_mem.rdy @= 1
+  dut.sim_tick()
+
+  dut.recv_from_ctrl_mem.msg @= CgraPayloadType(
+      CMD_GLOBAL_REDUCE_ADD_RESPONSE, DataType( 100, 1 ) )
+  dut.recv_from_ctrl_mem.val @= 1
+  dut.sim_eval_combinational()
+  assert dut.recv_from_ctrl_mem.rdy
+  dut.sim_tick()
+  dut.recv_from_ctrl_mem.val @= 0
+  dut.sim_tick()
+
+  dut.send_out[0].rdy @= 1
+  dut.sim_eval_combinational()
+  assert dut.send_out[0].val
+  assert dut.send_out[0].msg == DataType( 100, 1 )

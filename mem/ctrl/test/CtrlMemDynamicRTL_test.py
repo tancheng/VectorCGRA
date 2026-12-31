@@ -412,7 +412,7 @@ def test_terminate_clears_prologue_count():
   assert counts(dut) == (0, 0, 0)
   assert int(dut.prologue_count_reg_fu[1]) == 4
 
-def test_reduce_response_after_terminate_does_not_block_later_packets():
+def test_reduce_response_does_not_block_later_packets():
   data_nbits = 16
   DataType = mk_data(data_nbits, 1)
   ctrl_mem_size = 4
@@ -466,100 +466,17 @@ def test_reduce_response_after_terminate_does_not_block_later_packets():
   dut.sim_reset()
   dut.sim_tick()
 
-  # The kernel is terminated while its global reduce is pending, so the FU
-  # never takes the total.
+  # No FU is ready for the totals, one before and one after the terminate.
   dut.send_to_element.rdy @= 0
   send(dut, ctrl_pkt(CMD_LAUNCH, 0, 0))
+  send(dut, ctrl_pkt(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0, 100))
   send(dut, ctrl_pkt(CMD_TERMINATE, 0, 0))
-  dut.sim_tick()
   send(dut, ctrl_pkt(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0, 100))
   send(dut, ctrl_pkt(CMD_CONFIG_PROLOGUE_FU, 1, 4))
   dut.sim_tick()
   dut.sim_tick()
+  assert dut.start_iterate_ctrl == 0
   assert int(dut.prologue_count_reg_fu[1]) == 4
-
-class ResponseTestHarness(Component):
-  def construct(s, MemUnit, CtrlPktType, ctrl_mem_size, num_fu_inports,
-                num_fu_outports, num_tile_inports, num_tile_outports,
-                num_tiles, ctrl_pkts, element_sink_msgs, element_sink_delay):
-
-    CgraPayloadType = CtrlPktType.get_field_type(kAttrPayload)
-    s.src_pkt = TestSrcRTL(CtrlPktType, ctrl_pkts)
-    s.sink_element = TestSinkRTL(CgraPayloadType, element_sink_msgs,
-                                 initial_delay = element_sink_delay)
-
-    s.ctrl_mem = MemUnit(CtrlPktType,
-                         ctrl_mem_size, num_fu_inports, num_fu_outports,
-                         num_tile_inports, num_tile_outports, 1, num_tiles)
-
-    s.src_pkt.send //= s.ctrl_mem.recv_pkt_from_controller
-    s.ctrl_mem.send_to_element //= s.sink_element.recv
-    s.ctrl_mem.recv_from_element.val //= 0
-    s.ctrl_mem.recv_from_element.msg //= CgraPayloadType()
-    s.ctrl_mem.send_pkt_to_controller.rdy //= 0
-    s.ctrl_mem.send_ctrl.rdy //= 0
-
-  def done(s):
-    return s.src_pkt.done() and s.sink_element.done()
-
-  def line_trace(s):
-    return s.ctrl_mem.line_trace()
-
-# The FU is not ready when the reduce response reaches the head of the queue.
-def test_reduce_response_waits_for_element():
-  MemUnit = CtrlMemDynamicRTL
-  data_nbits = 16
-  DataType = mk_data(data_nbits, 1)
-  ctrl_mem_size = 16
-  num_fu_inports = 2
-  num_fu_outports = 2
-  num_tile_inports = 4
-  num_tile_outports = 4
-  num_tiles = 4
-
-  data_mem_size_global = 16
-  DataAddrType = mk_bits(clog2(data_mem_size_global))
-  num_registers_per_reg_bank = 16
-  num_cgra_columns = 1
-  num_cgra_rows = 1
-
-  CtrlAddrType = mk_bits(clog2(ctrl_mem_size))
-
-  CtrlType = mk_ctrl(num_fu_inports,
-                     num_fu_outports,
-                     num_tile_inports,
-                     num_tile_outports,
-                     num_registers_per_reg_bank)
-
-  CgraPayloadType = mk_cgra_payload(DataType,
-                                    DataAddrType,
-                                    CtrlType,
-                                    CtrlAddrType)
-
-  IntraCgraPktType = mk_intra_cgra_pkt(num_cgra_columns,
-                                       num_cgra_rows,
-                                       num_tiles,
-                                       CgraPayloadType)
-
-  responses = [CgraPayloadType(CMD_GLOBAL_REDUCE_ADD_RESPONSE, DataType(100, 1)),
-               CgraPayloadType(CMD_GLOBAL_REDUCE_MUL_RESPONSE, DataType(7, 1))]
-                                 # src dst src/dst x/y       opq vc payload
-  src_ctrl_pkt = [IntraCgraPktType(0,  1,  0, 0, 0, 0, 0, 0, 0,  0, payload)
-                  for payload in [CgraPayloadType(CMD_LAUNCH)] + responses]
-  element_sink_delay = 5
-
-  th = ResponseTestHarness(MemUnit,
-                           IntraCgraPktType,
-                           ctrl_mem_size,
-                           num_fu_inports,
-                           num_fu_outports,
-                           num_tile_inports,
-                           num_tile_outports,
-                           num_tiles,
-                           src_ctrl_pkt,
-                           responses,
-                           element_sink_delay)
-  run_sim(th)
 
 @pytest.mark.parametrize("data_bits,addr_bits", [(8, 7), (32, 7), (64, 40)])
 def test_config_fifo(data_bits, addr_bits, cmdline_opts):

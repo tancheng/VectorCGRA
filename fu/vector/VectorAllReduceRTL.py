@@ -66,6 +66,11 @@ class VectorAllReduceRTL(Component):
 
     # Components.
     s.already_sent_to_controller = Wire(1)
+    s.waits_for_total = Wire(1)
+    s.total = Wire(s.DataType)
+    s.total_val = Wire(1)
+    s.held_total = Wire(s.DataType)
+    s.held_total_val = Wire(1)
     s.in0 = Wire(FuInType)
     s.in1 = Wire(FuInType)
     s.in0_idx = Wire(idx_nbits)
@@ -125,6 +130,32 @@ class VectorAllReduceRTL(Component):
       s.in1_msg @= s.recv_in[s.in1_idx].msg
 
     @update
+    def update_total():
+      s.waits_for_total @= s.recv_opt.val & s.already_sent_to_controller & \
+                           ((s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_GLOBAL) | \
+                            (s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_BASE_GLOBAL) | \
+                            (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_GLOBAL) | \
+                            (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE_GLOBAL))
+      s.total @= s.recv_from_ctrl_mem.msg.data
+      s.total_val @= s.recv_from_ctrl_mem.val & \
+                     ((s.recv_from_ctrl_mem.msg.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
+                      (s.recv_from_ctrl_mem.msg.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE))
+      if s.held_total_val:
+        s.total @= s.held_total
+        s.total_val @= 1
+
+    @update_ff
+    def update_held_total():
+      # The ctrl memory offers the total for one cycle, because a total that
+      # waits there would block the packets behind it, such as CMD_TERMINATE.
+      # A terminate withdraws the op, and the held total is dropped with it.
+      if s.reset | ~s.waits_for_total | (s.send_out[0].val & s.send_out[0].rdy):
+        s.held_total_val <<= 0
+      elif s.total_val:
+        s.held_total <<= s.total
+        s.held_total_val <<= 1
+
+    @update
     def update_result():
       # Connection: splits data into vectorized wires.
       s.send_out[0].msg.payload @= 0
@@ -138,13 +169,13 @@ class VectorAllReduceRTL(Component):
       elif s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE:
         s.send_out[0].msg.payload[0:data_bitwidth] @= s.reduce_mul.out * s.in1_msg.payload
       elif s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_GLOBAL:
-        s.send_out[0].msg.payload[0:data_bitwidth] @= s.recv_from_ctrl_mem.msg.data.payload[0:data_bitwidth]
+        s.send_out[0].msg.payload[0:data_bitwidth] @= s.total.payload[0:data_bitwidth]
       elif s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_GLOBAL:
-        s.send_out[0].msg.payload[0:data_bitwidth] @= s.recv_from_ctrl_mem.msg.data.payload[0:data_bitwidth]
+        s.send_out[0].msg.payload[0:data_bitwidth] @= s.total.payload[0:data_bitwidth]
       elif s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_BASE_GLOBAL:
-        s.send_out[0].msg.payload[0:data_bitwidth] @= s.recv_from_ctrl_mem.msg.data.payload[0:data_bitwidth] + s.in1_msg.payload
+        s.send_out[0].msg.payload[0:data_bitwidth] @= s.total.payload[0:data_bitwidth] + s.in1_msg.payload
       elif s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE_GLOBAL:
-        s.send_out[0].msg.payload[0:data_bitwidth] @= s.recv_from_ctrl_mem.msg.data.payload[0:data_bitwidth] * s.in1_msg.payload
+        s.send_out[0].msg.payload[0:data_bitwidth] @= s.total.payload[0:data_bitwidth] * s.in1_msg.payload
 
     @update
     def update_signal():
@@ -186,11 +217,11 @@ class VectorAllReduceRTL(Component):
                             ((s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_BASE) | \
                              (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE))) | \
                            (s.recv_opt.val & \
-                            s.recv_from_ctrl_mem.val & \
+                            s.total_val & \
                             ((s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_GLOBAL) | \
                              (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_GLOBAL))) | \
                            (s.recv_opt.val & \
-                            s.recv_from_ctrl_mem.val & \
+                            s.total_val & \
                             s.recv_in[s.in1_idx].val & \
                             ((s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_BASE_GLOBAL) | \
                              (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE_GLOBAL)))
@@ -226,10 +257,8 @@ class VectorAllReduceRTL(Component):
                                 0,
                                 s.recv_opt.msg.reduce_id)
 
-      # The total stays in the ctrl memory until the output that carries it is
-      # taken, otherwise it is lost when the consumer is not ready.
       if s.recv_opt.val & s.already_sent_to_controller:
-        s.recv_from_ctrl_mem.rdy @= s.send_out[0].val & s.send_out[0].rdy
+        s.recv_from_ctrl_mem.rdy @= 1
 
     @update
     def update_predicate():
@@ -243,10 +272,10 @@ class VectorAllReduceRTL(Component):
                                        s.in1_msg.predicate
       elif ((s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_GLOBAL) | \
             (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_GLOBAL)):
-        s.send_out[0].msg.predicate @= s.recv_from_ctrl_mem.msg.data.predicate
+        s.send_out[0].msg.predicate @= s.total.predicate
       elif ((s.recv_opt.msg.operation == OPT_VEC_REDUCE_ADD_BASE_GLOBAL) | \
             (s.recv_opt.msg.operation == OPT_VEC_REDUCE_MUL_BASE_GLOBAL)):
-        s.send_out[0].msg.predicate @= s.recv_from_ctrl_mem.msg.data.predicate & \
+        s.send_out[0].msg.predicate @= s.total.predicate & \
                                        s.in1_msg.predicate
 
     @update_ff
