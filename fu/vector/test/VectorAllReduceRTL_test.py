@@ -259,7 +259,7 @@ def test_vector_all_reduce_global_holds_response_until_output_is_taken():
   #               operation,                 reduce id, hold inputs, partial cmd,           partial, response cmd,                   response, output, response predicate, sink delay
   run_global_test(OPT_VEC_REDUCE_ADD_GLOBAL, 2,         True,        CMD_GLOBAL_REDUCE_ADD, 10,      CMD_GLOBAL_REDUCE_ADD_RESPONSE, 100,      100,    1,                  8)
 
-def test_vector_all_reduce_global_drops_held_total_when_terminated():
+def test_vector_all_reduce_global_starts_over_when_terminated():
   DataType = mk_data(16, 1)
   CtrlType = mk_ctrl(2, 1)
   CgraPayloadType = mk_cgra_payload(DataType, mk_bits(3), CtrlType, mk_bits(3))
@@ -272,19 +272,23 @@ def test_vector_all_reduce_global_drops_held_total_when_terminated():
   dut.recv_in[0].msg @= DataType(0x1234, 1)
   dut.recv_in[0].val @= 1
   dut.send_to_ctrl_mem.rdy @= 1
-  # The output is never taken. The op is withdrawn by the terminate, and the
-  # next kernel issues it again.
-  #                            op val, cmd from the ctrl memory,        output val
-  for op_val, cmd, out_val in [(1,     None,                            0),
-                               (1,     CMD_UPDATE_COUNTER_SHADOW_VALUE, 0),
-                               (1,     CMD_GLOBAL_REDUCE_ADD_RESPONSE,  1),
-                               (1,     None,                            1),
-                               (0,     None,                            0),
-                               (1,     None,                            0)]:
+  # The output is never taken. Each terminate withdraws the op, and the next
+  # kernel issues it again: once after the total arrived, once before.
+  #                                     op val, cmd from the ctrl memory,        partial val, output val
+  for op_val, cmd, partial_val, out_val in [(1, None,                            1,           0),
+                                            (1, CMD_UPDATE_COUNTER_SHADOW_VALUE, 0,           0),
+                                            (1, CMD_GLOBAL_REDUCE_ADD_RESPONSE,  0,           1),
+                                            (1, None,                            0,           1),
+                                            (0, None,                            0,           0),
+                                            (1, None,                            1,           0),
+                                            (0, None,                            0,           0),
+                                            (1, None,                            1,           0),
+                                            (1, CMD_GLOBAL_REDUCE_ADD_RESPONSE,  0,           1)]:
     dut.recv_opt.val @= op_val
     dut.recv_from_ctrl_mem.val @= cmd is not None
     dut.recv_from_ctrl_mem.msg @= CgraPayloadType(cmd or 0, DataType(100, 1))
     dut.sim_eval_combinational()
+    assert dut.send_to_ctrl_mem.val == partial_val
     assert dut.send_out[0].val == out_val
     if out_val:
       assert dut.send_out[0].msg == DataType(100, 1)

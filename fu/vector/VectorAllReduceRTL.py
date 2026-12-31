@@ -280,7 +280,9 @@ class VectorAllReduceRTL(Component):
 
     @update_ff
     def update_already_sent_to_controller():
-      if s.reset:
+      # CMD_TERMINATE withdraws the op while it still waits for its total. The
+      # next kernel on this tile has to send its own partial.
+      if s.reset | ~s.recv_opt.val:
         s.already_sent_to_controller <<= 0
       else:
         if s.recv_opt.val & \

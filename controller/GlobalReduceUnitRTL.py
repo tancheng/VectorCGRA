@@ -10,13 +10,17 @@ Multiple reductions can be in flight at once. Each one is identified by
 payload.reduce_id of its COUNT/ADD/MUL packets, which indexes an entry
 that holds its own counters, accumulators, and senders to respond to.
 
+A COUNT packet starts its entry over, which drops the partials of a kernel that
+was terminated before its reduction completed. The CPU sends it again before it
+launches the next kernel, once no partial of the terminated one is on its way.
+
 Author : Cheng Tan
   Date : Sep 8, 2025
 '''
 
 from ..lib.basic.val_rdy.ifcs import RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import SendIfcRTL
-from ..lib.basic.val_rdy.queues import NormalQueueRTL
+from ..lib.basic.val_rdy.queues import NormalQueueWithClearRTL
 from ..lib.cmd_type import *
 
 from pymtl3 import *
@@ -44,7 +48,7 @@ class GlobalReduceUnitRTL(Component):
 
     # Components. Each entry keeps the received packets so that it can
     # respond to every sender once its reduction completes.
-    s.queue = [NormalQueueRTL(InterCgraPktType, queue_depth)
+    s.queue = [NormalQueueWithClearRTL(InterCgraPktType, queue_depth)
                for _ in range(num_entries)]
     s.target_count = [Wire(DataType) for _ in range(num_entries)]
     s.receiving_count = [Wire(DataType) for _ in range(num_entries)]
@@ -52,6 +56,7 @@ class GlobalReduceUnitRTL(Component):
     s.reduce_add_value = [Wire(DataType) for _ in range(num_entries)]
     s.reduce_mul_value = [Wire(DataType) for _ in range(num_entries)]
     s.entry_done = [Wire(1) for _ in range(num_entries)]
+    s.entry_restart = [Wire(1) for _ in range(num_entries)]
 
     # Reduction ids must be smaller than num_entries; higher bits are ignored.
     s.recv_count_idx = Wire(EntryIdxType)
@@ -63,6 +68,13 @@ class GlobalReduceUnitRTL(Component):
     s.recv_count.rdy //= 1
     s.recv_count_idx //= s.recv_count.msg.payload.reduce_id[0:entry_idx_nbits]
     s.recv_data_idx //= s.recv_data.msg.payload.reduce_id[0:entry_idx_nbits]
+    for i in range(num_entries):
+      s.queue[i].clear //= s.entry_restart[i]
+
+    @update
+    def update_entry_restart():
+      for i in range(num_entries):
+        s.entry_restart[i] @= s.recv_count.val & (s.recv_count_idx == i)
 
     @update
     def set_recv_rdy():
@@ -100,9 +112,11 @@ class GlobalReduceUnitRTL(Component):
           s.target_count[i] <<= DataType(0, 0, 0, 0)
           s.receiving_count[i] <<= DataType(0, 0, 0, 0)
           s.sending_count[i] <<= DataType(0, 0, 0, 0)
+        elif s.entry_restart[i]:
+          s.target_count[i] <<= DataType(s.recv_count.msg.payload.data.payload, 0, 0, 0)
+          s.receiving_count[i] <<= DataType(0, 0, 0, 0)
+          s.sending_count[i] <<= DataType(0, 0, 0, 0)
         else:
-          if s.recv_count.val & s.recv_count.rdy & (s.recv_count_idx == i):
-            s.target_count[i] <<= DataType(s.recv_count.msg.payload.data.payload, 0, 0, 0)
           if s.recv_data.val & s.recv_data.rdy & (s.recv_data_idx == i):
             s.receiving_count[i] <<= DataType(s.receiving_count[i].payload + 1, 0, 0, 0)
           if s.send.rdy & s.send.val & (s.send_idx == i):
@@ -143,7 +157,7 @@ class GlobalReduceUnitRTL(Component):
     @update_ff
     def accumulate_value():
       for i in range(num_entries):
-        if s.reset | (s.sending_count[i] == s.target_count[i]):
+        if s.reset | s.entry_restart[i] | (s.sending_count[i] == s.target_count[i]):
           s.reduce_add_value[i] <<= DataType(0, 0, 0, 0)
           s.reduce_mul_value[i] <<= DataType(1, 0, 0, 0)
         else:
