@@ -9,6 +9,7 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..VectorMulComboRTL import VectorMulComboRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
@@ -124,30 +125,35 @@ def test_vector_mul_combo_picks_operands_by_fu_in():
                    src_in0, src_in1, src_opt, sink_out, src1_inport)
   run_sim(th)
 
-def test_vector_mul_combo_keeps_negative_products_in_their_lane():
-  FU            = VectorMulComboRTL
-  bw            = 64
-  DataType      = mk_data(bw, 1)
-  num_inports   = 4
-  num_outports  = 1
-  CtrlType      = mk_ctrl(num_inports)
-  data_mem_size = 8
-  ctrl_mem_size = 8
-  DataAddrType  = mk_bits(clog2(data_mem_size))
-  CtrlAddrType  = mk_bits(clog2(ctrl_mem_size))
-  CgraPayloadType = mk_cgra_payload(DataType, DataAddrType, CtrlType, CtrlAddrType)
+# With --test-verilog this checks the generated Verilog.
+def test_vector_mul_combo_places_every_product(cmdline_opts):
+  DataType         = mk_data(64, 1)
+  CtrlType         = mk_ctrl(4)
+  CgraPayloadType  = mk_cgra_payload(DataType, b3, CtrlType, b3)
   IntraCgraPktType = mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType)
-  FuInType      = mk_bits(clog2(num_inports + 1))
-  pickRegister  = [FuInType(x + 1) for x in range(num_inports)]
+
+  dut = VectorMulComboRTL(IntraCgraPktType, 4, 1, 0, 4)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_in[1].val @= 1
+  dut.send_out[0].rdy @= 1
 
   # Lane 0 is the lowest 16 bits.
-  vector = lambda lanes: DataType(sum((v & 0xffff) << (16 * i) for i, v in enumerate(lanes)), 1)
-  src_in0  = [vector([-1, -2, 3, 4])]
-  src_in1  = [vector([-1,  3, 2, 5])]
-  sink_out = [vector([ 1, -6, 6, 20])]
-  src_opt  = [CtrlType(OPT_VEC_MUL, pickRegister)]
-
-  th = TestHarness(FU, IntraCgraPktType, DataType, CtrlType,
-                   num_inports, num_outports, data_mem_size,
-                   src_in0, src_in1, src_opt, sink_out)
-  run_sim(th)
+  vector = lambda lanes: sum((v & 0xffff) << (16 * i) for i, v in enumerate(lanes))
+  cases = (
+    # operation,           in0,                       in1,                       product
+    (OPT_VEC_MUL,          vector([-1, -2, 3, 4]),    vector([-1, 3, 2, 5]),     vector([1, -6, 6, 20])),
+    (OPT_VEC_MUL,          vector([0x3402, 2, 3, 4]), vector([0x32f3, 3, 2, 5]), vector([0xc1e6, 6, 6, 20])),
+    (OPT_VEC_MUL_COMBINED, 70000,                     70000,                     4900000000),
+  )
+  for operation, in0, in1, product in cases:
+    dut.recv_opt.msg @= CtrlType(operation, [b3(1), b3(2), b3(0), b3(0)])
+    dut.recv_in[0].msg @= DataType(in0, 1)
+    dut.recv_in[1].msg @= DataType(in1, 1)
+    dut.sim_eval_combinational()
+    assert dut.send_out[0].val
+    assert dut.send_out[0].msg == DataType(product, 1)
+    dut.sim_tick()

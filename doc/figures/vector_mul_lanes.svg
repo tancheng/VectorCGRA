@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="344" viewBox="0 0 880 344" font-family="Helvetica,Arial,sans-serif">
+<rect width="880" height="344" fill="#fff"/>
+<text x="92" y="92" font-size="13" fill="#1f1f1f" text-anchor="end" font-weight="normal">1 × 1</text>
+<text x="92" y="126" font-size="13" fill="#1f1f1f" text-anchor="end" font-weight="normal">2 × 3</text>
+<text x="92" y="160" font-size="13" fill="#1f1f1f" text-anchor="end" font-weight="normal">−1 × 2</text>
+<text x="92" y="194" font-size="13" fill="#1f1f1f" text-anchor="end" font-weight="normal">4 × 5</text>
+<text x="92" y="237" font-size="13" fill="#1f1f1f" text-anchor="end" font-weight="bold">Sum</text>
+<text x="116" y="30" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="bold">Before: Python simulation</text>
+<text x="130" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">shift</text>
+<text x="181.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 0</text>
+<rect x="158" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="227.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 1</text>
+<rect x="204" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="273.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 2</text>
+<rect x="250" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="319.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 3</text>
+<rect x="296" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="130" y="92" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">0</text>
+<rect x="159" y="73" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="181.0" y="92" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<rect x="205" y="73" width="44" height="28" rx="2" fill="#eceef0" stroke="none"/>
+<text x="227.0" y="92" font-size="13" fill="#5f6368" text-anchor="middle" font-weight="normal">0</text>
+<text x="130" y="126" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">16</text>
+<rect x="205" y="107" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="227.0" y="126" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">6</text>
+<rect x="251" y="107" width="44" height="28" rx="2" fill="#eceef0" stroke="none"/>
+<text x="273.0" y="126" font-size="13" fill="#5f6368" text-anchor="middle" font-weight="normal">0</text>
+<text x="130" y="160" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">32</text>
+<rect x="251" y="141" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="273.0" y="160" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">−2</text>
+<rect x="297" y="141" width="44" height="28" rx="2" fill="#C62828" stroke="none"/>
+<text x="319.0" y="160" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="130" y="194" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">48</text>
+<rect x="297" y="175" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="319.0" y="194" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">20</text>
+<rect x="159" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="181.0" y="237" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="bold">1</text>
+<rect x="205" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="227.0" y="237" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="bold">6</text>
+<rect x="251" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="273.0" y="237" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="bold">−2</text>
+<rect x="297" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#C62828"/>
+<text x="319.0" y="237" font-size="13" fill="#C62828" text-anchor="middle" font-weight="bold">21</text>
+<text x="116" y="276" font-size="13" fill="#C62828" text-anchor="start" font-weight="bold">−1 × 2 spills into lane 3.</text>
+<text x="378" y="30" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="bold">Before: generated Verilog</text>
+<text x="392" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">shift</text>
+<text x="443.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 0</text>
+<rect x="420" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="489.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 1</text>
+<rect x="466" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="535.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 2</text>
+<rect x="512" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="581.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 3</text>
+<rect x="558" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="392" y="92" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">0</text>
+<rect x="421" y="73" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="443.0" y="92" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<rect x="467" y="73" width="44" height="28" rx="2" fill="#eceef0" stroke="none"/>
+<text x="489.0" y="92" font-size="13" fill="#5f6368" text-anchor="middle" font-weight="normal">0</text>
+<text x="392" y="126" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">16</text>
+<rect x="467" y="107" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="489.0" y="126" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">6</text>
+<rect x="513" y="107" width="44" height="28" rx="2" fill="#eceef0" stroke="none"/>
+<text x="535.0" y="126" font-size="13" fill="#5f6368" text-anchor="middle" font-weight="normal">0</text>
+<text x="392" y="160" font-size="13" fill="#C62828" text-anchor="middle" font-weight="bold">0</text>
+<rect x="421" y="141" width="44" height="28" rx="2" fill="#C62828" stroke="none"/>
+<text x="443.0" y="160" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">−2</text>
+<rect x="467" y="141" width="44" height="28" rx="2" fill="#C62828" stroke="none"/>
+<text x="489.0" y="160" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="392" y="194" font-size="13" fill="#C62828" text-anchor="middle" font-weight="bold">16</text>
+<rect x="467" y="175" width="44" height="28" rx="2" fill="#C62828" stroke="none"/>
+<text x="489.0" y="194" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">20</text>
+<rect x="513" y="175" width="44" height="28" rx="2" fill="#eceef0" stroke="none"/>
+<text x="535.0" y="194" font-size="13" fill="#5f6368" text-anchor="middle" font-weight="normal">0</text>
+<rect x="421" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#C62828"/>
+<text x="443.0" y="237" font-size="13" fill="#C62828" text-anchor="middle" font-weight="bold">−1</text>
+<rect x="467" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#C62828"/>
+<text x="489.0" y="237" font-size="13" fill="#C62828" text-anchor="middle" font-weight="bold">27</text>
+<rect x="513" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#C62828"/>
+<text x="535.0" y="237" font-size="13" fill="#C62828" text-anchor="middle" font-weight="bold">0</text>
+<rect x="559" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#C62828"/>
+<text x="581.0" y="237" font-size="13" fill="#C62828" text-anchor="middle" font-weight="bold">0</text>
+<text x="378" y="276" font-size="13" fill="#C62828" text-anchor="start" font-weight="bold">Shifts 32 and 48 wrap to 0 and 16.</text>
+<text x="640" y="30" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="bold">After: both</text>
+<text x="654" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">shift</text>
+<text x="705.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 0</text>
+<rect x="682" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="751.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 1</text>
+<rect x="728" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="797.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 2</text>
+<rect x="774" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="843.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">lane 3</text>
+<rect x="820" y="70" width="46" height="138" fill="none" stroke="#e3e5e7"/>
+<text x="654" y="92" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">0</text>
+<rect x="683" y="73" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="705.0" y="92" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="654" y="126" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">16</text>
+<rect x="729" y="107" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="751.0" y="126" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">6</text>
+<text x="654" y="160" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">32</text>
+<rect x="775" y="141" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="797.0" y="160" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">−2</text>
+<text x="654" y="194" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="normal">48</text>
+<rect x="821" y="175" width="44" height="28" rx="2" fill="#0072B2" stroke="none"/>
+<text x="843.0" y="194" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">20</text>
+<rect x="683" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="705.0" y="237" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="bold">1</text>
+<rect x="729" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="751.0" y="237" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="bold">6</text>
+<rect x="775" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="797.0" y="237" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="bold">−2</text>
+<rect x="821" y="218" width="44" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="843.0" y="237" font-size="13" fill="#1f1f1f" text-anchor="middle" font-weight="bold">20</text>
+<text x="640" y="276" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="normal">Each lane gets only its own product.</text>
+<rect x="116" y="314" width="14" height="14" rx="2" fill="#0072B2"/>
+<text x="137" y="325" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">low 16 bits of a product</text>
+<rect x="306" y="314" width="14" height="14" rx="2" fill="#d5d8db"/>
+<text x="327" y="325" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">high 16 bits</text>
+<rect x="424" y="314" width="14" height="14" rx="2" fill="#C62828"/>
+<text x="445" y="325" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">lands in a wrong lane</text>
+</svg>
