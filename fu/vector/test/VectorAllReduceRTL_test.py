@@ -9,6 +9,7 @@ Author : Cheng Tan
 """
 
 from pymtl3 import *
+from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 from ..VectorAllReduceRTL import VectorAllReduceRTL
 from ....lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ....lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
@@ -125,6 +126,46 @@ def test_vector_all_reduce_picks_operands_by_fu_in():
                    data_mem_size,
                    src_in0, src_in1, src_opt, sink_out)
   run_sim(th)
+
+# With --test-verilog this checks the generated Verilog.
+def test_vector_all_reduce_negative_lanes(cmdline_opts):
+  DataType         = mk_data(64, 1)
+  CtrlType         = mk_ctrl(4)
+  CgraPayloadType  = mk_cgra_payload(DataType, b3, CtrlType, b3)
+  IntraCgraPktType = mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType)
+
+  dut = VectorAllReduceRTL(IntraCgraPktType, 4, 1)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+  dut.recv_opt.val @= 1
+  dut.recv_in[0].val @= 1
+  dut.recv_in[1].val @= 1
+  dut.send_out[0].rdy @= 1
+  dut.send_to_ctrl_mem.rdy @= 1
+
+  scalar = lambda value: value & 0xffffffffffffffff
+  # Lane 0 is the lowest 16 bits.
+  vector = lambda lanes: sum((v & 0xffff) << (16 * i) for i, v in enumerate(lanes))
+  cases = (
+    # operation,                lanes,            base, result
+    (OPT_VEC_REDUCE_ADD,        [ 1, -6,  6, 20],    0,   21),
+    (OPT_VEC_REDUCE_ADD,        [-1, -2, -3, -4],    0,  -10),
+    (OPT_VEC_REDUCE_ADD_BASE,   [ 1, -6,  6, 20], -100,  -79),
+    (OPT_VEC_REDUCE_MUL,        [ 1, -6,  6, 20],    0, -720),
+    (OPT_VEC_REDUCE_ADD_GLOBAL, [ 1, -6,  6, 20],    0,   21),
+  )
+  for operation, lanes, base, result in cases:
+    dut.recv_opt.msg @= CtrlType(operation, [b3(1), b3(2), b3(0), b3(0)])
+    dut.recv_in[0].msg @= DataType(vector(lanes), 1)
+    dut.recv_in[1].msg @= DataType(scalar(base), 1)
+    dut.sim_eval_combinational()
+    # A global reduce sends the sum of this tile to the controller.
+    if operation == OPT_VEC_REDUCE_ADD_GLOBAL:
+      assert dut.send_to_ctrl_mem.msg.data.payload == scalar(result)
+    else:
+      assert dut.send_out[0].msg.payload == scalar(result)
+    dut.sim_tick()
 
 class GlobalTestHarness(Component):
 

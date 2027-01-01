@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640" viewBox="0 0 1000 640" font-family="Helvetica,Arial,sans-serif">
+<rect width="1000" height="640" fill="#fff"/>
+<defs><pattern id="h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#f3f3f3"/><line x1="0" y1="0" x2="0" y2="6" stroke="#cfcfcf" stroke-width="2"/></pattern></defs>
+<text x="30" y="34" font-size="19" font-weight="bold" fill="#1a1a1a">NoCNiRTL address decode: SPM regions of different sizes</text>
+<text x="30" y="56" font-size="13" fill="#555">Example 2x2 mesh: nodes 0, 2 are CGRAs (32 words each); node 1 is a local_spm accelerator with 16 words, node 3 one with 64 words.</text>
+<text x="30" y="96" font-size="16" font-weight="bold" fill="#1a1a1a">Before (master)</text>
+<text x="30" y="120" font-size="13.5" font-weight="bold" fill="#1a1a1a">Every region must be 32 words: slot = addr >> 5, one LUT entry per node</text>
+<rect x="60.0" y="130" width="145.2" height="40" fill="#257de0" rx="3"/>
+<text x="133.6" y="148" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 0 CGRA</text>
+<text x="133.6" y="163" font-size="11" fill="#fff" text-anchor="middle">[0, 31]</text>
+<rect x="207.2" y="130" width="145.2" height="40" fill="#f47230" rx="3"/>
+<text x="280.8" y="148" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 1 accel</text>
+<text x="280.8" y="163" font-size="11" fill="#fff" text-anchor="middle">[32, 63]</text>
+<rect x="354.4" y="130" width="145.2" height="40" fill="#257de0" rx="3"/>
+<text x="428.0" y="148" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 2 CGRA</text>
+<text x="428.0" y="163" font-size="11" fill="#fff" text-anchor="middle">[64, 95]</text>
+<rect x="501.6" y="130" width="145.2" height="40" fill="#f47230" rx="3"/>
+<text x="575.2" y="148" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 3 accel</text>
+<text x="575.2" y="163" font-size="11" fill="#fff" text-anchor="middle">[96, 127]</text>
+<text x="60.0" y="186" font-size="11" fill="#555" text-anchor="middle">0</text>
+<text x="207.2" y="186" font-size="11" fill="#555" text-anchor="middle">32</text>
+<text x="354.4" y="186" font-size="11" fill="#555" text-anchor="middle">64</text>
+<text x="501.6" y="186" font-size="11" fill="#555" text-anchor="middle">96</text>
+<text x="648.8" y="186" font-size="11" fill="#555" text-anchor="middle">128</text>
+<text x="668.8" y="146" font-size="12.5" fill="#1a1a1a">spm_words 16 or 64 is rejected:</text>
+<text x="668.8" y="164" font-size="12" fill="#555">NoCNiRTL: assert "mixed region sizes"</text>
+<text x="668.8" y="181" font-size="12" fill="#555">ArchParser: "every address region has 32"</text>
+<line x1="30" x2="970" y1="222" y2="222" stroke="#ddd"/>
+<text x="30" y="254" font-size="16" font-weight="bold" fill="#1a1a1a">After (this PR)</text>
+<text x="30" y="280" font-size="13.5" font-weight="bold" fill="#1a1a1a">ArchParser layout: CGRAs stay at node_id * 32; a smaller SPM sits in its own slot; a larger one goes above every slot (128), aligned</text>
+<rect x="60.0" y="290" width="145.2" height="40" fill="#257de0" rx="3"/>
+<text x="133.6" y="308" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 0 CGRA</text>
+<text x="133.6" y="323" font-size="11" fill="#fff" text-anchor="middle">[0, 31]</text>
+<rect x="207.2" y="290" width="71.6" height="40" fill="#f47230" rx="3"/>
+<text x="244.0" y="308" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 1</text>
+<text x="244.0" y="323" font-size="11" fill="#fff" text-anchor="middle">[32, 47]</text>
+<rect x="280.8" y="290" width="71.6" height="40" fill="url(#h)" rx="3"/>
+<text x="317.6" y="315" font-size="11.5" fill="#555" text-anchor="middle">unmapped</text>
+<rect x="354.4" y="290" width="145.2" height="40" fill="#257de0" rx="3"/>
+<text x="428.0" y="308" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 2 CGRA</text>
+<text x="428.0" y="323" font-size="11" fill="#fff" text-anchor="middle">[64, 95]</text>
+<rect x="501.6" y="290" width="145.2" height="40" fill="url(#h)" rx="3"/>
+<text x="575.2" y="315" font-size="11.5" fill="#555" text-anchor="middle">unmapped</text>
+<rect x="648.8" y="290" width="292.4" height="40" fill="#f47230" rx="3"/>
+<text x="796.0" y="308" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">node 3 accel (64)</text>
+<text x="796.0" y="323" font-size="11" fill="#fff" text-anchor="middle">[128, 191]</text>
+<text x="60.0" y="346" font-size="11" fill="#555" text-anchor="middle">0</text>
+<text x="207.2" y="346" font-size="11" fill="#555" text-anchor="middle">32</text>
+<text x="354.4" y="346" font-size="11" fill="#555" text-anchor="middle">64</text>
+<text x="501.6" y="346" font-size="11" fill="#555" text-anchor="middle">96</text>
+<text x="648.8" y="346" font-size="11" fill="#555" text-anchor="middle">128</text>
+<text x="796.0" y="346" font-size="11" fill="#555" text-anchor="middle">160</text>
+<text x="943.2" y="346" font-size="11" fill="#555" text-anchor="middle">192</text>
+<text x="30" y="390" font-size="13.5" font-weight="bold" fill="#1a1a1a">LUT: slot = addr >> log2(16), 16 = smallest region. A larger region fills several consecutive slots.</text>
+<rect x="60.0" y="400" width="70.6" height="34" fill="#257de0" rx="3"/>
+<text x="96.8" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">0</text>
+<text x="96.8" y="450" font-size="10.5" fill="#555" text-anchor="middle">0</text>
+<rect x="133.6" y="400" width="70.6" height="34" fill="#257de0" rx="3"/>
+<text x="170.4" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">0</text>
+<text x="170.4" y="450" font-size="10.5" fill="#555" text-anchor="middle">1</text>
+<rect x="207.2" y="400" width="70.6" height="34" fill="#f47230" rx="3"/>
+<text x="244.0" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="244.0" y="450" font-size="10.5" fill="#555" text-anchor="middle">2</text>
+<rect x="280.8" y="400" width="70.6" height="34" fill="url(#h)" rx="3"/>
+<text x="317.6" y="422" font-size="11" fill="#555" text-anchor="middle">(0)</text>
+<text x="317.6" y="450" font-size="10.5" fill="#555" text-anchor="middle">3</text>
+<rect x="354.4" y="400" width="70.6" height="34" fill="#257de0" rx="3"/>
+<text x="391.2" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="391.2" y="450" font-size="10.5" fill="#555" text-anchor="middle">4</text>
+<rect x="428.0" y="400" width="70.6" height="34" fill="#257de0" rx="3"/>
+<text x="464.8" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="464.8" y="450" font-size="10.5" fill="#555" text-anchor="middle">5</text>
+<rect x="501.6" y="400" width="70.6" height="34" fill="url(#h)" rx="3"/>
+<text x="538.4" y="422" font-size="11" fill="#555" text-anchor="middle">(0)</text>
+<text x="538.4" y="450" font-size="10.5" fill="#555" text-anchor="middle">6</text>
+<rect x="575.2" y="400" width="70.6" height="34" fill="url(#h)" rx="3"/>
+<text x="612.0" y="422" font-size="11" fill="#555" text-anchor="middle">(0)</text>
+<text x="612.0" y="450" font-size="10.5" fill="#555" text-anchor="middle">7</text>
+<rect x="648.8" y="400" width="70.6" height="34" fill="#f47230" rx="3"/>
+<text x="685.6" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="685.6" y="450" font-size="10.5" fill="#555" text-anchor="middle">8</text>
+<rect x="722.4" y="400" width="70.6" height="34" fill="#f47230" rx="3"/>
+<text x="759.2" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="759.2" y="450" font-size="10.5" fill="#555" text-anchor="middle">9</text>
+<rect x="796.0" y="400" width="70.6" height="34" fill="#f47230" rx="3"/>
+<text x="832.8" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="832.8" y="450" font-size="10.5" fill="#555" text-anchor="middle">10</text>
+<rect x="869.6" y="400" width="70.6" height="34" fill="#f47230" rx="3"/>
+<text x="906.4" y="422" font-size="12.5" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="906.4" y="450" font-size="10.5" fill="#555" text-anchor="middle">11</text>
+<text x="953.2" y="422" font-size="11" fill="#555">slot #</text>
+<text x="30" y="490" font-size="12.5" fill="#1a1a1a" font-weight="bold">Rules (checked at elaboration):</text>
+<text x="30" y="511" font-size="12.5" fill="#444" font-weight="normal">• each region is a power of 2 and aligned to its own size; regions may not overlap</text>
+<text x="30" y="532" font-size="12.5" fill="#444" font-weight="normal">• every range must fit in data_mem_size_global (new template assert); ArchParser.addr_space_words(map) gives the smallest one</text>
+<text x="30" y="553" font-size="12.5" fill="#444" font-weight="normal">Cost: still one shift + one LUT read per request. The LUT has (top address / smallest region) entries: 12 used + 4 padding = 16 here, instead of 4.</text>
+<text x="30" y="574" font-size="12.5" fill="#444" font-weight="normal">Unmapped slots keep master's behavior: they read node 0 (shown as (0)).</text>
+<text x="30" y="595" font-size="12.5" fill="#444" font-weight="normal">Unchanged: CGRA SPMs are still all the same size (data_mem_size_per_bank x num_banks); only local_spm accelerators may differ.</text>
+</svg>

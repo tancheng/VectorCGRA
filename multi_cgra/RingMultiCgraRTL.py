@@ -14,6 +14,7 @@ from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.opt_type import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
+from .reduce import has_remote_reduce
 from pymtl3_net.ocnlib.ifcs.positions import mk_ring_pos
 from pymtl3_net.ringnet.RingNetworkRTL import RingNetworkRTL
 
@@ -65,6 +66,7 @@ class RingMultiCgraRTL(Component):
     for cgra_id in range(s.num_cgras):
         idTo2d_map[cgra_id] = (cgra_id, 0)
 
+    remote_reduce = has_remote_reduce(s, range(s.num_cgras), lambda cid: [FuList] * num_tiles)
     s.cgra = [CgraRTL(CgraPayloadType,
                       # Constructs the topology as 1d.
                       1, s.num_cgras,
@@ -75,7 +77,8 @@ class RingMultiCgraRTL(Component):
                       num_ctrl, total_steps,
                       mem_access_is_combinational,
                       FunctionUnit, FuList,
-                      "Mesh", controller2addr_map, idTo2d_map)
+                      "Mesh", controller2addr_map, idTo2d_map,
+                      cgra_id = cgra_id, remote_reduce = remote_reduce)
               for cgra_id in range(s.num_cgras)]
 
     # Use chl_lat = 0 so total ring hop latency stays 1 cycle (router only).

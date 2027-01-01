@@ -120,13 +120,17 @@ class VectorMulComboRTL(Component):
         s.Fu[3].recv_in[0].msg[0:sub_bw] @= s.in0_msg.payload[sub_bw_3:sub_bw_4]
         s.Fu[3].recv_in[1].msg[0:sub_bw] @= s.in1_msg.payload[sub_bw_3:sub_bw_4]
 
+        # Keeps the low half of each product. The high half is not 0 when an
+        # operand is negative or the product does not fit in the lane, and
+        # would be added to the next lane.
         for i in range(num_lanes):
-          s.temp_result[i] @= TempDataType(0)
-          s.temp_result[i][0:sub_bw_2] @= s.Fu[i].send_out[0].msg[0:sub_bw_2]
+          s.temp_result[i] @= zext(s.Fu[i].send_out[0].msg[0:sub_bw], TempDataType)
 
+        # In Verilog a product such as sub_bw * 3 is only as wide as sub_bw, so
+        # the shift amounts are constants.
         s.send_out[0].msg.payload[0:data_bitwidth] @= \
-          (s.temp_result[3] << (sub_bw * 3)) + \
-          (s.temp_result[2] << (sub_bw * 2)) + \
+          (s.temp_result[3] << sub_bw_3) + \
+          (s.temp_result[2] << sub_bw_2) + \
           (s.temp_result[1] << sub_bw) + \
           s.temp_result[0]
 
@@ -148,7 +152,7 @@ class VectorMulComboRTL(Component):
             s.temp_result[0] + \
             (s.temp_result[1] << sub_bw) + \
             (s.temp_result[2] << sub_bw) + \
-            (s.temp_result[3] << (sub_bw * 2))
+            (s.temp_result[3] << sub_bw_2)
 
       else:
         for j in range(num_outports):

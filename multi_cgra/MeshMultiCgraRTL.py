@@ -32,6 +32,7 @@ from ..lib.util.common import NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
+from .reduce import has_remote_reduce
 
 
 class MeshMultiCgraRTL( Component ):
@@ -107,6 +108,8 @@ class MeshMultiCgraRTL( Component ):
       s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
       s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
 
+    remote_reduce = has_remote_reduce(s, cgra_ids, lambda cid: [FuList] * num_tiles)
+
     # Components: pure CPU-port-free CGRAs on all CGRA slots.
     if support_task_switching:
       s.cgra = [
@@ -121,8 +124,9 @@ class MeshMultiCgraRTL( Component ):
           FunctionUnit, FuList, per_cgra_topology,
           controller2addr_map, idTo2d_map,
           num_noc_vcs = cgra_noc_vcs,
+          cgra_id = cid, remote_reduce = remote_reduce,
         )
-        for _ in cgra_ids
+        for cid in cgra_ids
       ]
     else:
       s.cgra = [
@@ -138,8 +142,9 @@ class MeshMultiCgraRTL( Component ):
           controller2addr_map, idTo2d_map,
           has_ctrl_ring = True,
           num_noc_vcs   = cgra_noc_vcs,
+          cgra_id = cid, remote_reduce = remote_reduce,
         )
-        for _ in cgra_ids
+        for cid in cgra_ids
       ]
 
     cgra_by_id = { cid: s.cgra[idx] for idx, cid in enumerate( cgra_ids ) }

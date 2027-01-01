@@ -36,6 +36,7 @@ from ..lib.cmd_type import (
   CMD_LOAD_REQUEST,
   CMD_LOAD_RESPONSE,
   CMD_STORE_REQUEST,
+  CMD_STREAM_DATA,
 )
 from ..lib.messages import mk_cgra_id_type, mk_controller_noc_xbar_pkt
 from ..lib.util.common import kVcCtrl, kVcReq, kVcResp, noc_vc_of_class
@@ -171,9 +172,12 @@ class NoCNiRTL( Component ):
     num_addr_entries = len( controller2addr_map )
     assert num_addr_entries >= 1, 'controller2addr_map must be non-empty.'
 
-    expected_length   = None
-    addr_offset_nbits = 0
-    slot_to_node      = {}
+    # Regions may differ in size (#415 follow-up). Each must be a power
+    # of 2 and aligned to its own size. The LUT is indexed by
+    # addr >> log2(smallest region), so a larger region simply fills
+    # several consecutive LUT slots. Decode cost stays one shift and one
+    # LUT read, whatever the mix of sizes.
+    regions = []
     for target_id, address_range in controller2addr_map.items():
       begin_addr, end_addr = address_range[0], address_range[1]
       address_length = end_addr - begin_addr + 1
@@ -185,20 +189,21 @@ class NoCNiRTL( Component ):
       assert begin_addr % address_length == 0, (
         f'range [{begin_addr}, {end_addr}] not aligned to {address_length}.'
       )
-      if expected_length is None:
-        expected_length = address_length
-      else:
-        assert address_length == expected_length, (
-          f'mixed region sizes ({address_length} vs {expected_length}).'
-        )
-      addr_offset_nbits = clog2( address_length )
-      addr_base         = begin_addr >> addr_offset_nbits
-      assert addr_base not in slot_to_node, \
-          f'address range [{begin_addr}, {end_addr}] overlaps with others.'
-      slot_to_node[addr_base] = target_id
+      regions.append( ( target_id, begin_addr, end_addr, address_length ) )
+
+    granule_length    = min( r[3] for r in regions )
+    addr_offset_nbits = clog2( granule_length )
+    slot_to_node      = {}
+    for target_id, begin_addr, end_addr, address_length in regions:
+      first_slot = begin_addr >> addr_offset_nbits
+      num_slots  = address_length >> addr_offset_nbits
+      for addr_slot in range( first_slot, first_slot + num_slots ):
+        assert addr_slot not in slot_to_node, \
+            f'address range [{begin_addr}, {end_addr}] overlaps with others.'
+        slot_to_node[addr_slot] = target_id
 
     max_addr_slot  = max( slot_to_node.keys() )
-    num_addr_slots = max( num_addr_entries, max_addr_slot + 1 )
+    num_addr_slots = max( len( slot_to_node ), max_addr_slot + 1 )
     addr_idx_nbits = max( clog2( num_addr_slots ), 1 )
     AddrLutIdxType = mk_bits( addr_idx_nbits )
     addr_lut_size  = 1 if num_addr_slots == 1 else ( 1 << addr_idx_nbits )
@@ -284,6 +289,8 @@ class NoCNiRTL( Component ):
       s.ing_resp_rdy //= b1(1)
 
     # Map physical VC ingress streams to the three logical classes.
+    # CMD_STREAM_DATA is a posted write and belongs to the Req class, so
+    # it reaches send_req for every num_noc_vcs.
     if num_noc_vcs == 3:
       # Dedicated physical VCs: pure structural wiring, zero demux logic.
       s.ing_ctrl_val        //= s.noc_in_val[kVcCtrl]
@@ -312,7 +319,8 @@ class NoCNiRTL( Component ):
       def up_ing_vc0_decode_2vc():
         cmd = s.noc_in_msg[0].payload.cmd
         s.vc0_is_req @= ( ( cmd == CMD_LOAD_REQUEST ) |
-                          ( cmd == CMD_STORE_REQUEST ) )
+                          ( cmd == CMD_STORE_REQUEST ) |
+                          ( cmd == CMD_STREAM_DATA ) )
 
       @update
       def up_ing_vc0_fwd_2vc():
@@ -339,7 +347,8 @@ class NoCNiRTL( Component ):
       def up_ing_vc0_decode_1vc():
         cmd = s.noc_in_msg[0].payload.cmd
         is_req  = ( ( cmd == CMD_LOAD_REQUEST ) |
-                    ( cmd == CMD_STORE_REQUEST ) )
+                    ( cmd == CMD_STORE_REQUEST ) |
+                    ( cmd == CMD_STREAM_DATA ) )
         is_resp = ( ( cmd == CMD_LOAD_RESPONSE ) |
                     ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
                     ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) |

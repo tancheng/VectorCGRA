@@ -37,6 +37,7 @@ from ..fu.single.GrantRTL import GrantRTL
 from ..fu.single.MemUnitRTL import MemUnitRTL
 from ..fu.single.MulRTL import MulRTL
 from ..fu.single.PhiRTL import PhiRTL
+from ..fu.vector.VectorAllReduceRTL import VectorAllReduceRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.cmd_type import *
@@ -49,6 +50,10 @@ from ..mem.register_cluster.RegisterClusterRTL import RegisterClusterRTL
 from ..noc.ChannelWithClearRTL import ChannelWithClearRTL
 from ..noc.CrossbarRTL import CrossbarRTL
 from ..noc.LinkOrRTL import LinkOrRTL
+
+def has_reduce_fu(fus):
+  return any(isinstance(fu, type) and issubclass(fu, VectorAllReduceRTL) for fu in fus)
+
 
 #-------------------------------------------------------------------------
 # TileRTL
@@ -76,6 +81,7 @@ class TileRTL( Component ):
 
     s.support_context_switch = support_context_switch
     s.support_streaming_load = support_streaming_load
+    s.has_global_reduce = has_reduce_fu(FuList)
 
     CgraPayloadType = IntraCgraPktType.get_field_type( kAttrPayload )
     CtrlPktType     = IntraCgraPktType
