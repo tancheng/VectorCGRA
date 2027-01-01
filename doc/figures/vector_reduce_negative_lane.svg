@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="322" viewBox="0 0 880 322" font-family="Helvetica,Arial,sans-serif">
+<rect width="880" height="322" fill="#fff"/>
+<text x="24" y="91" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">lane 0</text>
+<text x="96" y="91" font-size="14" fill="#1f1f1f" text-anchor="end" font-weight="normal">1</text>
+<text x="24" y="129" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">lane 1</text>
+<text x="96" y="129" font-size="14" fill="#1f1f1f" text-anchor="end" font-weight="bold">−6</text>
+<text x="24" y="167" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">lane 2</text>
+<text x="96" y="167" font-size="14" fill="#1f1f1f" text-anchor="end" font-weight="normal">6</text>
+<text x="24" y="205" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">lane 3</text>
+<text x="96" y="205" font-size="14" fill="#1f1f1f" text-anchor="end" font-weight="normal">20</text>
+<text x="124" y="30" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="bold">Before: fill with 0</text>
+<text x="170.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">added 48 bits</text>
+<text x="292.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">16 bits of the lane</text>
+<text x="416" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">added as</text>
+<rect x="124" y="72" width="92" height="28" rx="2" fill="#eceef0"/>
+<text x="170.0" y="90.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">000…000</text>
+<rect x="218" y="72" width="148" height="28" rx="2" fill="#eceef0"/>
+<text x="292.0" y="90.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">0000000000000001</text>
+<text x="416" y="91" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">1</text>
+<rect x="124" y="110" width="92" height="28" rx="2" fill="#C62828"/>
+<text x="170.0" y="128.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">000…000</text>
+<rect x="218" y="110" width="148" height="28" rx="2" fill="#0072B2"/>
+<text x="292.0" y="128.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">1111111111111010</text>
+<text x="416" y="129" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">65530</text>
+<rect x="124" y="148" width="92" height="28" rx="2" fill="#eceef0"/>
+<text x="170.0" y="166.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">000…000</text>
+<rect x="218" y="148" width="148" height="28" rx="2" fill="#eceef0"/>
+<text x="292.0" y="166.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">0000000000000110</text>
+<text x="416" y="167" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">6</text>
+<rect x="124" y="186" width="92" height="28" rx="2" fill="#eceef0"/>
+<text x="170.0" y="204.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">000…000</text>
+<rect x="218" y="186" width="148" height="28" rx="2" fill="#eceef0"/>
+<text x="292.0" y="204.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">0000000000010100</text>
+<text x="416" y="205" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">20</text>
+<text x="368" y="249" font-size="13" fill="#1f1f1f" text-anchor="end" font-weight="bold">Sum</text>
+<rect x="382" y="230" width="68" height="28" rx="2" fill="#fff" stroke="#C62828"/>
+<text x="416" y="249" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">65557</text>
+<text x="124" y="292" font-size="13" fill="#C62828" text-anchor="start" font-weight="bold">−6 becomes 65530, so the sum is wrong.</text>
+<text x="510" y="30" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="bold">After: copy the sign bit</text>
+<text x="556.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">added 48 bits</text>
+<text x="678.0" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">16 bits of the lane</text>
+<text x="802" y="60" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">added as</text>
+<rect x="510" y="72" width="92" height="28" rx="2" fill="#eceef0"/>
+<text x="556.0" y="90.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">000…000</text>
+<rect x="604" y="72" width="148" height="28" rx="2" fill="#eceef0"/>
+<text x="678.0" y="90.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">0000000000000001</text>
+<text x="802" y="91" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">1</text>
+<rect x="510" y="110" width="92" height="28" rx="2" fill="#0072B2"/>
+<text x="556.0" y="128.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">111…111</text>
+<rect x="604" y="110" width="148" height="28" rx="2" fill="#0072B2"/>
+<text x="678.0" y="128.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">1111111111111010</text>
+<text x="802" y="129" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="bold">−6</text>
+<rect x="510" y="148" width="92" height="28" rx="2" fill="#eceef0"/>
+<text x="556.0" y="166.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">000…000</text>
+<rect x="604" y="148" width="148" height="28" rx="2" fill="#eceef0"/>
+<text x="678.0" y="166.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">0000000000000110</text>
+<text x="802" y="167" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">6</text>
+<rect x="510" y="186" width="92" height="28" rx="2" fill="#eceef0"/>
+<text x="556.0" y="204.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">000…000</text>
+<rect x="604" y="186" width="148" height="28" rx="2" fill="#eceef0"/>
+<text x="678.0" y="204.5" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">0000000000010100</text>
+<text x="802" y="205" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">20</text>
+<text x="754" y="249" font-size="13" fill="#1f1f1f" text-anchor="end" font-weight="bold">Sum</text>
+<rect x="768" y="230" width="68" height="28" rx="2" fill="#fff" stroke="#8a8f94"/>
+<text x="802" y="249" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="bold">21</text>
+<text x="510" y="292" font-size="13" fill="#1f1f1f" text-anchor="start" font-weight="normal">−6 stays −6.</text>
+</svg>
