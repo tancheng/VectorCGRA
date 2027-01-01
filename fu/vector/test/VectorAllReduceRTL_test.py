@@ -172,11 +172,12 @@ class GlobalTestHarness(Component):
   def construct(s, FunctionUnit, IntraCgraPktType, DataType, CtrlType,
                 CgraPayloadType, num_inports, num_outports,
                 src0_msg, src1_msg, ctrl_msg, sink_msg0,
-                response_msg, response_delay, hold_inputs):
+                response_msg, response_delay, hold_inputs, sink_delay):
 
     s.hold_inputs = hold_inputs
     s.src_opt = TestSrcRTL(CtrlType, [ctrl_msg])
-    s.sink_out0 = TestSinkRTL(DataType, [sink_msg0])
+    s.sink_out0 = TestSinkRTL(DataType, [sink_msg0],
+                              initial_delay = sink_delay)
     s.src_response = TestSrcRTL(CgraPayloadType, [response_msg],
                                 initial_delay = response_delay)
 
@@ -220,7 +221,7 @@ class GlobalTestHarness(Component):
 
 def run_global_test(operation, reduce_id, hold_inputs, expected_cmd,
                     expected_partial, response_cmd, response_value,
-                    expected_out, response_predicate = 1):
+                    expected_out, response_predicate = 1, sink_delay = 0):
   FU            = VectorAllReduceRTL
   data_width    = 16
   DataType      = mk_data(data_width, 1)
@@ -249,7 +250,7 @@ def run_global_test(operation, reduce_id, hold_inputs, expected_cmd,
   th = GlobalTestHarness(FU, IntraCgraPktType, DataType, CtrlType,
                          CgraPayloadType, num_inports, num_outports,
                          src_in0, src_in1, ctrl, DataType(expected_out, response_predicate),
-                         response, response_delay, hold_inputs)
+                         response, response_delay, hold_inputs, sink_delay)
   th.elaborate()
   th.apply(DefaultPassGroup())
   th.sim_reset()
@@ -292,3 +293,44 @@ def test_vector_all_reduce_mul_base_global():
 def test_vector_all_reduce_base_global_sends_once():
   #               operation,                      reduce id, hold inputs, partial cmd,           partial, response cmd,                   response, output
   run_global_test(OPT_VEC_REDUCE_ADD_BASE_GLOBAL, 0,         True,        CMD_GLOBAL_REDUCE_ADD, 10,      CMD_GLOBAL_REDUCE_ADD_RESPONSE, 100,      100 + 3)
+
+# The response arrives while the consumer of the output is not ready yet, and
+# is only offered once.
+def test_vector_all_reduce_global_holds_response_until_output_is_taken():
+  #               operation,                 reduce id, hold inputs, partial cmd,           partial, response cmd,                   response, output, response predicate, sink delay
+  run_global_test(OPT_VEC_REDUCE_ADD_GLOBAL, 2,         True,        CMD_GLOBAL_REDUCE_ADD, 10,      CMD_GLOBAL_REDUCE_ADD_RESPONSE, 100,      100,    1,                  8)
+
+def test_vector_all_reduce_global_starts_over_when_terminated():
+  DataType = mk_data(16, 1)
+  CtrlType = mk_ctrl(2, 1)
+  CgraPayloadType = mk_cgra_payload(DataType, mk_bits(3), CtrlType, mk_bits(3))
+  dut = VectorAllReduceRTL(mk_intra_cgra_pkt(1, 1, 1, CgraPayloadType), 2, 1)
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+
+  dut.recv_opt.msg @= CtrlType(OPT_VEC_REDUCE_ADD_GLOBAL, [mk_bits(2)(1), mk_bits(2)(2)])
+  dut.recv_in[0].msg @= DataType(0x1234, 1)
+  dut.recv_in[0].val @= 1
+  dut.send_to_ctrl_mem.rdy @= 1
+  # The output is never taken. Each terminate withdraws the op, and the next
+  # kernel issues it again: once after the total arrived, once before.
+  #                                     op val, cmd from the ctrl memory,        partial val, output val
+  for op_val, cmd, partial_val, out_val in [(1, None,                            1,           0),
+                                            (1, CMD_UPDATE_COUNTER_SHADOW_VALUE, 0,           0),
+                                            (1, CMD_GLOBAL_REDUCE_ADD_RESPONSE,  0,           1),
+                                            (1, None,                            0,           1),
+                                            (0, None,                            0,           0),
+                                            (1, None,                            1,           0),
+                                            (0, None,                            0,           0),
+                                            (1, None,                            1,           0),
+                                            (1, CMD_GLOBAL_REDUCE_ADD_RESPONSE,  0,           1)]:
+    dut.recv_opt.val @= op_val
+    dut.recv_from_ctrl_mem.val @= cmd is not None
+    dut.recv_from_ctrl_mem.msg @= CgraPayloadType(cmd or 0, DataType(100, 1))
+    dut.sim_eval_combinational()
+    assert dut.send_to_ctrl_mem.val == partial_val
+    assert dut.send_out[0].val == out_val
+    if out_val:
+      assert dut.send_out[0].msg == DataType(100, 1)
+    dut.sim_tick()

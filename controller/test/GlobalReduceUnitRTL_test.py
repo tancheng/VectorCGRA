@@ -24,11 +24,12 @@ from ...lib.opt_type import *
 class TestHarness(Component):
 
   def construct(s, InterCgraPktType,
-                input_count, input_data, expected_output):
+                input_count, input_data, expected_output,
+                data_initial_delay = 0, interval_delay = 0):
 
     ControllerXbarPktType = mk_controller_noc_xbar_pkt(InterCgraPktType)
-    s.src_count = TestSrcRTL(InterCgraPktType, input_count)
-    s.src_data = TestSrcRTL(InterCgraPktType, input_data)
+    s.src_count = TestSrcRTL(InterCgraPktType, input_count, 0, interval_delay)
+    s.src_data = TestSrcRTL(InterCgraPktType, input_data, data_initial_delay, interval_delay)
 
     s.sink = TestSinkRTL(ControllerXbarPktType, expected_output)
 
@@ -287,6 +288,40 @@ def test_later_reduction_completes_first(cmdline_opts):
   ]
 
   th = TestHarness(InterCgraPktType, input_count, input_data, expected_output)
+  th.elaborate()
+  th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
+  run_sim(th)
+
+# Reduction 0 is terminated after CGRA 0 sent its partial, and starts over with
+# a new COUNT. Reduction 1 keeps the partial it already has.
+def test_count_drops_partials_of_terminated_reduction(cmdline_opts):
+  DataType, CgraPayloadType, InterCgraPktType = mk_reduce_pkt_types()
+  count = lambda *a: mk_count_pkt(InterCgraPktType, CgraPayloadType, DataType, *a)
+  partial = lambda *a: mk_partial_pkt(InterCgraPktType, CgraPayloadType, DataType, *a)
+  response = lambda *a: mk_response_pkt(InterCgraPktType, CgraPayloadType, DataType, *a)
+
+  # The delays below interleave the two lists: a count, then a partial.
+  input_count = [count(0, 2), count(1, 2), count(0, 2)]
+
+  input_data = [
+    #       operation,             reduce_id, src CGRA, src tile, value
+    partial(CMD_GLOBAL_REDUCE_ADD, 0,         0,        1,        10),
+    partial(CMD_GLOBAL_REDUCE_MUL, 1,         0,        2,        3),
+    partial(CMD_GLOBAL_REDUCE_ADD, 0,         0,        1,        10),
+    partial(CMD_GLOBAL_REDUCE_ADD, 0,         1,        1,        20),
+    partial(CMD_GLOBAL_REDUCE_MUL, 1,         1,        2,        5),
+  ]
+
+  expected_output = [
+    #        operation,                      reduce_id, src CGRA, src tile, value
+    response(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         0,        1,        30),
+    response(CMD_GLOBAL_REDUCE_ADD_RESPONSE, 0,         1,        1,        30),
+    response(CMD_GLOBAL_REDUCE_MUL_RESPONSE, 1,         0,        2,        15),
+    response(CMD_GLOBAL_REDUCE_MUL_RESPONSE, 1,         1,        2,        15),
+  ]
+
+  th = TestHarness(InterCgraPktType, input_count, input_data, expected_output,
+                   data_initial_delay = 3, interval_delay = 6)
   th.elaborate()
   th = config_model_with_cmdline_opts(th, cmdline_opts, duts = ['dut'])
   run_sim(th)
