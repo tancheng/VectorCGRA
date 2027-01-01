@@ -15,6 +15,8 @@ Author : Cheng Tan, Yanghui Ou
 from pymtl3 import *
 from pymtl3.stdlib.stream.ifcs import RecvIfcRTL, SendIfcRTL
 
+from ...fu.single.ExclusiveDivRTL import ExclusiveDivRTL
+from ...fu.single.InclusiveDivRTL import InclusiveDivRTL
 from ...fu.single.MemUnitRTL import MemUnitRTL
 from ...fu.single.NahRTL import NahRTL
 from ...fu.single.StreamingMemUnitRTL import StreamingMemUnitRTL
@@ -81,8 +83,11 @@ class FlexibleFuRTL( Component ):
 
     # Components
 
+    # PyMTL component arrays require identical ports. Instantiate dividers
+    # separately because only they need the shared control handshake.
+    dividers = ( ExclusiveDivRTL, InclusiveDivRTL )
     s.fu = [ fu_cls( CtrlPktType, num_inports, num_outports )
-             for fu_cls in fu_list ]
+             for fu_cls in fu_list if fu_cls not in dividers ]
 
     s.send_out_mux         = [ FuOutMuxRTL( s.DataType, s.fu_list_size )
                                for _ in range( num_outports ) ]
@@ -115,9 +120,16 @@ class FlexibleFuRTL( Component ):
 
     mem_fu_indices       = []
     streaming_fu_indices = []
+    regular_fus          = enumerate( s.fu )
 
     for i, fu_cls in enumerate( fu_list ):
-      fu = s.fu[i]
+      if fu_cls in dividers:
+        fu = fu_cls( CtrlPktType, num_inports, num_outports )
+        setattr( s, f'div_{i}', fu )
+        # A stalled operation in any FU must hold the divider pipeline.
+        fu.shared_step //= lambda: s.recv_opt.val & s.recv_opt.rdy
+      else:
+        fu_idx, fu = next( regular_fus )
 
       # Broadcast data, constant, control, and clear inputs
       for p in range( num_inports ):
@@ -152,7 +164,7 @@ class FlexibleFuRTL( Component ):
 
       # Memory & streaming controller ports
       if fu_cls in ( MemUnitRTL, StreamingMemUnitRTL ):
-        mem_fu_indices.append( i )
+        mem_fu_indices.append( fu_idx )
       else:
         fu.to_mem_raddr.rdy   //= b1(0)
         fu.from_mem_rdata.val //= b1(0)
@@ -161,7 +173,7 @@ class FlexibleFuRTL( Component ):
         fu.to_mem_wdata.rdy   //= b1(0)
 
       if fu_cls == StreamingMemUnitRTL:
-        streaming_fu_indices.append( i )
+        streaming_fu_indices.append( fu_idx )
 
     # Connect muxed outputs
     for j in range( num_outports ):
