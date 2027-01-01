@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="452" viewBox="0 0 880 452" font-family="Helvetica,Arial,sans-serif">
+<rect width="880" height="452" fill="#fff"/>
+<text x="20" y="28" font-size="14" fill="#1f1f1f" text-anchor="start" font-weight="bold">−1 is read as 15, which is 16 too large, so the product is 16 × 3 too large. This PR subtracts 16 × 3.</text>
+<text x="20" y="50" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">Example: OPT_VEC_MUL_COMBINED computes −1 × 3, drawn with 4-bit operands</text>
+<g transform="translate(0 28)">
+<rect x="638.0" y="46" width="224" height="332" rx="3" fill="#eaf3fa" stroke="#0072B2"/>
+<text x="750" y="36" font-size="12" fill="#0072B2" text-anchor="middle" font-weight="bold">Added by this PR</text>
+<text x="254" y="72" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="bold">1. Read as unsigned</text>
+<text x="502" y="72" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="bold">2. Multiply</text>
+<text x="750" y="72" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="bold">3. Subtract the extra</text>
+<text x="176" y="115" font-size="14" fill="#1f1f1f" text-anchor="end" font-weight="normal">−1</text>
+<rect x="190" y="94" width="62" height="32" rx="3" fill="#eceef0" stroke="none"/>
+<text x="221" y="115" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">1111</text>
+<path d="M256 110H287" stroke="#8a8f94" stroke-width="1.5"/><path d="M286 106L294 110L286 114Z" fill="#8a8f94"/>
+<text x="312" y="115" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">15</text>
+<text x="176" y="161" font-size="14" fill="#1f1f1f" text-anchor="end" font-weight="normal">3</text>
+<rect x="190" y="140" width="62" height="32" rx="3" fill="#eceef0" stroke="none"/>
+<text x="221" y="161" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">0011</text>
+<path d="M256 156H287" stroke="#8a8f94" stroke-width="1.5"/><path d="M286 152L294 156L286 160Z" fill="#8a8f94"/>
+<text x="312" y="161" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">3</text>
+<path d="M336 133H443" stroke="#8a8f94" stroke-width="1.5"/><path d="M442 129L450 133L442 137Z" fill="#8a8f94"/>
+<rect x="458" y="94" width="42" height="36" rx="3" fill="#eceef0" stroke="none"/>
+<text x="479" y="117" font-size="14" fill="#5f6368" text-anchor="middle" font-weight="normal">×</text>
+<rect x="504" y="94" width="42" height="36" rx="3" fill="#eceef0" stroke="none"/>
+<text x="525" y="117" font-size="14" fill="#5f6368" text-anchor="middle" font-weight="normal">×</text>
+<rect x="458" y="134" width="42" height="36" rx="3" fill="#eceef0" stroke="none"/>
+<text x="479" y="157" font-size="14" fill="#5f6368" text-anchor="middle" font-weight="normal">×</text>
+<rect x="504" y="134" width="42" height="36" rx="3" fill="#eceef0" stroke="none"/>
+<text x="525" y="157" font-size="14" fill="#5f6368" text-anchor="middle" font-weight="normal">×</text>
+<text x="502" y="192" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">four half-width multipliers, unchanged</text>
+<path d="M554 133H659" stroke="#8a8f94" stroke-width="1.5"/><path d="M658 129L666 133L658 137Z" fill="#8a8f94"/>
+<rect x="674" y="108" width="152" height="50" rx="3" fill="#0072B2" stroke="none"/>
+<text x="750" y="130" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">− 16 × 3</text>
+<text x="750" y="148" font-size="12" fill="#fff" text-anchor="middle" font-weight="normal">3 is the other operand</text>
+<text x="750" y="192" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">done for each negative operand</text>
+<line x1="20" y1="202" x2="862" y2="202" stroke="#d5d8db"/>
+<text x="20" y="224" font-size="14" fill="#5f6368" text-anchor="start" font-weight="normal">Hardware has</text>
+<text x="254" y="224" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">15 and 3</text>
+<text x="502" y="224" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">15 × 3 = 45</text>
+<text x="750" y="224" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">45 − 48 = −3</text>
+<line x1="20" y1="236" x2="862" y2="236" stroke="#d5d8db"/>
+<text x="20" y="258" font-size="14" fill="#5f6368" text-anchor="start" font-weight="normal">Correct value</text>
+<text x="254" y="258" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">−1 and 3</text>
+<text x="502" y="258" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">−3</text>
+<text x="750" y="258" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">−3</text>
+<line x1="20" y1="270" x2="862" y2="270" stroke="#d5d8db"/>
+<text x="20" y="292" font-size="14" fill="#5f6368" text-anchor="start" font-weight="normal">Too large by</text>
+<text x="254" y="292" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">15 − (−1) = 16</text>
+<text x="502" y="292" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">16 × 3 = 48</text>
+<text x="750" y="292" font-size="14" fill="#0072B2" text-anchor="middle" font-weight="bold">0</text>
+<line x1="20" y1="306" x2="862" y2="306" stroke="#d5d8db"/>
+<text x="20" y="346" font-size="14" fill="#5f6368" text-anchor="start" font-weight="normal">Op returns</text>
+<text x="502" y="338" font-size="24" fill="#C62828" text-anchor="middle" font-weight="bold">45</text>
+<text x="502" y="362" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">before this PR</text>
+<text x="750" y="338" font-size="24" fill="#0072B2" text-anchor="middle" font-weight="bold">−3</text>
+<text x="750" y="362" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">after this PR</text>
+<text x="20" y="408" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">The real op multiplies 32-bit operands with four 16-bit multipliers, so 16 (2<tspan dy="-4" font-size="9">4</tspan><tspan dy="4">&#8203;</tspan>) becomes 2<tspan dy="-4" font-size="9">32</tspan><tspan dy="4">&#8203;</tspan>: −1 × 3 returned 12884901885, and now returns −3.</text>
+</g>
+</svg>

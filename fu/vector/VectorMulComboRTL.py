@@ -62,6 +62,7 @@ class VectorMulComboRTL(Component):
     TempDataType = mk_bits(data_bitwidth)
     FuDataType = mk_bits(sub_bw)
     s.temp_result = [Wire(TempDataType) for _ in range(num_lanes)]
+    s.sign_correction = [Wire(TempDataType) for _ in range(2)]
 
     # Components
     s.Fu = [VectorMulRTL(sub_bw, CtrlPktType, 4, 2)
@@ -109,6 +110,15 @@ class VectorMulComboRTL(Component):
         s.Fu[i].recv_in[0].msg @= 0
         s.Fu[i].recv_in[1].msg @= 0
 
+      # A negative x is read as x + 2^sub_bw_2, which adds the other operand to
+      # the high half of the product.
+      s.sign_correction[0] @= 0
+      s.sign_correction[1] @= 0
+      if s.in0_msg.payload[sub_bw_2 - 1]:
+        s.sign_correction[0][sub_bw_2:data_bitwidth] @= s.in1_msg.payload[0:sub_bw_2]
+      if s.in1_msg.payload[sub_bw_2 - 1]:
+        s.sign_correction[1][sub_bw_2:data_bitwidth] @= s.in0_msg.payload[0:sub_bw_2]
+
       if s.recv_opt.msg.operation == OPT_VEC_MUL:
         # Connection: split into vectorized FUs
         s.Fu[0].recv_in[0].msg[0:sub_bw] @= s.in0_msg.payload[0:sub_bw]
@@ -152,7 +162,8 @@ class VectorMulComboRTL(Component):
             s.temp_result[0] + \
             (s.temp_result[1] << sub_bw) + \
             (s.temp_result[2] << sub_bw) + \
-            (s.temp_result[3] << sub_bw_2)
+            (s.temp_result[3] << sub_bw_2) - \
+            s.sign_correction[0] - s.sign_correction[1]
 
       else:
         for j in range(num_outports):
