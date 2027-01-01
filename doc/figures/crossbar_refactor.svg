@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="0 2 736 272" width="736" height="272" role="img">
+  <title>CrossbarRTL &amp; PrologueTrackerRTL Structural Refactor</title>
+  <desc>Architecture comparison showing (a) legacy 11-@update CrossbarRTL mixing prologue counter arrays, redundant vector masks, and coupled val/rdy blocks, vs. (b) extracted PrologueTrackerRTL submodule and 3-plane acyclic CrossbarRTL with val-only issue.</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="1" spacingy="1" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_c51717_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/>
+  </marker>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+  </marker>
+    <marker id="arrow_1bb7df_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#1bb7df"/>
+  </marker>
+  </defs>
+  <rect id="canvas-bg" x="0" y="2" width="736" height="272" fill="#ffffff" stroke="none"/>
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="312" y1="10" x2="312" y2="248" stroke="#8c8c8c" stroke-width="0.8" stroke-dasharray="4,3"/>
+  </g>
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <g id="a_wrap" data-kind="container">
+    <rect x="8" y="10" width="294" height="204" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+    <g id="b_wrap" data-kind="container">
+    <rect x="322" y="10" width="406" height="204" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+  </g>
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <path d="M 146,72 L 164,72" fill="none" stroke="#c51717" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 229,108 L 229,118 L 81,118 L 81,128" fill="none" stroke="#c51717" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 146,165 L 164,165" fill="none" stroke="#c51717" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_c51717_xs)"/>
+    <path d="M 532,67 L 498,67" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 393,100 L 393,130" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 393,114 L 506,114 L 506,130" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <circle cx="393" cy="114" r="2" fill="#000000"/>
+    <path d="M 454,166 L 478,166" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 596,156 L 618,156" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 618,176 L 596,176" fill="none" stroke="#000000" stroke-width="1.1" stroke-linejoin="miter" marker-end="url(#arrow_000000_xs)"/>
+    <path d="M 564,130 L 564,100" fill="none" stroke="#1bb7df" stroke-width="1" stroke-linejoin="miter" marker-end="url(#arrow_1bb7df_xs)"/>
+  </g>
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <g id="a_prol" data-kind="node">
+    <rect x="16" y="36" width="130" height="72" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="81" y="69.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Inline Prologue</text>
+  <text x="81" y="82.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">2D Array &amp; Write</text>
+    <g id="a_vecs" data-kind="node">
+    <rect x="164" y="36" width="130" height="72" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="229" y="69.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">6 Mask Blocks</text>
+  <text x="229" y="82.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">(V&amp;~P)|P Redund.</text>
+    <g id="a_sig" data-kind="node">
+    <rect x="16" y="128" width="130" height="74" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+  </g>
+    <text x="81" y="162.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">update_signal</text>
+  <text x="81" y="175.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Val + Rdy Coupled</text>
+    <g id="a_ff" data-kind="node">
+    <rect x="164" y="128" width="130" height="74" fill="#f2f2f2" stroke="#000000" stroke-width="1"/>
+  </g>
+    <text x="229" y="162.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Shared @update_ff</text>
+  <text x="229" y="175.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Prologue + Acc</text>
+    <g id="b_dec" data-kind="node">
+    <rect x="332" y="34" width="166" height="66" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="415" y="64.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Plane 1: Decode</text>
+  <text x="415" y="77.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">out_src · out/in_req</text>
+    <g id="b_prol" data-kind="node">
+    <rect x="532" y="34" width="186" height="66" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  </g>
+    <text x="625" y="64.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">PrologueTrackerRTL</text>
+  <text x="625" y="77.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Saturating Slot Table</text>
+    <g id="b_iss" data-kind="node">
+    <rect x="332" y="130" width="122" height="72" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="393" y="163.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Plane 2A: Issue</text>
+  <text x="393" y="176.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">send.val Only</text>
+    <g id="b_cmp" data-kind="node">
+    <rect x="478" y="130" width="118" height="72" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+  </g>
+    <text x="537" y="163.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Plane 2B: Barrier</text>
+  <text x="537" y="176.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">recv.rdy · inc_en</text>
+    <g id="b_sb" data-kind="node">
+    <rect x="618" y="130" width="100" height="72" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  </g>
+    <text x="668" y="163.25" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">Plane 3: FF</text>
+  <text x="668" y="176.23" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="middle">send_accepted</text>
+  </g>
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="14" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">Legacy CrossbarRTL (11 @update Blocks)</text>
+    <text x="155" y="235.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#c51717" text-anchor="middle">11 scattered blocks · Coupled val/rdy · Monolithic state</text>
+    <text x="155" y="262.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(a) Before: Monolithic 11-@update CrossbarRTL</text>
+    <text x="328" y="22.58" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#000000" text-anchor="start" font-weight="bold">CrossbarRTL (Submodule + 3 Acyclic Planes)</text>
+    <text x="525" y="235.74" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11" fill="#2b5400" text-anchor="middle">Reusable PrologueTrackerRTL · Strict val/rdy · Yosys #148 safe</text>
+    <text x="525" y="262.97" font-family="'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif" font-size="11.5" fill="#000000" text-anchor="middle">(b) After: Modular PrologueTrackerRTL + 3-Plane CrossbarRTL</text>
+  </g>
+</svg>
