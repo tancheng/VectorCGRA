@@ -1,91 +1,144 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="630" viewBox="0 0 1000 630" font-family="Helvetica,Arial,sans-serif">
-<rect width="1000" height="630" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="700" viewBox="0 0 1040 700" font-family="Helvetica,Arial,sans-serif">
+<rect width="1040" height="700" fill="#fff"/>
 <defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#555"/></marker>
+  <marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#1a7f37"/></marker>
   <marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#257de0"/></marker>
-  <marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2da44e"/></marker>
   <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#cf222e"/></marker>
-  <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#f47230"/></marker>
 </defs>
 
-<text x="30" y="34" font-size="19" font-weight="bold" fill="#1a1a1a">Fabric-wide Store Acknowledgement (CMD_STORE_ACK, #382)</text>
-<text x="30" y="56" font-size="13" fill="#555">Upgrades CMD_COMPLETE from "store left producer egress" to "store committed to destination SPM bank".</text>
+<text x="30" y="34" font-size="19" font-weight="bold" fill="#1a1a1a">Fabric-wide Store Acknowledgement (CMD_STORE_ACK, #382) — Hardware Architecture Diff</text>
+<text x="30" y="56" font-size="13" fill="#555">Green boxes &amp; wires = NEW hardware added in this PR. Grey/blue boxes = existing RTL. Host preload (opaque[7]=0) bypasses acks.</text>
 
-<!-- BEFORE -->
-<text x="30" y="92" font-size="16" font-weight="bold" fill="#1a1a1a">Before (master) — injection-level COMPLETE can race with a busy destination bank</text>
+<!-- LEGEND -->
+<rect x="750" y="16" width="14" height="14" rx="2" fill="#eafaf0" stroke="#1a7f37" stroke-width="2"/>
+<text x="770" y="28" font-size="11.5" font-weight="bold" fill="#1a7f37">+ NEW hardware</text>
+<rect x="890" y="16" width="14" height="14" rx="2" fill="#f3f6fa" stroke="#8b949e" stroke-width="1.5"/>
+<text x="910" y="28" font-size="11.5" fill="#555">Existing RTL</text>
 
-<!-- Columns: Host, Producer, Dest Bank -->
-<rect x="60" y="108" width="160" height="32" rx="4" fill="#6e40c9"/>
-<text x="140" y="129" font-size="12" font-weight="bold" fill="#fff" text-anchor="middle">Host (Node 0)</text>
-<rect x="380" y="108" width="220" height="32" rx="4" fill="#257de0"/>
-<text x="490" y="129" font-size="12" font-weight="bold" fill="#fff" text-anchor="middle">Producer (CGRA / Accel)</text>
-<rect x="740" y="108" width="210" height="32" rx="4" fill="#f47230"/>
-<text x="845" y="129" font-size="12" font-weight="bold" fill="#fff" text-anchor="middle">Dest SPM (Node 2)</text>
+<!-- ==================== TOP: HARDWARE ARCHITECTURE ==================== -->
+<text x="30" y="88" font-size="15" font-weight="bold" fill="#1a1a1a">1. What Hardware Is Added (Producer Side &amp; Destination Memory Home)</text>
 
-<line x1="140" y1="140" x2="140" y2="265" stroke="#bbb" stroke-dasharray="4,3"/>
-<line x1="490" y1="140" x2="490" y2="265" stroke="#bbb" stroke-dasharray="4,3"/>
-<line x1="845" y1="140" x2="845" y2="265" stroke="#bbb" stroke-dasharray="4,3"/>
+<!-- LEFT CONTAINER: Producer Node (ControllerRTL / NoCAccelWrapperRTL) -->
+<rect x="30" y="102" width="445" height="315" rx="8" fill="#f8fafc" stroke="#257de0" stroke-width="2"/>
+<text x="46" y="124" font-size="13.5" font-weight="bold" fill="#257de0">Producer Node (ControllerRTL or NoCAccelWrapperRTL)</text>
 
-<!-- Store sent -->
-<line x1="490" y1="162" x2="835" y2="162" stroke="#f47230" stroke-width="2" marker-end="url(#arr-o)"/>
-<text x="665" y="156" font-size="11.5" fill="#c44d15" text-anchor="middle">CMD_STORE_REQUEST (0xCAFE -> addr 40)</text>
+<!-- Existing store ingress -->
+<rect x="48" y="140" width="165" height="52" rx="5" fill="#f3f6fa" stroke="#8b949e" stroke-width="1.5"/>
+<text x="130" y="161" font-size="11.5" font-weight="bold" fill="#1a1a1a" text-anchor="middle">Tile / Accel Store Ingress</text>
+<text x="130" y="179" font-size="10.5" fill="#555" text-anchor="middle">recv_mem_wr_req / tile_store</text>
 
-<!-- Dest bank stalled -->
-<rect x="765" y="172" width="160" height="44" rx="4" fill="#fff0f0" stroke="#cf222e" stroke-width="1.5"/>
-<text x="845" y="191" font-size="11" font-weight="bold" fill="#cf222e" text-anchor="middle">Bank backpressured!</text>
-<text x="845" y="207" font-size="10.5" fill="#555" text-anchor="middle">SPM still holds 0x1111</text>
+<!-- NEW: stamp opaque[7]=1 + backpressure gate -->
+<rect x="240" y="140" width="218" height="52" rx="5" fill="#eafaf0" stroke="#1a7f37" stroke-width="2"/>
+<text x="349" y="160" font-size="11.5" font-weight="bold" fill="#1a7f37" text-anchor="middle">+ NEW: Stamp opaque[7]=1</text>
+<text x="349" y="178" font-size="10.5" fill="#1a7f37" text-anchor="middle">&amp; Backpressure Gate (rdy &amp;= ~full)</text>
 
-<!-- Premature complete -->
-<line x1="490" y1="194" x2="150" y2="194" stroke="#cf222e" stroke-width="2" marker-end="url(#arr-r)"/>
-<text x="315" y="188" font-size="11.5" font-weight="bold" fill="#cf222e" text-anchor="middle">CMD_COMPLETE (Ctrl VC) — too early!</text>
+<line x1="213" y1="166" x2="238" y2="166" stroke="#1a7f37" stroke-width="2" marker-end="url(#arr-g)"/>
 
-<!-- Host reads stale -->
-<line x1="140" y1="234" x2="835" y2="234" stroke="#cf222e" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-r)"/>
-<text x="490" y="228" font-size="11.5" fill="#cf222e" text-anchor="middle">CPU CMD_LOAD_REQUEST(40) races with queued store -> reads stale 0x1111</text>
+<!-- NEW: 8-bit pending_stores counter -->
+<rect x="48" y="218" width="215" height="72" rx="5" fill="#eafaf0" stroke="#1a7f37" stroke-width="2"/>
+<text x="155" y="238" font-size="12" font-weight="bold" fill="#1a7f37" text-anchor="middle">+ NEW: 8-bit Counter</text>
+<text x="155" y="255" font-size="11" fill="#1a1a1a" text-anchor="middle">pending_stores (0..255)</text>
+<text x="155" y="272" font-size="10.5" fill="#1a7f37" text-anchor="middle">+1 on store enq | -1 on STORE_ACK</text>
+<text x="155" y="285" font-size="10" fill="#555" text-anchor="middle">full=(==255) -> stalls store ingress</text>
 
-<line x1="30" x2="970" y1="282" y2="282" stroke="#ddd"/>
+<!-- Arrow from store enq to counter -->
+<line x1="285" y1="192" x2="225" y2="216" stroke="#1a7f37" stroke-width="1.8" marker-end="url(#arr-g)"/>
 
-<!-- AFTER -->
-<text x="30" y="312" font-size="16" font-weight="bold" fill="#1a1a1a">After (this PR) — CMD_STORE_ACK on Resp VC guarantees destination commit</text>
+<!-- NEW: Resp decode for CMD_STORE_ACK -->
+<rect x="285" y="218" width="173" height="72" rx="5" fill="#eafaf0" stroke="#1a7f37" stroke-width="2"/>
+<text x="371" y="239" font-size="11.5" font-weight="bold" fill="#1a7f37" text-anchor="middle">+ NEW: Resp Decode</text>
+<text x="371" y="257" font-size="10.5" fill="#1a1a1a" text-anchor="middle">cmd == CMD_STORE_ACK</text>
+<text x="371" y="274" font-size="10.5" fill="#1a7f37" text-anchor="middle">drains immediately (rdy=1)</text>
+<line x1="285" y1="254" x2="265" y2="254" stroke="#1a7f37" stroke-width="1.8" marker-end="url(#arr-g)"/>
 
-<rect x="60" y="328" width="160" height="32" rx="4" fill="#6e40c9"/>
-<text x="140" y="349" font-size="12" font-weight="bold" fill="#fff" text-anchor="middle">Host (Node 0)</text>
-<rect x="380" y="328" width="220" height="32" rx="4" fill="#257de0"/>
-<text x="490" y="349" font-size="12" font-weight="bold" fill="#fff" text-anchor="middle">Producer (CGRA / Accel)</text>
-<rect x="740" y="328" width="210" height="32" rx="4" fill="#f47230"/>
-<text x="845" y="349" font-size="12" font-weight="bold" fill="#fff" text-anchor="middle">Dest SPM (Node 2)</text>
+<!-- Existing + updated COMPLETE gate -->
+<rect x="48" y="316" width="215" height="60" rx="5" fill="#eafaf0" stroke="#1a7f37" stroke-width="2"/>
+<text x="155" y="336" font-size="11.5" font-weight="bold" fill="#1a7f37" text-anchor="middle">+ UPDATED: COMPLETE Gate</text>
+<text x="155" y="353" font-size="10.5" fill="#1a1a1a" text-anchor="middle">hold CMD_COMPLETE while</text>
+<text x="155" y="368" font-size="10.5" fill="#1a7f37" text-anchor="middle">pending_stores != 0</text>
+<line x1="155" y1="290" x2="155" y2="314" stroke="#1a7f37" stroke-width="1.8" marker-end="url(#arr-g)"/>
 
-<line x1="140" y1="360" x2="140" y2="548" stroke="#bbb" stroke-dasharray="4,3"/>
-<line x1="490" y1="360" x2="490" y2="548" stroke="#bbb" stroke-dasharray="4,3"/>
-<line x1="845" y1="360" x2="845" y2="548" stroke="#bbb" stroke-dasharray="4,3"/>
+<!-- Existing NoCNiRTL (producer) -->
+<rect x="285" y="316" width="173" height="60" rx="5" fill="#f3f6fa" stroke="#8b949e" stroke-width="1.5"/>
+<text x="371" y="338" font-size="12" font-weight="bold" fill="#1a1a1a" text-anchor="middle">NoCNiRTL (existing)</text>
+<text x="371" y="356" font-size="10.5" fill="#1a7f37" text-anchor="middle">+ classify STORE_ACK = Resp</text>
+<line x1="263" y1="346" x2="283" y2="346" stroke="#555" stroke-width="1.5" marker-end="url(#arr)"/>
 
-<!-- Store with opaque[7]=1 -->
-<line x1="490" y1="382" x2="835" y2="382" stroke="#257de0" stroke-width="2" marker-end="url(#arr-b)"/>
-<text x="665" y="376" font-size="11.5" font-weight="bold" fill="#257de0" text-anchor="middle">CMD_STORE_REQUEST (Req VC, opaque[7]=1)  pending++</text>
+<!-- MIDDLE: NoC Mesh Arrows -->
+<rect x="492" y="138" width="60" height="250" rx="6" fill="#f5f0ff" stroke="#6e40c9" stroke-width="1.5"/>
+<text x="522" y="255" font-size="12" font-weight="bold" fill="#6e40c9" text-anchor="middle" transform="rotate(-90 522 255)">Inter-CGRA NoC Mesh</text>
 
-<!-- Hold complete box -->
-<rect x="395" y="394" width="190" height="44" rx="4" fill="#fff8e6" stroke="#d48806" stroke-width="1.5"/>
-<text x="490" y="413" font-size="11" font-weight="bold" fill="#ad6800" text-anchor="middle">CMD_COMPLETE HELD</text>
-<text x="490" y="429" font-size="10.5" fill="#555" text-anchor="middle">waiting for pending_stores == 0</text>
+<!-- Req VC arrow -->
+<line x1="458" y1="166" x2="572" y2="166" stroke="#257de0" stroke-width="2.2" marker-end="url(#arr-b)"/>
+<text x="522" y="156" font-size="10" font-weight="bold" fill="#257de0" text-anchor="middle">Req VC</text>
 
-<!-- Dest bank commits -->
-<rect x="755" y="394" width="180" height="44" rx="4" fill="#eafaf0" stroke="#2da44e" stroke-width="1.5"/>
-<text x="845" y="413" font-size="11" font-weight="bold" fill="#1a7f37" text-anchor="middle">Bank commits 0xCAFE</text>
-<text x="845" y="429" font-size="10.5" fill="#555" text-anchor="middle">mem.wen[0] fires &amp; emits ack</text>
+<!-- Resp VC arrow -->
+<line x1="575" y1="254" x2="460" y2="254" stroke="#1a7f37" stroke-width="2.2" marker-end="url(#arr-g)"/>
+<text x="522" y="244" font-size="10" font-weight="bold" fill="#1a7f37" text-anchor="middle">Resp VC</text>
+<text x="522" y="270" font-size="9.5" fill="#1a7f37" text-anchor="middle">STORE_ACK</text>
 
-<!-- CMD_STORE_ACK returns -->
-<line x1="845" y1="462" x2="500" y2="462" stroke="#2da44e" stroke-width="2.2" marker-end="url(#arr-g)"/>
-<text x="672" y="456" font-size="11.5" font-weight="bold" fill="#1a7f37" text-anchor="middle">CMD_STORE_ACK (Resp VC, echoes opaque)  pending--</text>
+<!-- RIGHT CONTAINER: Destination Memory Home -->
+<rect x="572" y="102" width="440" height="315" rx="8" fill="#fffaf5" stroke="#f47230" stroke-width="2"/>
+<text x="588" y="124" font-size="13.5" font-weight="bold" fill="#c44d15">Destination Memory Home (CGRA DataMem or Mem-Home Accel)</text>
 
-<!-- Complete released -->
-<line x1="490" y1="496" x2="150" y2="496" stroke="#2da44e" stroke-width="2.2" marker-end="url(#arr-g)"/>
-<text x="315" y="490" font-size="11.5" font-weight="bold" fill="#1a7f37" text-anchor="middle">CMD_COMPLETE (Ctrl VC) — safe! pending == 0</text>
+<!-- Existing Write Crossbar -->
+<rect x="590" y="140" width="185" height="58" rx="5" fill="#f3f6fa" stroke="#8b949e" stroke-width="1.5"/>
+<text x="682" y="160" font-size="11.5" font-weight="bold" fill="#1a1a1a" text-anchor="middle">write_crossbar (existing)</text>
+<text x="682" y="177" font-size="10.5" fill="#1a7f37" text-anchor="middle">+ carry src_cgra, opaque, ack</text>
+<text x="682" y="191" font-size="10" fill="#555" text-anchor="middle">ack = req.opaque[7]</text>
 
-<!-- Host reads new data -->
-<line x1="140" y1="530" x2="835" y2="530" stroke="#2da44e" stroke-width="2" marker-end="url(#arr-g)"/>
-<text x="490" y="524" font-size="11.5" font-weight="bold" fill="#1a7f37" text-anchor="middle">CPU CMD_LOAD_REQUEST(40) -> guaranteed to read 0xCAFE</text>
+<!-- DataMemWrapperRTL (Bank) -->
+<rect x="802" y="140" width="194" height="122" rx="5" fill="#f3f6fa" stroke="#8b949e" stroke-width="1.5"/>
+<text x="899" y="159" font-size="11.5" font-weight="bold" fill="#1a1a1a" text-anchor="middle">DataMemWrapperRTL</text>
+<rect x="814" y="168" width="170" height="30" rx="3" fill="#fff" stroke="#8b949e"/>
+<text x="899" y="187" font-size="10.5" fill="#333" text-anchor="middle">SRAM Bank (wen = wr_fire)</text>
+<rect x="814" y="206" width="170" height="46" rx="4" fill="#eafaf0" stroke="#1a7f37" stroke-width="2"/>
+<text x="899" y="224" font-size="10.5" font-weight="bold" fill="#1a7f37" text-anchor="middle">+ NEW: Ack / Rd Mux</text>
+<text x="899" y="239" font-size="9.5" fill="#1a7f37" text-anchor="middle">if ack==1: commit &amp; emit ack</text>
+<text x="899" y="250" font-size="9.5" fill="#555" text-anchor="middle">(reuses existing s.send port!)</text>
 
-<!-- Footer notes -->
-<rect x="30" y="564" width="940" height="50" rx="5" fill="#f6f8fa" stroke="#d0d7de"/>
-<text x="46" y="584" font-size="12" fill="#1a1a1a"><tspan font-weight="bold">Selective gating:</tspan> CGRA &amp; accel remote stores set opaque[7]=1. Host preload stores keep opaque[7]=0 (no ack traffic, NoCHostBridgeRTL unchanged).</text>
-<text x="46" y="603" font-size="12" fill="#1a1a1a"><tspan font-weight="bold">Zero width &amp; deadlock-free:</tspan> CMD_STORE_ACK = 60 (NUM_CMDS = 61, still 6 bits); rides Resp VC, reusing DataMemWrapperRTL's existing response crossbar.</text>
+<line x1="775" y1="169" x2="800" y2="169" stroke="#555" stroke-width="1.8" marker-end="url(#arr)"/>
+
+<!-- Existing response_crossbar -->
+<rect x="590" y="222" width="185" height="62" rx="5" fill="#f3f6fa" stroke="#8b949e" stroke-width="1.5"/>
+<text x="682" y="242" font-size="11.5" font-weight="bold" fill="#1a1a1a" text-anchor="middle">response_crossbar (existing)</text>
+<text x="682" y="259" font-size="10.5" fill="#1a7f37" text-anchor="middle">+ if resp.ack: emit CMD_STORE_ACK</text>
+<text x="682" y="274" font-size="10" fill="#555" text-anchor="middle">else: CMD_LOAD_RESPONSE</text>
+
+<line x1="814" y1="242" x2="777" y2="242" stroke="#1a7f37" stroke-width="2" marker-end="url(#arr-g)"/>
+
+<!-- Mem-home accel note box -->
+<rect x="590" y="304" width="406" height="96" rx="5" fill="#eafaf0" stroke="#1a7f37" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="606" y="325" font-size="12" font-weight="bold" fill="#1a7f37">+ Same logic in Memory-Home NoCAccelWrapperRTL (local_spm_words &gt; 0):</text>
+<text x="606" y="344" font-size="11" fill="#333">• When NoC CMD_STORE_REQUEST arrives with opaque[7] == 1:</text>
+<text x="606" y="361" font-size="11" fill="#333">  gates s.spm.wen[0] on ni.recv_resp[0].rdy and emits CMD_STORE_ACK on Resp VC.</text>
+<text x="606" y="378" font-size="11" fill="#333">• When opaque[7] == 0 (Host preload): writes SPM immediately, emits NO ack.</text>
+<text x="606" y="393" font-size="10.5" fill="#555">• Zero new ports on DataMemControllerRTL, ControllerRTL, or CgraRTL!</text>
+
+<line x1="30" x2="1010" y1="436" y2="436" stroke="#ddd"/>
+
+<!-- ==================== BOTTOM: BEFORE vs AFTER EXAMPLE ==================== -->
+<text x="30" y="464" font-size="15" font-weight="bold" fill="#1a1a1a">2. Concrete Example (Acceptance Test: Destination Bank Backpressured for 12 Cycles)</text>
+
+<!-- Before box -->
+<rect x="30" y="480" width="475" height="196" rx="6" fill="#fff5f5" stroke="#cf222e" stroke-width="1.5"/>
+<text x="48" y="502" font-size="13" font-weight="bold" fill="#cf222e">Before (master) — Injection-level COMPLETE</text>
+<text x="48" y="526" font-size="11.5" fill="#333">1. Producer sends CMD_STORE_REQUEST(0xCAFE -> addr 40).</text>
+<text x="48" y="546" font-size="11.5" fill="#333">2. Packet leaves Producer egress -> Producer sends CMD_COMPLETE.</text>
+<text x="48" y="566" font-size="11.5" fill="#cf222e">3. Dest bank is stalled 12 cycles -> SPM still holds old 0x1111!</text>
+<text x="48" y="586" font-size="11.5" fill="#cf222e" font-weight="bold">4. Host sees CMD_COMPLETE, loads addr 40 -> reads STALE 0x1111.</text>
+<text x="48" y="618" font-size="11" fill="#555">Root cause: CMD_COMPLETE only meant "injected into NoC",</text>
+<text x="48" y="635" font-size="11" fill="#555">not "committed to destination SRAM bank".</text>
+
+<!-- After box -->
+<rect x="530" y="480" width="482" height="196" rx="6" fill="#f0fff4" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="548" y="502" font-size="13" font-weight="bold" fill="#1a7f37">After (this PR) — Commit-level COMPLETE via CMD_STORE_ACK</text>
+<text x="548" y="526" font-size="11.5" fill="#333">1. Producer sends STORE(opaque[7]=1); pending_stores: 0 -> 1.</text>
+<text x="548" y="546" font-size="11.5" fill="#333">2. Dest bank stalls 12 cycles -> Producer HOLDS CMD_COMPLETE.</text>
+<text x="548" y="566" font-size="11.5" fill="#1a7f37">3. Bank commits 0xCAFE &amp; sends CMD_STORE_ACK on Resp VC.</text>
+<text x="548" y="586" font-size="11.5" fill="#1a7f37">4. Producer receives ack -> pending_stores: 1 -> 0 -> sends COMPLETE.</text>
+<text x="548" y="606" font-size="11.5" fill="#1a7f37" font-weight="bold">5. Host loads addr 40 -> guaranteed to read NEW 0xCAFE.</text>
+<text x="548" y="638" font-size="11" fill="#555">Pipelined (non-blocking): up to 255 stores in flight simultaneously;</text>
+<text x="548" y="655" font-size="11" fill="#555">backpressures store ingress at 255 to prevent 8-bit wraparound.</text>
 </svg>
