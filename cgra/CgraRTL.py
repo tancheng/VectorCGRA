@@ -36,9 +36,10 @@ class CgraRTL(Component):
                 is_multi_cgra     = True,
                 has_ctrl_ring     = True,
                 has_im2col_engine = False,
-                num_noc_vcs       = 1,
-                cgra_id           = 0,
-                remote_reduce     = False ):
+                num_noc_vcs               = 1,
+                cgra_id                   = 0,
+                remote_reduce             = False,
+                enable_completion_barrier = False ):
 
     # Derives all types from CgraPayloadType.
     DataType = CgraPayloadType.get_field_type(kAttrData)
@@ -141,7 +142,8 @@ class CgraRTL(Component):
                                   s.num_tiles, controller2addr_map, idTo2d_map,
                                   has_im2col_engine = has_im2col_engine,
                                   has_global_reduce = has_global_reduce,
-                                  num_noc_vcs = num_noc_vcs)
+                                  num_noc_vcs = num_noc_vcs,
+                                  enable_completion_barrier = enable_completion_barrier)
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
     if has_ctrl_ring:
       s.ctrl_ring = CtrlRingRTL(CtrlPktType, s.num_tiles + 1,
