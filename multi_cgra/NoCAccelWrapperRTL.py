@@ -119,7 +119,8 @@ from pymtl3_net.channel.ChannelRTL import ChannelRTL
 from ..lib.cmd_type import (CMD_COMPLETE, CMD_CONFIG, CMD_LAUNCH,
                             CMD_LOAD_REQUEST, CMD_LOAD_RESPONSE,
                             CMD_STORE_ACK, CMD_STORE_REQUEST,
-                            CMD_STREAM_DATA, STORE_ACK_OPAQUE_BIT)
+                            CMD_STREAM_DATA, JOB_EPOCH_NBITS,
+                            STORE_ACK_OPAQUE_BIT)
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type)
 from ..lib.util.common import kVcCtrl, kVcReq, kVcResp, noc_vc_of_class
@@ -153,6 +154,7 @@ class NoCAccelWrapperRTL(Component):
     DataType        = CgraPayloadType.get_field_type(kAttrData)
     DataAddrType    = CgraPayloadType.get_field_type(kAttrDataAddr)
     OpqType         = InterCgraPktType.get_field_type(kAttrOpaque)
+    EpochType       = mk_bits(JOB_EPOCH_NBITS)
     kStoreAckOpaque = OpqType(1 << STORE_ACK_OPAQUE_BIT)
     VcIdType        = InterCgraPktType.get_field_type(kAttrVcId)
     CgraIdType      = mk_cgra_id_type(multi_cgra_columns, multi_cgra_rows)
@@ -298,16 +300,24 @@ class NoCAccelWrapperRTL(Component):
     #---------------------------------------------------------------------
     # Plane 1: Response ingress (CMD_LOAD_RESPONSE -> send_mem_rd_resp,
     # CMD_STORE_ACK -> pending_stores decrement). Independent of control
-    # backpressure. Other response-class commands are drained.
+    # backpressure. Responses whose low 7-bit epoch tag does not match the
+    # active job's `job_epoch` (#383) and other response-class commands are
+    # silently drained and dropped.
     #---------------------------------------------------------------------
-    s.resp_is_ld     = Wire(b1)
-    s.resp_is_st_ack = Wire(b1)
+    s.job_epoch        = Wire(EpochType)
+    s.resp_epoch_match = Wire(b1)
+    s.resp_is_ld       = Wire(b1)
+    s.resp_is_st_ack   = Wire(b1)
 
     @update
     def up_resp_decode():
       cmd = s.ni.send_resp.msg.payload.cmd
-      s.resp_is_ld     @= (cmd == CmdType(CMD_LOAD_RESPONSE))
-      s.resp_is_st_ack @= (cmd == CmdType(CMD_STORE_ACK))
+      s.resp_epoch_match @= (s.ni.send_resp.msg.opaque[0:JOB_EPOCH_NBITS] ==
+                             s.job_epoch)
+      s.resp_is_ld       @= ((cmd == CmdType(CMD_LOAD_RESPONSE)) &
+                             s.resp_epoch_match)
+      s.resp_is_st_ack   @= ((cmd == CmdType(CMD_STORE_ACK)) &
+                             s.resp_epoch_match)
 
     if not mem_home:
       s.send_mem_rd_resp.msg.addr //= s.ni.send_resp.msg.payload.data_addr
@@ -418,16 +428,18 @@ class NoCAccelWrapperRTL(Component):
           (s.ctrl_is_launch & s.send_launch.rdy) |
           (~s.ctrl_is_cfg & ~s.ctrl_is_launch))
 
-    # Return address for CMD_COMPLETE: src of the latest accepted
-    # CMD_LAUNCH (same policy as ControllerRTL.launch_host_id).
+    # Return address and 7-bit job/epoch tag (#383) latched from the latest
+    # accepted CMD_LAUNCH (same policy as ControllerRTL.launch_host_id).
     s.launch_host_id = Wire(CgraIdType)
 
     @update_ff
     def up_launch_host_id():
       if s.reset:
         s.launch_host_id <<= CgraIdType(cpu_node_id)
+        s.job_epoch      <<= EpochType(0)
       elif s.send_launch.val & s.send_launch.rdy:
         s.launch_host_id <<= s.ni.send_ctrl.msg.src
+        s.job_epoch      <<= s.ni.send_ctrl.msg.opaque[0:JOB_EPOCH_NBITS]
 
     if enable_stream_ports:
       s.stream_dst_node = Wire(CgraIdType)
@@ -451,31 +463,36 @@ class NoCAccelWrapperRTL(Component):
     s.zero_noc_pkt //= InterCgraPktType()
 
     # Remote SPM load request (Req class, address-routed by the NI).
+    # Carries the latched 7-bit job_epoch in opaque[0:7] (#383).
     @update
     def up_ld_pkt():
       s.ni.recv_req[0].msg                   @= s.zero_noc_pkt
       s.ni.recv_req[0].msg.vc_id             @= kFieldVcReq
+      s.ni.recv_req[0].msg.opaque            @= zext(s.job_epoch, OpqType)
       s.ni.recv_req[0].msg.payload.cmd       @= CmdType(CMD_LOAD_REQUEST)
       s.ni.recv_req[0].msg.payload.data_addr @= s.rd_req_q.send.msg
 
     # Remote SPM store request (Req class, address-routed by the NI).
-    # Sets opaque[STORE_ACK_OPAQUE_BIT] = 1 so the destination memory home
-    # returns CMD_STORE_ACK on Resp VC once the store commits (#382).
+    # Sets opaque[STORE_ACK_OPAQUE_BIT] = 1 (#382) and carries job_epoch
+    # in opaque[0:7] (#383).
     @update
     def up_st_pkt():
       s.ni.recv_req[1].msg                   @= s.zero_noc_pkt
       s.ni.recv_req[1].msg.vc_id             @= kFieldVcReq
-      s.ni.recv_req[1].msg.opaque            @= kStoreAckOpaque
+      s.ni.recv_req[1].msg.opaque            @= (kStoreAckOpaque |
+                                                 zext(s.job_epoch, OpqType))
       s.ni.recv_req[1].msg.payload.cmd       @= CmdType(CMD_STORE_REQUEST)
       s.ni.recv_req[1].msg.payload.data      @= s.wr_req_q.send.msg.data
       s.ni.recv_req[1].msg.payload.data_addr @= s.wr_req_q.send.msg.addr
 
-    # Completion notification to the launching host (Ctrl class).
+    # Completion notification to the launching host (Ctrl class), carrying
+    # the latched job_epoch in opaque[0:7] so the host can match jobs (#383).
     @update
     def up_done_pkt():
       s.ni.recv_ctrl[0].msg             @= s.zero_noc_pkt
       s.ni.recv_ctrl[0].msg.dst         @= s.launch_host_id
       s.ni.recv_ctrl[0].msg.vc_id       @= kFieldVcCtrl
+      s.ni.recv_ctrl[0].msg.opaque      @= zext(s.job_epoch, OpqType)
       s.ni.recv_ctrl[0].msg.payload.cmd @= CmdType(CMD_COMPLETE)
 
     if not mem_home:

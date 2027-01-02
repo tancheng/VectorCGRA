@@ -111,6 +111,7 @@ CMD_STREAM_DATA                      = 59  # Node -> Node (Req class): zero-copy
 # opaque[STORE_ACK_OPAQUE_BIT] == 1 commits to its SPM bank.
 CMD_STORE_ACK                        = 60  # MemHome -> Producer (Resp class): store committed
 STORE_ACK_OPAQUE_BIT                 = 7   # MSB of 8-bit opaque requests CMD_STORE_ACK
+JOB_EPOCH_NBITS                      = 7   # Low 7 bits of opaque carry job/epoch id (#383)
 
 CMD_SYMBOL_DICT = {
   CMD_LAUNCH:                           "(LAUNCH_KERNEL)",
