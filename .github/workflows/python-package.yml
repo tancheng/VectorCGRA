@@ -88,8 +88,8 @@ jobs:
         pytest ../fu/vector/test/VectorAllReduceRTL_test.py -xvs --test-verilog
         # Tile translation.
         pytest ../tile/test/TileRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
-        # NoC Network Interface (NI) and Host Bridge
-        pytest ../noc/test/NoCNiRTL_test.py ../noc/test/NoCHostBridgeRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
+        # NoC Network Interface (NI), Host Bridge, and Multi-Flit Mesh
+        pytest ../noc/test/NoCNiRTL_test.py ../noc/test/NoCHostBridgeRTL_test.py ../noc/test/NoCMflitMeshRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # Controller
         pytest ../controller/test/ControllerRTL_test.py -xvs --test-verilog --dump-vtb --dump-vcd
         # NoC accelerator wrapper (network interface for NoC-attached accelerators).
@@ -186,6 +186,8 @@ jobs:
         pytest ../multi_cgra/test/MeshMultiCgraRTL_test.py::test_multi_CGRA_systolic_2x2_2x2_translation -xvs --test-verilog --dump-vtb --dump-vcd
         # Generate 2x2 3-VC credit mesh .v file for yosys-slang synth smoke test (#397).
         pytest ../multi_cgra/test/MeshMultiCgraRTL_vc_deadlock_test.py::test_vc_mesh_synth_translation -xvs
+        # Generate 2x2 3-VC 64-bit multi-flit mesh .v file for yosys-slang synth smoke test (#59).
+        pytest ../noc/test/NoCMflitMeshRTL_test.py::test_mflit_mesh_synth_translation -xvs
 
     - name: Test synthesis for CGRA template
       run: |
@@ -198,6 +200,8 @@ jobs:
         yosys -m slang -s ../.github/synth/synth.ys -l synth.log
         # Synthesis smoke test for 2x2 3-VC credit-based inter-CGRA mesh (#397).
         yosys -m slang -s ../.github/synth/synth_vc_mesh.ys -l synth_vc_mesh.log
+        # Synthesis smoke test for 2x2 3-VC 64-bit multi-flit inter-CGRA mesh (#59).
+        yosys -m slang -s ../.github/synth/synth_mflit_mesh.ys -l synth_mflit_mesh.log
         end_time=$(date +%s)
         duration=$((end_time - start_time))
         echo "Synthesis step duration: $duration seconds"

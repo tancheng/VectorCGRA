@@ -23,7 +23,7 @@ def run_tests():
         ["pytest", "../fu/vector/test/VectorMulComboRTL_test.py", "-xvs", "--test-verilog"],
         ["pytest", "../fu/vector/test/VectorAllReduceRTL_test.py", "-xvs", "--test-verilog"],
         ["pytest", "../tile/test/TileRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
-        ["pytest", "../noc/test/NoCNiRTL_test.py", "../noc/test/NoCHostBridgeRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
+        ["pytest", "../noc/test/NoCNiRTL_test.py", "../noc/test/NoCHostBridgeRTL_test.py", "../noc/test/NoCMflitMeshRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../controller/test/ControllerRTL_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/NoCAccelWrapperRTL_test.py", "../multi_cgra/test/NoCAccelStream_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],
         ["pytest", "../multi_cgra/test/MeshMultiCgraHeteroNode_test.py", "-xvs", "--test-verilog", "--dump-vtb", "--dump-vcd"],

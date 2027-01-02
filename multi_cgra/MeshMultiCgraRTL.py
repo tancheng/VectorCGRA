@@ -32,6 +32,7 @@ from ..lib.util.common import NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
+from ..noc.NoCMflitMeshRTL import NoCMflitMeshRTL
 from .reduce import has_remote_reduce
 
 
@@ -51,6 +52,7 @@ class MeshMultiCgraRTL( Component ):
                  num_noc_vcs            = NOC_NUM_VCS,
                  noc_credit_line        = 2,
                  noc_chl_lat            = 0,
+                 noc_flit_width         = None,
                  host_node_ids          = None ):
 
     # Derives all types from CgraPayloadType.
@@ -154,15 +156,28 @@ class MeshMultiCgraRTL( Component ):
       cgra_inst.address_upper //= DataAddrType( controller2addr_map[cid][1] )
 
     # Inter-CGRA NoC: credit-based multi-VC mesh by default (#397), with
-    # legacy single-VC MeshNetworkRTL retained behind use_vc_mesh = False.
+    # optional fixed-width multi-flit transport (#59) behind
+    # noc_flit_width != None, and legacy single-VC MeshNetworkRTL
+    # retained behind use_vc_mesh = False.
+    assert noc_flit_width is None or use_vc_mesh, \
+        'noc_flit_width requires use_vc_mesh = True'
     if use_vc_mesh:
-      mesh = MeshNetworkCreditRTL(
-        NocPktType, MeshPos, cgra_columns, cgra_rows,
-        vc = num_noc_vcs, credit_line = noc_credit_line,
-      )
-      if noc_chl_lat > 0 and total_nodes > 1:
-        mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
-      s.mesh = mesh
+      if noc_flit_width is not None:
+        s.mesh = NoCMflitMeshRTL(
+          NocPktType, MeshPos, cgra_columns, cgra_rows,
+          vc          = num_noc_vcs,
+          credit_line = noc_credit_line,
+          flit_width  = noc_flit_width,
+          chl_lat     = noc_chl_lat,
+        )
+      else:
+        mesh = MeshNetworkCreditRTL(
+          NocPktType, MeshPos, cgra_columns, cgra_rows,
+          vc = num_noc_vcs, credit_line = noc_credit_line,
+        )
+        if noc_chl_lat > 0 and total_nodes > 1:
+          mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
+        s.mesh = mesh
     else:
       s.mesh = MeshNetworkRTL(
         NocPktType, MeshPos, cgra_columns, cgra_rows, 1
