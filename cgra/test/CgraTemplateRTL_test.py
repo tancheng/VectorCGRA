@@ -97,7 +97,7 @@ class TestHarness(Component):
 
 
     # Connections
-    s.dut.cgra_id //= cgra_id
+    s.dut.node_id //= cgra_id
     s.src_ctrl_pkt.send //= s.dut.recv_from_cpu_pkt
     s.complete_signal_sink_out.recv //= s.dut.send_to_cpu_pkt
 

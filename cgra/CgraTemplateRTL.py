@@ -6,6 +6,7 @@ CgraTemplateRTL.py
 Author : Cheng Tan
   Date : Dec 30, 2024
 """
+from .CgraNodeRTL import CgraNodeRTL
 from ..controller.ControllerRTL import ControllerRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
@@ -69,7 +70,7 @@ def map_fu2rtl(fu_type: list[str]):
   return fuRTL_new
 
 
-class CgraTemplateRTL(Component):
+class CgraTemplateRTL(CgraNodeRTL):
 
   def construct(s, CgraPayloadType,
                 multi_cgra_rows,
@@ -143,49 +144,19 @@ class CgraTemplateRTL(Component):
     assert(data_mem_size_per_bank * num_banks_per_cgra <= \
            data_mem_size_global)
 
-    # Interfaces
-    if is_multi_cgra:
-      if num_noc_vcs == 1:
-        s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
-        s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
-      else:
-        s.recv_from_inter_cgra_noc = [
-          RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-        ]
-        s.send_to_inter_cgra_noc   = [
-          SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-        ]
-    else:
-      s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
-      s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
-
-    # Optional DMA engine-facing ports. The controller owns command decode and
-    # forwards DMA SPM access to the data memory.
-    if has_dma_ports:
-      s.dma_cmd = SendIfcRTL(DmaCmdType)
-
-      s.dma_done = RecvIfcRTL(DmaDoneType)
-
-      # Receive the request of writing into SPM from the DMA.
-      s.recv_from_dma_spm_wr_req = RecvIfcRTL(DmaSpmWriteReqType)
-      # Receive the request of reading from SPM from the DMA.
-      s.recv_from_dma_spm_rd_req  = RecvIfcRTL(DmaSpmReadReqType)
-      # Send the response of reading from SPM to the DMA.
-      s.send_to_dma_spm_rd_resp   = SendIfcRTL(DmaSpmReadRespType)
-
-
-    if is_multi_cgra:
-      # Use the largest CGRA shape to set the boundary ports for compatibility in the case of heterogeneous multi-cgra.
-      # Remember to ground the remaining boundary ports of the current CGRA when the current CGRA has fewer rows or columns than the largest CGRA.
-      # See also: 
-      s.recv_data_on_boundary_north = [RecvIfcRTL(DataType) for _ in range(max_per_cgra_cols)]
-      s.send_data_on_boundary_north = [SendIfcRTL(DataType) for _ in range(max_per_cgra_cols)]
-      s.recv_data_on_boundary_south = [RecvIfcRTL(DataType) for _ in range(max_per_cgra_cols)]
-      s.send_data_on_boundary_south = [SendIfcRTL(DataType) for _ in range(max_per_cgra_cols)]
-      s.recv_data_on_boundary_west  = [RecvIfcRTL(DataType) for _ in range(max_per_cgra_rows)]
-      s.send_data_on_boundary_west  = [SendIfcRTL(DataType) for _ in range(max_per_cgra_rows)]
-      s.recv_data_on_boundary_east  = [RecvIfcRTL(DataType) for _ in range(max_per_cgra_rows)]
-      s.send_data_on_boundary_east  = [SendIfcRTL(DataType) for _ in range(max_per_cgra_rows)]
+    # Interfaces (node_id, NoC/CPU, address range, DMA, boundary ports from CgraNodeRTL)
+    super().construct(
+      NocPktType, CtrlPktType, DataType, DataAddrType,
+      multi_cgra_rows, multi_cgra_columns,
+      boundary_rows      = max_per_cgra_rows,
+      boundary_cols      = max_per_cgra_cols,
+      num_noc_vcs        = num_noc_vcs,
+      is_multi_cgra      = is_multi_cgra,
+      has_boundary_ports = is_multi_cgra,
+      has_dma_ports      = has_dma_ports,
+      DmaDataType        = DmaDataType,
+      DmaCmdType         = DmaCmdType,
+    )
 
     # Components
     s.tile = [TileRTL(CtrlPktType,
@@ -211,7 +182,6 @@ class CgraTemplateRTL(Component):
                                       has_dma_ports,
                                       DmaCmdType,
                                       DmaDataType)
-    s.cgra_id = InPort(CgraIdType)
     # Only local tiles use the ring. Remote partials reach CGRA 0 via the NoC.
     has_reduce = any(tile.has_global_reduce for tile in s.tile)
     has_global_reduce = has_reduce or (cgra_id == 0 and remote_reduce)
@@ -224,7 +194,7 @@ class CgraTemplateRTL(Component):
                                   has_global_reduce = has_global_reduce,
                                   num_noc_vcs = num_noc_vcs)
     # Connects controller id.
-    s.controller.cgra_id //= s.cgra_id
+    s.controller.cgra_id //= s.node_id
     # Tie off the controller's im2col ports (no engine attached here).
     s.controller.send_to_im2col_engine_pkt.rdy //= 0
     s.controller.recv_from_im2col_pkt.val      //= 0
@@ -234,12 +204,8 @@ class CgraTemplateRTL(Component):
                               has_reduce=has_reduce,
                               controller_id=s.num_tiles)
 
-    # Address lower and upper bound.
-    s.address_lower = InPort(DataAddrType)
-    s.address_upper = InPort(DataAddrType)
-
     # Connections data mem cgra ID.
-    s.data_mem.cgra_id //= s.cgra_id
+    s.data_mem.cgra_id //= s.node_id
     s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
@@ -304,7 +270,7 @@ class CgraTemplateRTL(Component):
       hb   = s.host_bridge
       ht   = s.host_tap
       ctrl = s.controller
-      hb.node_id          //= s.cgra_id
+      hb.node_id          //= s.node_id
       s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt
       s.send_to_cpu_pkt   //= hb.send_to_cpu_pkt
       if num_noc_vcs == 1:
@@ -321,7 +287,7 @@ class CgraTemplateRTL(Component):
 
     # Assigns tile id.
     for i in range(s.num_tiles):
-      s.tile[i].cgra_id //= s.cgra_id
+      s.tile[i].cgra_id //= s.node_id
       s.tile[i].tile_id //= i
 
     # Connects ring with each control memory.

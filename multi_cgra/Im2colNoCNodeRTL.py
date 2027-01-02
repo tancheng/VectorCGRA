@@ -28,6 +28,7 @@ from pymtl3 import *
 from pymtl3.stdlib.stream.ifcs import RecvIfcRTL, SendIfcRTL
 
 from .NoCAccelWrapperRTL import NoCAccelWrapperRTL
+from ..noc.NoCNodeRTL import NoCNodeRTL
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type)
 from ..lib.util.data_struct_attr import (kAttrData, kAttrDataAddr,
@@ -188,7 +189,7 @@ class Im2colCoreRTL(Component):
           s.state <<= S_IDLE
 
 
-class Im2colNoCNodeRTL(Component):
+class Im2colNoCNodeRTL(NoCNodeRTL):
   """Pluggable Multi-CGRA NoC node wrapping Im2colCoreRTL with NoCAccelWrapperRTL."""
 
   def construct(s,
@@ -200,23 +201,16 @@ class Im2colNoCNodeRTL(Component):
                 cpu_node_id = 0,
                 num_noc_vcs = 1):
 
+    super().construct(
+      InterCgraPktType,
+      multi_cgra_rows,
+      multi_cgra_columns,
+      num_noc_vcs = num_noc_vcs,
+    )
+
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
     DataType        = CgraPayloadType.get_field_type(kAttrData)
     DataAddrType    = CgraPayloadType.get_field_type(kAttrDataAddr)
-    CgraIdType      = mk_cgra_id_type(multi_cgra_columns, multi_cgra_rows)
-
-    s.node_id = InPort(CgraIdType)
-
-    # Same NoC interface shape as ControllerRTL / NoCAccelWrapperRTL:
-    # scalar for 1 VC, per-VC list otherwise.
-    if num_noc_vcs == 1:
-      s.recv_from_inter_cgra_noc = RecvIfcRTL(InterCgraPktType)
-      s.send_to_inter_cgra_noc   = SendIfcRTL(InterCgraPktType)
-    else:
-      s.recv_from_inter_cgra_noc = [RecvIfcRTL(InterCgraPktType)
-                                    for _ in range(num_noc_vcs)]
-      s.send_to_inter_cgra_noc   = [SendIfcRTL(InterCgraPktType)
-                                    for _ in range(num_noc_vcs)]
 
     s.wrapper = NoCAccelWrapperRTL(InterCgraPktType,
                                    multi_cgra_rows,

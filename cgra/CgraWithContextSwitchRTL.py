@@ -6,6 +6,7 @@ Cgra_Context_Switch_RTL.py
 Author : Yufei Yang
   Date : Oct 17, 2025
 """
+from .CgraNodeRTL import CgraNodeRTL
 from ..controller.ControllerRTL import ControllerRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
@@ -20,7 +21,7 @@ from ..lib.util.data_struct_attr import *
 from ..lib.messages import *
 
 
-class CgraWithContextSwitchRTL(Component):
+class CgraWithContextSwitchRTL(CgraNodeRTL):
 
   def construct(s, CgraPayloadType,
                 multi_cgra_rows,
@@ -73,32 +74,16 @@ class CgraWithContextSwitchRTL(Component):
     assert(data_mem_size_per_bank * num_banks_per_cgra <= \
            data_mem_size_global)
 
-    # Interfaces
-    if is_multi_cgra:
-      if num_noc_vcs == 1:
-        s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
-        s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
-      else:
-        s.recv_from_inter_cgra_noc = [
-          RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-        ]
-        s.send_to_inter_cgra_noc   = [
-          SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-        ]
-    else:
-      s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
-      s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
-
-    # Interfaces on the boundary of the CGRA.
-    s.recv_data_on_boundary_south = [RecvIfcRTL(DataType) for _ in range(width )]
-    s.send_data_on_boundary_south = [SendIfcRTL(DataType) for _ in range(width )]
-    s.recv_data_on_boundary_north = [RecvIfcRTL(DataType) for _ in range(width )]
-    s.send_data_on_boundary_north = [SendIfcRTL(DataType) for _ in range(width )]
-
-    s.recv_data_on_boundary_east  = [RecvIfcRTL(DataType) for _ in range(height)]
-    s.send_data_on_boundary_east  = [SendIfcRTL(DataType) for _ in range(height)]
-    s.recv_data_on_boundary_west  = [RecvIfcRTL(DataType) for _ in range(height)]
-    s.send_data_on_boundary_west  = [SendIfcRTL(DataType) for _ in range(height)]
+    # Interfaces (node_id, NoC/CPU, address range, boundary ports from CgraNodeRTL)
+    super().construct(
+      NocPktType, CtrlPktType, DataType, DataAddrType,
+      multi_cgra_rows, multi_cgra_columns,
+      boundary_rows      = height,
+      boundary_cols      = width,
+      num_noc_vcs        = num_noc_vcs,
+      is_multi_cgra      = is_multi_cgra,
+      has_boundary_ports = True,
+    )
 
     # Components
     s.tile = [TileWithContextSwitchRTL(CtrlPktType,
@@ -135,16 +120,10 @@ class CgraWithContextSwitchRTL(Component):
     # An additional router for controller to receive CMD_COMPLETE signal from Ring to CPU.
     s.ctrl_ring = CtrlRingRTL(CtrlPktType, s.num_tiles + 1,
                               has_reduce=has_reduce)
-    s.cgra_id = InPort(CgraIdType)
-
-    # Address lower and upper bound.
-    s.address_lower = InPort(DataAddrType)
-    s.address_upper = InPort(DataAddrType)
-
     # Connections
     # Connects the controller id.
-    s.controller.cgra_id //= s.cgra_id
-    s.data_mem.cgra_id //= s.cgra_id
+    s.controller.cgra_id //= s.node_id
+    s.data_mem.cgra_id //= s.node_id
     s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
@@ -183,7 +162,7 @@ class CgraWithContextSwitchRTL(Component):
       hb   = s.host_bridge
       ht   = s.host_tap
       ctrl = s.controller
-      hb.node_id          //= s.cgra_id
+      hb.node_id          //= s.node_id
       s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt
       s.send_to_cpu_pkt   //= hb.send_to_cpu_pkt
       if num_noc_vcs == 1:
@@ -201,7 +180,7 @@ class CgraWithContextSwitchRTL(Component):
     # Assigns tile id.
     for i in range(s.num_tiles):
       s.tile[i].tile_id //= i
-      s.tile[i].cgra_id //= s.cgra_id
+      s.tile[i].cgra_id //= s.node_id
 
     # Connects ring with each control memory.
     for i in range(s.num_tiles):
@@ -302,7 +281,7 @@ class CgraWithContextSwitchRTL(Component):
 
   # Line trace
   def line_trace(s):
-    res = "||\n".join([(("\n[cgra"+str(s.cgra_id)+"_tile"+str(i)+"]: ") + x.line_trace() + x.ctrl_mem.line_trace())
+    res = "||\n".join([(("\n[cgra"+str(s.node_id)+"_tile"+str(i)+"]: ") + x.line_trace() + x.ctrl_mem.line_trace())
                        for (i,x) in enumerate(s.tile)])
     res += "\n :: [" + s.ctrl_ring.line_trace() + "]    \n"
     res += "\n :: [" + s.data_mem.line_trace() + "]    \n"

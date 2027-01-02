@@ -188,7 +188,7 @@ class IntegratedCgraWithDmaRTL( Component ):
         s.recv_data_on_boundary_east[i] //= s.cgra.recv_data_on_boundary_east[i]
         s.send_data_on_boundary_east[i] //= s.cgra.send_data_on_boundary_east[i]
 
-    s.cgra_id //= s.cgra.cgra_id
+    s.cgra_id //= s.cgra.node_id
     s.address_lower //= s.cgra.address_lower
     s.address_upper //= s.cgra.address_upper
 

@@ -81,7 +81,7 @@ class TestHarness(Component):
                                              cmp_fn = cmp_fn)
 
     # Connections
-    s.dut.cgra_id //= cgra_id
+    s.dut.node_id //= cgra_id
     s.complete_signal_sink_out.recv //= s.dut.send_to_cpu_pkt
 
     complete_count_value = \

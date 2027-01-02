@@ -320,7 +320,7 @@ class CgraTraceLogger:
 
     record = {
       "cycle": self.cycle,
-      "cgra_id": self._safe_int(cgra.cgra_id),
+      "cgra_id": self._safe_int(getattr(cgra, "node_id", getattr(cgra, "cgra_id", 0))),
       "width": self.width,
       "height": self.height,
       "topology": self.topology,
