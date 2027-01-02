@@ -45,14 +45,16 @@ class ControllerRTL( Component ):
                  has_dma_ports     = False,
                  DmaDataType       = mk_dma_data(),
                  DmaCmdType        = mk_dma_cmd(),
-                 has_im2col_engine = False,
-                 has_global_reduce = True,
-                 num_noc_vcs       = 1 ):
+                 has_im2col_engine         = False,
+                 has_global_reduce         = True,
+                 num_noc_vcs               = 1,
+                 enable_completion_barrier = False ):
 
     assert num_noc_vcs in ( 1, 2, 3 ), \
         'num_noc_vcs must be 1 (legacy), 2 (ctrl+req/resp), or 3 (ctrl/req/resp)'
-    s.num_noc_vcs       = num_noc_vcs
-    s.has_global_reduce = has_global_reduce
+    s.num_noc_vcs               = num_noc_vcs
+    s.has_global_reduce         = has_global_reduce
+    s.enable_completion_barrier = enable_completion_barrier
 
     #---------------------------------------------------------------------
     # Derived types and parameters
@@ -285,34 +287,97 @@ class ControllerRTL( Component ):
     s.hold_complete  = Wire( b1 )
     s.launch_host_id = Wire( CgraIdType )
 
-    @update
-    def up_ring_to_ni_fwd():
-      ring_pkt = s.recv_from_ctrl_ring_pkt.msg
-      # Only writes into this CGRA's own SPM are tracked. Tile stores
-      # that reach recv_from_tile_store_request_pkt target another CGRA
-      # (the data memory forwards only out-of-range addresses), and
-      # nothing here can tell when they land there.
-      s.hold_complete @= ( ring_pkt.payload.cmd == CMD_COMPLETE ) & (
-        s.mem_write_pending |
-        s.send_to_mem_store_request_queue.send.val
-      )
-      s.ni.recv_ctrl[0].val @= s.recv_from_ctrl_ring_pkt.val & ~s.hold_complete
-      s.ni.recv_ctrl[0].msg @= InterCgraPktType(
-        s.cgra_id,
-        ring_pkt.dst_cgra_id,
-        0, 0, 0, 0,
-        ring_pkt.src,
-        ring_pkt.dst,
-        0, 0, 0,
-        ring_pkt.payload,
-      )
-      if ( ( ring_pkt.payload.cmd == CMD_COMPLETE ) &
-           ( ring_pkt.dst_cgra_id == CgraIdType(0) ) ):
-        s.ni.recv_ctrl[0].msg.dst @= s.launch_host_id
+    if enable_completion_barrier:
+      # Completion barrier (#396): track which tiles have a finite step bound
+      # (CMD_CONFIG_TOTAL_CTRL_COUNT with count > 0) and which of those have
+      # been launched and not yet reported CMD_COMPLETE. Intermediate
+      # per-tile CMD_COMPLETE packets are absorbed off the ctrl ring while
+      # other bounded launched tiles are still running; only the final
+      # CMD_COMPLETE is forwarded to the host (after mem_write_pending drops).
+      # Tiles with total_ctrl_steps == 0 are excluded so RET-only kernels
+      # never hang.
+      TileMaskType = mk_bits( num_tiles )
+      TileIdxType  = mk_bits( max( 1, clog2( num_tiles ) ) )
+      s.tile_mask_lut = [ Wire( TileMaskType ) for _ in range( num_tiles ) ]
+      for _ti in range( num_tiles ):
+        s.tile_mask_lut[_ti] //= TileMaskType( 1 << _ti )
+      s.bounded_tiles         = Wire( TileMaskType )
+      s.pending_complete_mask = Wire( TileMaskType )
+      s.ring_is_complete      = Wire( b1 )
+      s.ring_tile_bit         = Wire( TileMaskType )
+      s.remaining_after_ring  = Wire( TileMaskType )
+      s.absorb_complete       = Wire( b1 )
 
-    @update
-    def up_ring_to_ni_rdy():
-      s.recv_from_ctrl_ring_pkt.rdy @= s.ni.recv_ctrl[0].rdy & ~s.hold_complete
+      @update
+      def up_ring_to_ni_fwd_barrier():
+        ring_pkt = s.recv_from_ctrl_ring_pkt.msg
+        s.ring_is_complete @= ( ring_pkt.payload.cmd == CMD_COMPLETE )
+        if ring_pkt.src < num_tiles:
+          s.ring_tile_bit @= s.tile_mask_lut[ trunc( ring_pkt.src, TileIdxType ) ]
+        else:
+          s.ring_tile_bit @= TileMaskType(0)
+        s.remaining_after_ring @= s.pending_complete_mask & ~s.ring_tile_bit
+        s.absorb_complete      @= (
+          s.ring_is_complete &
+          ( s.remaining_after_ring != TileMaskType(0) )
+        )
+        s.hold_complete @= s.ring_is_complete & ~s.absorb_complete & (
+          s.mem_write_pending |
+          s.send_to_mem_store_request_queue.send.val
+        )
+        s.ni.recv_ctrl[0].val @= (
+          s.recv_from_ctrl_ring_pkt.val & ~s.hold_complete & ~s.absorb_complete
+        )
+        s.ni.recv_ctrl[0].msg @= InterCgraPktType(
+          s.cgra_id,
+          ring_pkt.dst_cgra_id,
+          0, 0, 0, 0,
+          ring_pkt.src,
+          ring_pkt.dst,
+          0, 0, 0,
+          ring_pkt.payload,
+        )
+        if ( s.ring_is_complete &
+             ( ring_pkt.dst_cgra_id == CgraIdType(0) ) ):
+          s.ni.recv_ctrl[0].msg.dst @= s.launch_host_id
+
+      @update
+      def up_ring_to_ni_rdy_barrier():
+        if s.absorb_complete:
+          s.recv_from_ctrl_ring_pkt.rdy @= b1(1)
+        else:
+          s.recv_from_ctrl_ring_pkt.rdy @= (
+            s.ni.recv_ctrl[0].rdy & ~s.hold_complete
+          )
+    else:
+      @update
+      def up_ring_to_ni_fwd():
+        ring_pkt = s.recv_from_ctrl_ring_pkt.msg
+        # Only writes into this CGRA's own SPM are tracked. Tile stores
+        # that reach recv_from_tile_store_request_pkt target another CGRA
+        # (the data memory forwards only out-of-range addresses), and
+        # nothing here can tell when they land there.
+        s.hold_complete @= ( ring_pkt.payload.cmd == CMD_COMPLETE ) & (
+          s.mem_write_pending |
+          s.send_to_mem_store_request_queue.send.val
+        )
+        s.ni.recv_ctrl[0].val @= s.recv_from_ctrl_ring_pkt.val & ~s.hold_complete
+        s.ni.recv_ctrl[0].msg @= InterCgraPktType(
+          s.cgra_id,
+          ring_pkt.dst_cgra_id,
+          0, 0, 0, 0,
+          ring_pkt.src,
+          ring_pkt.dst,
+          0, 0, 0,
+          ring_pkt.payload,
+        )
+        if ( ( ring_pkt.payload.cmd == CMD_COMPLETE ) &
+             ( ring_pkt.dst_cgra_id == CgraIdType(0) ) ):
+          s.ni.recv_ctrl[0].msg.dst @= s.launch_host_id
+
+      @update
+      def up_ring_to_ni_rdy():
+        s.recv_from_ctrl_ring_pkt.rdy @= s.ni.recv_ctrl[0].rdy & ~s.hold_complete
 
     # Optional Im2col preload path -> NI Req egress [2].
     if has_im2col_engine:
@@ -452,6 +517,51 @@ class ControllerRTL( Component ):
              ( ( s.ctrl_cmd == CMD_LAUNCH ) |
                ( s.ctrl_cmd == CMD_RESUME ) ) ):
         s.launch_host_id <<= s.ni.send_ctrl.msg.src
+
+    if enable_completion_barrier:
+      s.ctrl_tile_bit      = Wire( TileMaskType )
+      s.ctrl_tile_valid    = Wire( b1 )
+      s.next_bounded_tiles = Wire( TileMaskType )
+      s.next_pending_mask  = Wire( TileMaskType )
+
+      @update
+      def up_barrier_next():
+        dst_t = s.ni.send_ctrl.msg.dst_tile_id
+        s.ctrl_tile_valid @= ( dst_t < num_tiles )
+        if dst_t < num_tiles:
+          s.ctrl_tile_bit @= s.tile_mask_lut[ trunc( dst_t, TileIdxType ) ]
+        else:
+          s.ctrl_tile_bit @= TileMaskType(0)
+
+        s.next_bounded_tiles @= s.bounded_tiles
+        s.next_pending_mask  @= s.pending_complete_mask
+
+        if ( s.recv_from_ctrl_ring_pkt.val &
+             s.recv_from_ctrl_ring_pkt.rdy &
+             s.ring_is_complete ):
+          s.next_pending_mask @= s.pending_complete_mask & ~s.ring_tile_bit
+
+        if s.ni.send_ctrl.val & s.ni.send_ctrl.rdy & s.ctrl_tile_valid:
+          if s.ctrl_cmd == CMD_CONFIG_TOTAL_CTRL_COUNT:
+            if s.ni.send_ctrl.msg.payload.data.payload != DataPayloadType(0):
+              s.next_bounded_tiles @= s.bounded_tiles | s.ctrl_tile_bit
+            else:
+              s.next_bounded_tiles @= s.bounded_tiles & ~s.ctrl_tile_bit
+          elif ( ( s.ctrl_cmd == CMD_LAUNCH ) |
+                 ( s.ctrl_cmd == CMD_RESUME ) ):
+            if ( s.bounded_tiles & s.ctrl_tile_bit ) != TileMaskType(0):
+              s.next_pending_mask @= s.next_pending_mask | s.ctrl_tile_bit
+          elif s.ctrl_cmd == CMD_TERMINATE:
+            s.next_pending_mask @= s.next_pending_mask & ~s.ctrl_tile_bit
+
+      @update_ff
+      def up_completion_barrier_masks():
+        if s.reset:
+          s.bounded_tiles         <<= TileMaskType(0)
+          s.pending_complete_mask <<= TileMaskType(0)
+        else:
+          s.bounded_tiles         <<= s.next_bounded_tiles
+          s.pending_complete_mask <<= s.next_pending_mask
 
     @update
     def up_ni_ctrl_decode():

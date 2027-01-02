@@ -91,7 +91,8 @@ class CgraTemplateRTL(Component):
                 DmaDataType                = mk_dma_data(),
                 DmaCmdType                 = mk_dma_cmd(),
                 num_noc_vcs                = 1,
-                remote_reduce              = False ):
+                remote_reduce              = False,
+                enable_completion_barrier  = False ):
     """
     provided_max_per_cgra_rows: the row number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
     provided_max_per_cgra_cols: the column number of the largest cgra in the multi heterogeneous cgra architecture. None for single cgra arch or Homogeneous multi-cgra arch.
@@ -222,7 +223,8 @@ class CgraTemplateRTL(Component):
                                   DmaDataType,
                                   DmaCmdType,
                                   has_global_reduce = has_global_reduce,
-                                  num_noc_vcs = num_noc_vcs)
+                                  num_noc_vcs = num_noc_vcs,
+                                  enable_completion_barrier = enable_completion_barrier)
     # Connects controller id.
     s.controller.cgra_id //= s.cgra_id
     # Tie off the controller's im2col ports (no engine attached here).
