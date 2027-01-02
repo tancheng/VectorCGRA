@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     viewBox="0 0 860 362" width="860" height="362" role="img">
+  <title>CMD Delivery Condition Cleanup (#188)</title>
+  <desc>Before/after comparison of command delivery routing across ControllerRTL, TileRTL, and CtrlMemDynamicRTL: replacing three growing per-CMD whitelists (64 comparators total) with exclusion/default routing.</desc>
+  <sodipodi:namedview pagecolor="#ffffff" bordercolor="#666666" inkscape:document-units="px" showgrid="true">
+    <inkscape:grid type="xygrid" spacingx="1" spacingy="1" empspacing="5" snapvisiblegridlinesonly="true"/>
+  </sodipodi:namedview>
+  <defs>
+    <marker id="arrow_000000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/>
+    </marker>
+    <marker id="arrow_800000_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#800000"/>
+    </marker>
+    <marker id="arrow_2b5400_xs" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#2b5400"/>
+    </marker>
+  </defs>
+
+  <rect id="canvas-bg" x="0" y="0" width="860" height="362" fill="#ffffff" stroke="none"/>
+
+  <!-- Stage divider -->
+  <g id="layer-bg" inkscape:groupmode="layer" inkscape:label="Background &amp; Stage Dividers">
+    <line x1="430" y1="10" x2="430" y2="352" stroke="#8c8c8c" stroke-width="0.9" stroke-dasharray="4,3"/>
+  </g>
+
+  <!-- Outer containers -->
+  <g id="layer-containers" inkscape:groupmode="layer" inkscape:label="Containers &amp; Frames">
+    <rect x="10" y="10" width="408" height="304" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+    <rect x="442" y="10" width="408" height="304" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>
+  </g>
+
+  <!-- Wires & Arrows -->
+  <g id="layer-wires" inkscape:groupmode="layer" inkscape:label="Wires &amp; Buses">
+    <!-- Left (Before) -->
+    <path d="M 214,114 L 214,138" fill="none" stroke="#800000" stroke-width="1.2" marker-end="url(#arrow_800000_xs)"/>
+    <path d="M 214,212 L 214,236" fill="none" stroke="#800000" stroke-width="1.2" marker-end="url(#arrow_800000_xs)"/>
+    <!-- Right (After) -->
+    <path d="M 646,114 L 646,138" fill="none" stroke="#2b5400" stroke-width="1.2" marker-end="url(#arrow_2b5400_xs)"/>
+    <path d="M 646,212 L 646,236" fill="none" stroke="#2b5400" stroke-width="1.2" marker-end="url(#arrow_2b5400_xs)"/>
+  </g>
+
+  <!-- Modules & Primitives -->
+  <g id="layer-blocks" inkscape:groupmode="layer" inkscape:label="Modules &amp; Primitives">
+    <!-- (a) Before: ControllerRTL -->
+    <rect x="24" y="42" width="380" height="72" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+    <text x="214" y="60" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="middle">ControllerRTL — up_ni_ctrl_decode</text>
+    <text x="214" y="77" font-family="'Courier New', monospace" font-size="10.2" fill="#000000" text-anchor="middle">ctrl_is_ring = (cmd==CMD_CONFIG) | ... (21 CMDs)</text>
+    <text x="214" y="96" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.2" fill="#800000" text-anchor="middle">Missing: CMD_UPDATE_COUNTER_SHADOW_VALUE, CMD_RESET_LEAF_COUNTER</text>
+
+    <!-- (a) Before: TileRTL -->
+    <rect x="24" y="140" width="380" height="72" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+    <text x="214" y="158" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="middle">TileRTL — up_pkt_decode (× N_tiles)</text>
+    <text x="214" y="175" font-family="'Courier New', monospace" font-size="10.2" fill="#000000" text-anchor="middle">is_ctrl = val &amp; ((cmd==CMD_CONFIG) | ... 19 CMDs)</text>
+    <text x="214" y="194" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.2" fill="#800000" text-anchor="middle">Unlisted tile CMDs stall ctrl_ring (rdy = 0)</text>
+
+    <!-- (a) Before: CtrlMemDynamicRTL -->
+    <rect x="24" y="238" width="380" height="64" fill="#fed9d9" stroke="#800000" stroke-width="1.1"/>
+    <text x="214" y="256" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="middle">CtrlMemDynamicRTL — update_msg (× N_tiles)</text>
+    <text x="214" y="273" font-family="'Courier New', monospace" font-size="10.2" fill="#000000" text-anchor="middle">if (cmd==CMD_CONFIG) | ... (24 CMDs): send.rdy = 1</text>
+    <text x="214" y="290" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.2" fill="#800000" text-anchor="middle">24 × 6-bit comparators per tile just to drain queue</text>
+
+    <!-- (b) After: ControllerRTL -->
+    <rect x="456" y="42" width="380" height="72" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+    <text x="646" y="60" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="middle">ControllerRTL — up_ni_ctrl_ring_decode</text>
+    <text x="646" y="77" font-family="'Courier New', monospace" font-size="10.2" fill="#000000" text-anchor="middle">ctrl_is_ring = ~(local_ctrl | non_ring_noc_cmd)</text>
+    <text x="646" y="96" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.2" fill="#2b5400" text-anchor="middle">Excludes DMA/Im2col/Reduce/LeafDone + 8 Req/Resp/COMPLETE opcodes</text>
+
+    <!-- (b) After: TileRTL -->
+    <rect x="456" y="140" width="380" height="72" fill="#ecffd7" stroke="#2b5400" stroke-width="1.1"/>
+    <text x="646" y="158" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="middle">TileRTL — up_pkt_decode (× N_tiles)</text>
+    <text x="646" y="175" font-family="'Courier New', monospace" font-size="10.2" fill="#000000" text-anchor="middle">pkt_is_ctrl = val &amp; ~is_const &amp; ~is_stream</text>
+    <text x="646" y="194" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.2" fill="#2b5400" text-anchor="middle">Only checks CMD_CONST + 3 streaming-LD CMDs; rest → ctrl_mem</text>
+
+    <!-- (b) After: CtrlMemDynamicRTL -->
+    <rect x="456" y="238" width="380" height="64" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+    <text x="646" y="256" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="middle">CtrlMemDynamicRTL — update_msg (× N_tiles)</text>
+    <text x="646" y="273" font-family="'Courier New', monospace" font-size="10.2" fill="#000000" text-anchor="middle">recv_pkt_from_controller_queue.send.rdy = 1</text>
+    <text x="646" y="290" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.2" fill="#004455" text-anchor="middle">0 comparators (send_to_element FU filter kept intact)</text>
+  </g>
+
+  <!-- Labels & Annotations -->
+  <g id="layer-annotations" inkscape:groupmode="layer" inkscape:label="Labels &amp; Annotations">
+    <text x="18" y="28" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="start">3 Duplicated Whitelists (21 + 19 + 24 = 64 Comparators)</text>
+    <text x="450" y="28" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" font-weight="bold" fill="#000000" text-anchor="start">Default-Forward &amp; Exclusion Routing (8 + 4 + 0 = 12)</text>
+
+    <!-- Wire labels -->
+    <text x="222" y="130" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10" fill="#555555" text-anchor="start">ctrl_ring</text>
+    <text x="222" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10" fill="#555555" text-anchor="start">ctrl_mem.recv_pkt</text>
+    <text x="654" y="130" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10" fill="#555555" text-anchor="start">ctrl_ring</text>
+    <text x="654" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10" fill="#555555" text-anchor="start">ctrl_mem.recv_pkt</text>
+
+    <!-- Bottom summary & captions -->
+    <text x="214" y="331" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.8" fill="#c51717" text-anchor="middle">High drift risk · Silently drops/stalls newly added tile CMDs</text>
+    <text x="214" y="352" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" fill="#000000" text-anchor="middle">(a) Before: Growing Per-CMD Whitelists</text>
+
+    <text x="646" y="331" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="10.8" fill="#2b5400" text-anchor="middle">−43 comparators/tile · −13 in Controller · Preserves 3-VC drain</text>
+    <text x="646" y="352" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11.5" fill="#000000" text-anchor="middle">(b) After: Exclusion / Default Routing (#188)</text>
+  </g>
+</svg>
