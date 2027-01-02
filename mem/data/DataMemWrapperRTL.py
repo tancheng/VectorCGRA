@@ -33,7 +33,8 @@ class DataMemWrapperRTL( Component ):
                  MemResponseType,
                  global_data_mem_size,
                  per_bank_data_mem_size,
-                 is_combinational = True ):
+                 is_combinational = True,
+                 noc_resp_dst     = 0 ):
 
     # Local parameters
 
@@ -43,6 +44,7 @@ class DataMemWrapperRTL( Component ):
       ( per_bank_data_mem_size & ( per_bank_data_mem_size - 1 ) ) == 0
     )
     PerBankAddrType = mk_bits( max( 1, per_bank_addr_nbits ) )
+    RespDstType     = MemResponseType.get_field_type( 'dst' )
 
     # Interface
 
@@ -66,9 +68,22 @@ class DataMemWrapperRTL( Component ):
 
     s.recv_rd             //= s.channel_rd.recv
     s.recv_wr             //= s.channel_wr.recv
-    s.send.val            //= s.channel_rd.send.val
-    s.channel_rd.send.rdy //= s.send.rdy
-    s.channel_wr.send.rdy //= b1(1)
+
+    # A write with `ack == 1` (remote store requesting CMD_STORE_ACK, #382)
+    # commits on the same cycle it emits a store-ack packet onto `s.send`,
+    # taking priority over a simultaneous read response so write-before-read
+    # holds and store acks never stall behind reads. Writes with `ack == 0`
+    # commit unconditionally as before.
+    s.wr_needs_ack = Wire( b1 )
+    s.wr_fire      = Wire( b1 )
+
+    @update
+    def up_wr_ack_arb():
+      s.wr_needs_ack        @= s.channel_wr.send.val & s.channel_wr.send.msg.ack
+      s.send.val            @= s.channel_rd.send.val | s.wr_needs_ack
+      s.channel_wr.send.rdy @= ~s.channel_wr.send.msg.ack | s.send.rdy
+      s.channel_rd.send.rdy @= s.send.rdy & ~s.wr_needs_ack
+      s.wr_fire             @= s.channel_wr.send.val & s.channel_wr.send.rdy
 
     # High while an accepted write has not been written into the bank yet.
     s.write_pending //= s.channel_wr.send.val
@@ -102,7 +117,7 @@ class DataMemWrapperRTL( Component ):
       @update
       def up_wr_mem_1():
         s.memory.waddr[0] @= PerBankAddrType(0)
-        if s.channel_wr.send.val:
+        if s.wr_fire:
           s.memory.wen[0]   @= b1(1)
           s.memory.wdata[0] @= s.channel_wr.send.msg.data
         else:
@@ -111,7 +126,7 @@ class DataMemWrapperRTL( Component ):
     elif is_pow2:
       @update
       def up_wr_mem_pow2():
-        if s.channel_wr.send.val:
+        if s.wr_fire:
           s.memory.wen[0]   @= b1(1)
           s.memory.waddr[0] @= trunc( s.channel_wr.send.msg.addr,
                                       PerBankAddrType )
@@ -123,7 +138,7 @@ class DataMemWrapperRTL( Component ):
     else:
       @update
       def up_wr_mem_mod():
-        if s.channel_wr.send.val:
+        if s.wr_fire:
           s.memory.wen[0]   @= b1(1)
           s.memory.waddr[0] @= trunc(
             s.channel_wr.send.msg.addr % per_bank_data_mem_size,
@@ -140,7 +155,15 @@ class DataMemWrapperRTL( Component ):
     @update
     def up_resp_msg():
       s.send.msg @= MemResponseType()
-      if s.channel_rd.send.val:
+      if s.wr_needs_ack:
+        s.send.msg.src      @= s.channel_wr.send.msg.dst
+        s.send.msg.dst      @= RespDstType( noc_resp_dst )
+        s.send.msg.addr     @= s.channel_wr.send.msg.addr
+        s.send.msg.src_cgra @= s.channel_wr.send.msg.src_cgra
+        s.send.msg.src_tile @= s.channel_wr.send.msg.src_tile
+        s.send.msg.opaque   @= s.channel_wr.send.msg.opaque
+        s.send.msg.ack      @= b1(1)
+      elif s.channel_rd.send.val:
         s.send.msg.src             @= s.channel_rd.send.msg.dst
         s.send.msg.dst             @= s.channel_rd.send.msg.src
         s.send.msg.addr            @= s.channel_rd.send.msg.addr
@@ -148,6 +171,8 @@ class DataMemWrapperRTL( Component ):
         s.send.msg.src_cgra        @= s.channel_rd.send.msg.src_cgra
         s.send.msg.src_tile        @= s.channel_rd.send.msg.src_tile
         s.send.msg.remote_src_port @= s.channel_rd.send.msg.remote_src_port
+        s.send.msg.opaque          @= s.channel_rd.send.msg.opaque
+        s.send.msg.ack             @= b1(0)
 
   def line_trace( s ):
     recv_rd_str = 'recv_rd_msg: ' + str( s.recv_rd.msg )

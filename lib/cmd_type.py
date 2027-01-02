@@ -14,7 +14,7 @@ from pymtl3 import *
 
 # Total number of commands that are supported/recognized by controller.
 # Needs to be updated once more commands are added/supported.
-NUM_CMDS = 60
+NUM_CMDS = 61
 
 # Commands are interpreted by the DESTINATION node, so the same opcode may
 # carry node-specific payload semantics. In particular CMD_CONFIG and
@@ -106,6 +106,12 @@ CMD_IM2COL_DST_SRAM_BASE             = 58  # config: output base in CGRA SRAM  (
 # Direct node-to-node streaming between NoC-attached accelerators.
 CMD_STREAM_DATA                      = 59  # Node -> Node (Req class): zero-copy stream data token
 
+# Fabric-wide store acknowledgement (#382): destination memory home returns
+# CMD_STORE_ACK on Resp VC when a remote CMD_STORE_REQUEST with
+# opaque[STORE_ACK_OPAQUE_BIT] == 1 commits to its SPM bank.
+CMD_STORE_ACK                        = 60  # MemHome -> Producer (Resp class): store committed
+STORE_ACK_OPAQUE_BIT                 = 7   # MSB of 8-bit opaque requests CMD_STORE_ACK
+
 CMD_SYMBOL_DICT = {
   CMD_LAUNCH:                           "(LAUNCH_KERNEL)",
   CMD_PAUSE:                            "(PAUSE_EXECUTION)",
@@ -167,5 +173,6 @@ CMD_SYMBOL_DICT = {
   CMD_IM2COL_LOG2_STRIDE:               "(IM2COL_LOG2_STRIDE)",
   CMD_IM2COL_DST_SRAM_BASE:             "(IM2COL_DST_SRAM_BASE)",
   CMD_STREAM_DATA:                      "(STREAM_DATA)",
+  CMD_STORE_ACK:                        "(STORE_ACK)",
 }
 

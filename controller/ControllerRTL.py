@@ -231,8 +231,8 @@ class ControllerRTL( Component ):
       s.recv_from_tile_load_request_pkt )
     s.recv_from_tile_load_response_pkt_queue.recv //= (
       s.recv_from_tile_load_response_pkt )
-    s.recv_from_tile_store_request_pkt_queue.recv //= (
-      s.recv_from_tile_store_request_pkt )
+    s.recv_from_tile_store_request_pkt_queue.recv.msg //= (
+      s.recv_from_tile_store_request_pkt.msg )
 
     s.send_to_mem_load_request_queue.send //= (
       s.send_to_sram_load_request_from_noc )
@@ -282,19 +282,27 @@ class ControllerRTL( Component ):
     # Because tiles emit CMD_COMPLETE with dst_cgra_id == 0, latch the
     # source node of the latest CMD_LAUNCH/CMD_RESUME so completions
     # automatically return to whichever host bridge launched this CGRA.
+    # Track outstanding remote tile stores (#382): increment when a remote
+    # store enters from DataMemControllerRTL, decrement when CMD_STORE_ACK
+    # returns on Resp VC. CMD_COMPLETE waits until both local writes AND
+    # all remote store acks have drained.
+    PendingRemoteStoreCntType    = mk_bits( 8 )
+    s.pending_remote_stores      = Wire( PendingRemoteStoreCntType )
+    s.pending_remote_stores_full = Wire( b1 )
+    s.remote_store_enq           = Wire( b1 )
+    s.remote_store_ack           = Wire( b1 )
+
     s.hold_complete  = Wire( b1 )
     s.launch_host_id = Wire( CgraIdType )
 
     @update
     def up_ring_to_ni_fwd():
       ring_pkt = s.recv_from_ctrl_ring_pkt.msg
-      # Only writes into this CGRA's own SPM are tracked. Tile stores
-      # that reach recv_from_tile_store_request_pkt target another CGRA
-      # (the data memory forwards only out-of-range addresses), and
-      # nothing here can tell when they land there.
       s.hold_complete @= ( ring_pkt.payload.cmd == CMD_COMPLETE ) & (
         s.mem_write_pending |
-        s.send_to_mem_store_request_queue.send.val
+        s.send_to_mem_store_request_queue.send.val |
+        ( s.pending_remote_stores != PendingRemoteStoreCntType(0) ) |
+        s.recv_from_tile_store_request_pkt_queue.send.val
       )
       s.ni.recv_ctrl[0].val @= s.recv_from_ctrl_ring_pkt.val & ~s.hold_complete
       s.ni.recv_ctrl[0].msg @= InterCgraPktType(
@@ -381,6 +389,7 @@ class ControllerRTL( Component ):
 
     s.resp_as_intra_pkt = Wire( IntraCgraPktType )
     s.resp_is_ld_tile   = Wire( b1 )
+    s.resp_is_st_ack    = Wire( b1 )
     s.resp_is_red_resp  = Wire( b1 )
     s.resp_to_ring_val  = Wire( b1 )
 
@@ -405,11 +414,46 @@ class ControllerRTL( Component ):
       )
       s.resp_is_ld_tile  @= ( ( cmd == CMD_LOAD_RESPONSE ) &
                               ( pkt.dst_tile_id != num_tiles ) )
+      s.resp_is_st_ack   @= ( cmd == CMD_STORE_ACK )
       s.resp_is_red_resp @= (
         ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
         ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE )
       )
       s.resp_to_ring_val @= val & s.resp_is_red_resp
+
+    @update
+    def up_remote_store_events():
+      s.pending_remote_stores_full @= (
+        s.pending_remote_stores == PendingRemoteStoreCntType(255)
+      )
+      s.recv_from_tile_store_request_pkt_queue.recv.val @= (
+        s.recv_from_tile_store_request_pkt.val & ~s.pending_remote_stores_full
+      )
+      s.recv_from_tile_store_request_pkt.rdy @= (
+        s.recv_from_tile_store_request_pkt_queue.recv.rdy &
+        ~s.pending_remote_stores_full
+      )
+      s.remote_store_enq @= (
+        s.recv_from_tile_store_request_pkt.val &
+        s.recv_from_tile_store_request_pkt.rdy &
+        s.recv_from_tile_store_request_pkt.msg.opaque[STORE_ACK_OPAQUE_BIT]
+      )
+      s.remote_store_ack @= (
+        s.ni.send_resp.val & s.ni.send_resp.rdy & s.resp_is_st_ack
+      )
+
+    @update_ff
+    def up_pending_remote_stores():
+      if s.reset:
+        s.pending_remote_stores <<= PendingRemoteStoreCntType(0)
+      elif s.remote_store_enq & ~s.remote_store_ack:
+        s.pending_remote_stores <<= (
+          s.pending_remote_stores + PendingRemoteStoreCntType(1)
+        )
+      elif ~s.remote_store_enq & s.remote_store_ack:
+        s.pending_remote_stores <<= (
+          s.pending_remote_stores - PendingRemoteStoreCntType(1)
+        )
 
     @update
     def up_ni_resp_tile_fwd():

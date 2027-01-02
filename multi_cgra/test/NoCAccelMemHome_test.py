@@ -39,7 +39,8 @@ from ...lib.basic.val_rdy.SinkRTL import SinkRTL as TestSinkRTL
 from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.cmd_type import (CMD_COMPLETE, CMD_CONFIG, CMD_LAUNCH,
                              CMD_LOAD_REQUEST, CMD_LOAD_RESPONSE,
-                             CMD_STORE_REQUEST, CMD_STREAM_DATA)
+                             CMD_STORE_ACK, CMD_STORE_REQUEST,
+                             CMD_STREAM_DATA, STORE_ACK_OPAQUE_BIT)
 from ...lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                              mk_accel_mem_wr_req, mk_cgra_payload, mk_ctrl,
                              mk_data, mk_inter_cgra_pkt, mk_intra_cgra_pkt)
@@ -202,10 +203,16 @@ def test_mem_home_local_access_and_complete(cmdline_opts):
   DataType, DataAddrType, CtrlType, PayloadType, PktType = mk_unit_types()
   AccelMemWrType = mk_accel_mem_wr_req(DataAddrType, DataType)
   AccelMemRdType = mk_accel_mem_rd_resp(DataAddrType, DataType)
+  store_ack_opq = 1 << STORE_ACK_OPAQUE_BIT
   th = MemHomeHarness(
-      PktType, [],
+      PktType,
+      from_noc_pkts = [
+          PktType(0, 1, 0, 0, 1, 0, 0, 0, 0, store_ack_opq, 0,
+                  PayloadType(CMD_STORE_ACK, DataType(), 2, CtrlType(), 0, 0)),
+      ],
+      from_noc_delay = 6,
       expected_to_noc_pkts = [
-          PktType(1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1,
+          PktType(1, 0, 1, 0, 0, 0, 0, 0, 0, store_ack_opq, 1,
                   PayloadType(CMD_STORE_REQUEST, DataType(9, 1), 2,
                               CtrlType(), 0, 0)),
           PktType(1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,

@@ -35,6 +35,7 @@ from ..lib.cmd_type import (
   CMD_GLOBAL_REDUCE_MUL_RESPONSE,
   CMD_LOAD_REQUEST,
   CMD_LOAD_RESPONSE,
+  CMD_STORE_ACK,
   CMD_STORE_REQUEST,
   CMD_STREAM_DATA,
 )
@@ -350,6 +351,7 @@ class NoCNiRTL( Component ):
                     ( cmd == CMD_STORE_REQUEST ) |
                     ( cmd == CMD_STREAM_DATA ) )
         is_resp = ( ( cmd == CMD_LOAD_RESPONSE ) |
+                    ( cmd == CMD_STORE_ACK ) |
                     ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
                     ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) |
                     ( cmd == CMD_DMA_DONE ) )

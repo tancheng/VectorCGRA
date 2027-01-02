@@ -281,14 +281,14 @@ def test_mem_controller( cmdline_opts ):
     ),
   ]
 
-  # Expected remote store requests.
+  # Expected remote store requests (opaque[7] = 1 requests CMD_STORE_ACK, #382).
   send_to_noc_store_pkt = [
     InterCgraPktType(
-      0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 1, 1 << STORE_ACK_OPAQUE_BIT, 0,
       CgraPayloadType( CMD_STORE_REQUEST, DataType( 0xd040, 1 ), 40 ),
     ),
     InterCgraPktType(
-      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 1 << STORE_ACK_OPAQUE_BIT, 0,
       CgraPayloadType( CMD_STORE_REQUEST, DataType( 0xd545, 1 ), 45 ),
     ),
   ]
