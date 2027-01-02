@@ -143,11 +143,19 @@ def test_vector_mul_combo_places_every_product(cmdline_opts):
 
   # Lane 0 is the lowest 16 bits.
   vector = lambda lanes: sum((v & 0xffff) << (16 * i) for i, v in enumerate(lanes))
+  word   = lambda value: value & 0xffffffff
+  dword  = lambda value: value & 0xffffffffffffffff
   cases = (
     # operation,           in0,                       in1,                       product
     (OPT_VEC_MUL,          vector([-1, -2, 3, 4]),    vector([-1, 3, 2, 5]),     vector([1, -6, 6, 20])),
     (OPT_VEC_MUL,          vector([0x3402, 2, 3, 4]), vector([0x32f3, 3, 2, 5]), vector([0xc1e6, 6, 6, 20])),
     (OPT_VEC_MUL_COMBINED, 70000,                     70000,                     4900000000),
+    (OPT_VEC_MUL_COMBINED, word(-1),                  word(2),                   dword(-2)),
+    (OPT_VEC_MUL_COMBINED, word(2),                   word(-1),                  dword(-2)),
+    (OPT_VEC_MUL_COMBINED, word(-3),                  word(-70000),              dword(210000)),
+    (OPT_VEC_MUL_COMBINED, word(-2**31),              word(-2**31),              dword(2**62)),
+    (OPT_VEC_MUL_COMBINED, word(2**31 - 1),           word(-2**31),              dword(-2**62 + 2**31)),
+    (OPT_VEC_MUL_COMBINED, word(0),                   word(-5),                  dword(0)),
   )
   for operation, in0, in1, product in cases:
     dut.recv_opt.msg @= CtrlType(operation, [b3(1), b3(2), b3(0), b3(0)])
