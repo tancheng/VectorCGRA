@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="610" viewBox="0 0 1000 610" font-family="Helvetica,Arial,sans-serif">
+<rect width="1000" height="610" fill="#fff"/>
+<defs>
+  <marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2da44e"/></marker>
+  <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#cf222e"/></marker>
+  <marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#257de0"/></marker>
+</defs>
+
+<text x="30" y="34" font-size="19" font-weight="bold" fill="#1a1a1a">ControllerRTL Completion Barrier (#396)</text>
+<text x="30" y="56" font-size="13" fill="#555">Opt-in barrier (enable_completion_barrier=True) holds CMD_COMPLETE until every bounded launched tile finishes and mem_write_pending drops to 0.</text>
+
+<!-- BEFORE -->
+<text x="30" y="92" font-size="16" font-weight="bold" fill="#1a1a1a">Before (enable_completion_barrier = False) — early RET beats lagging store tile</text>
+
+<text x="40" y="130" font-size="12" font-weight="bold" fill="#257de0">Tile 0 (RET)</text>
+<rect x="160" y="114" width="150" height="24" rx="3" fill="#257de0"/>
+<text x="235" y="130" font-size="11" fill="#fff" text-anchor="middle">steps 0..2 -> RET</text>
+
+<text x="40" y="168" font-size="12" font-weight="bold" fill="#f47230">Tile 1 (Store)</text>
+<rect x="160" y="152" width="460" height="24" rx="3" fill="#f47230"/>
+<text x="390" y="168" font-size="11" fill="#fff" text-anchor="middle">steps 0..8 (lagging store still in progress...)</text>
+
+<text x="40" y="206" font-size="12" font-weight="bold" fill="#cf222e">Controller -> Host</text>
+<line x1="310" y1="138" x2="310" y2="192" stroke="#cf222e" stroke-width="2" marker-end="url(#arr-r)"/>
+<rect x="260" y="194" width="230" height="28" rx="4" fill="#fff0f0" stroke="#cf222e" stroke-width="1.5"/>
+<text x="375" y="212" font-size="11.5" font-weight="bold" fill="#cf222e" text-anchor="middle">CMD_COMPLETE sent at step 2!</text>
+<text x="510" y="212" font-size="11.5" fill="#cf222e">Host reads SPM before Tile 1 writes -> stale data</text>
+
+<line x1="30" x2="970" y1="244" y2="244" stroke="#ddd"/>
+
+<!-- AFTER -->
+<text x="30" y="274" font-size="16" font-weight="bold" fill="#1a1a1a">After (enable_completion_barrier = True) — single CMD_COMPLETE after all bounded tiles + SPM drain</text>
+
+<!-- State masks banner -->
+<rect x="160" y="290" width="790" height="32" rx="4" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="176" y="310" font-size="11.5" fill="#1a1a1a"><tspan font-weight="bold">Setup:</tspan> CMD_CONFIG_TOTAL_CTRL_COUNT(&gt;0) sets bounded_tiles = {0, 1};  CMD_LAUNCH(0), CMD_LAUNCH(1) sets pending_complete_mask = {0, 1}</text>
+
+<text x="40" y="358" font-size="12" font-weight="bold" fill="#257de0">Tile 0 (RET)</text>
+<rect x="160" y="342" width="150" height="24" rx="3" fill="#257de0"/>
+<text x="235" y="358" font-size="11" fill="#fff" text-anchor="middle">steps 0..2 -> DONE</text>
+
+<text x="40" y="398" font-size="12" font-weight="bold" fill="#f47230">Tile 1 (Store)</text>
+<rect x="160" y="382" width="460" height="24" rx="3" fill="#f47230"/>
+<text x="390" y="398" font-size="11" fill="#fff" text-anchor="middle">steps 0..8 -> issues store -> DONE</text>
+
+<text x="40" y="438" font-size="12" font-weight="bold" fill="#555">DataMem</text>
+<rect x="620" y="422" width="110" height="24" rx="3" fill="#fff8e6" stroke="#d48806" stroke-width="1.5"/>
+<text x="675" y="438" font-size="10.5" font-weight="bold" fill="#ad6800" text-anchor="middle">write_pending=1</text>
+
+<!-- Step 2 absorbed -->
+<line x1="310" y1="366" x2="310" y2="466" stroke="#257de0" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arr-b)"/>
+<rect x="195" y="468" width="235" height="44" rx="4" fill="#eef5ff" stroke="#257de0" stroke-width="1.5"/>
+<text x="312" y="486" font-size="11.5" font-weight="bold" fill="#257de0" text-anchor="middle">Tile 0 COMPLETE absorbed</text>
+<text x="312" y="502" font-size="10.5" fill="#444" text-anchor="middle">pending: {0, 1} -> {1} (not sent to Host)</text>
+
+<!-- Step 8 held on write_pending -->
+<line x1="620" y1="406" x2="620" y2="466" stroke="#d48806" stroke-width="1.8" marker-end="url(#arr-b)"/>
+<rect x="530" y="468" width="195" height="44" rx="4" fill="#fff8e6" stroke="#d48806" stroke-width="1.5"/>
+<text x="627" y="486" font-size="11.5" font-weight="bold" fill="#ad6800" text-anchor="middle">pending -> { } (last tile)</text>
+<text x="627" y="502" font-size="10.5" fill="#444" text-anchor="middle">waits for write_pending == 0</text>
+
+<!-- Final emit -->
+<line x1="730" y1="446" x2="755" y2="486" stroke="#2da44e" stroke-width="2" marker-end="url(#arr-g)"/>
+<rect x="760" y="468" width="205" height="44" rx="4" fill="#eafaf0" stroke="#2da44e" stroke-width="2"/>
+<text x="862" y="486" font-size="12" font-weight="bold" fill="#1a7f37" text-anchor="middle">1x CMD_COMPLETE -> Host</text>
+<text x="862" y="502" font-size="10.5" fill="#1a7f37" text-anchor="middle">All stores committed; reads new data</text>
+
+<!-- Footer notes -->
+<rect x="30" y="536" width="940" height="54" rx="5" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="46" y="556" font-size="12" fill="#1a1a1a"><tspan font-weight="bold">Safe for unbounded kernels:</tspan> If total_ctrl_steps == 0 (e.g. CGRA-Flow kernel_runner today), bounded_tiles == 0 so RET's CMD_COMPLETE passes through without hanging.</text>
+<text x="46" y="576" font-size="12" fill="#1a1a1a"><tspan font-weight="bold">Legacy compatible:</tspan> Default enable_completion_barrier = False preserves per-tile CMD_COMPLETE counts for existing multi-complete tests (e.g. CgraRTL_fir_test).</text>
+</svg>
