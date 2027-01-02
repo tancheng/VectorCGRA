@@ -280,9 +280,9 @@ class NoCAccelWrapperRTL(Component):
     s.wr_req_q = ChannelRTL(AccelMemWrReqType, latency = 1)
     s.done_q   = ChannelRTL(b1, latency = 1)
 
-    s.rd_req_q.recv //= s.recv_mem_rd_req
-    s.wr_req_q.recv //= s.recv_mem_wr_req
-    s.done_q.recv   //= s.recv_done
+    s.rd_req_q.recv     //= s.recv_mem_rd_req
+    s.wr_req_q.recv.msg //= s.recv_mem_wr_req.msg
+    s.done_q.recv       //= s.recv_done
 
     if enable_stream_ports:
       s.stream_out_q = ChannelRTL(DataType, latency = 1)
@@ -615,16 +615,21 @@ class NoCAccelWrapperRTL(Component):
     # the host observes completion.
     #---------------------------------------------------------------------
     PendingStoreCntType = mk_bits(8)
-    s.pending_stores    = Wire(PendingStoreCntType)
-    s.no_pending_stores = Wire(b1)
-    s.wr_enq            = Wire(b1)
-    s.wr_deq            = Wire(b1)
+    s.pending_stores      = Wire(PendingStoreCntType)
+    s.no_pending_stores   = Wire(b1)
+    s.pending_stores_full = Wire(b1)
+    s.wr_enq              = Wire(b1)
+    s.wr_deq              = Wire(b1)
 
     @update
     def up_store_events():
-      s.wr_enq @= s.recv_mem_wr_req.val & s.recv_mem_wr_req.rdy
-      s.wr_deq @= s.ni.send_resp.val & s.ni.send_resp.rdy & s.resp_is_st_ack
-      s.no_pending_stores @= (s.pending_stores == PendingStoreCntType(0))
+      s.no_pending_stores   @= (s.pending_stores == PendingStoreCntType(0))
+      s.pending_stores_full @= (s.pending_stores == PendingStoreCntType(255))
+      s.wr_req_q.recv.val   @= s.recv_mem_wr_req.val & ~s.pending_stores_full
+      s.recv_mem_wr_req.rdy @= s.wr_req_q.recv.rdy & ~s.pending_stores_full
+      s.wr_enq              @= s.recv_mem_wr_req.val & s.recv_mem_wr_req.rdy
+      s.wr_deq              @= (s.ni.send_resp.val & s.ni.send_resp.rdy &
+                                s.resp_is_st_ack)
 
     @update
     def up_complete_fwd():

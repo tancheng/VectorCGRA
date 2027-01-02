@@ -380,3 +380,69 @@ def test_store_ack_mem_home_accel_destination(cmdline_opts):
       break
     dut.sim_tick()
   assert got == 0xBEEF
+
+
+def test_store_ack_backpressure_at_max_pending(cmdline_opts):
+  """After 255 unacked remote stores, recv_mem_wr_req.rdy drops to 0 so the
+  8-bit pending_stores counter can never wrap around to 0; once a single
+  CMD_STORE_ACK returns, the 256th store is accepted."""
+  DataType, AddrType, CtrlType, PayloadType, _, InterPktType = _mk_types(
+    rows = 1, cols = 2, num_tiles = 4, num_rd_tiles = 2, mem_global = 32
+  )
+  AccelMemWrType = mk_accel_mem_wr_req(AddrType, DataType)
+  addr_map = {0: [0, 15]}
+  id2d     = {0: (0, 0), 1: (1, 0)}
+
+  dut = NoCAccelWrapperRTL(InterPktType, 1, 2, addr_map, id2d, num_noc_vcs = 3)
+  dut = config_model_with_cmdline_opts(dut, cmdline_opts, duts = [])
+  dut.elaborate()
+  dut.apply(DefaultPassGroup())
+  dut.sim_reset()
+
+  dut.node_id              @= 1
+  dut.send_cfg_write.rdy   @= 1
+  dut.send_launch.rdy      @= 1
+  dut.send_mem_rd_resp.rdy @= 1
+  dut.recv_mem_rd_req.val  @= 0
+  dut.recv_done.val        @= 0
+  for v in range(3):
+    dut.recv_from_inter_cgra_noc[v].val @= 0
+    dut.send_to_inter_cgra_noc[v].rdy   @= 1
+
+  # Issue 255 unacked remote stores back-to-back.
+  for i in range(255):
+    dut.recv_mem_wr_req.val @= 1
+    dut.recv_mem_wr_req.msg @= AccelMemWrType(i % 16, DataType(i, 1))
+    dut.sim_eval_combinational()
+    assert dut.recv_mem_wr_req.rdy == 1, f"Store {i} unexpectedly stalled"
+    dut.sim_tick()
+
+  # At 255 in-flight stores, the 256th must be backpressured (no wraparound!).
+  dut.recv_mem_wr_req.val @= 1
+  dut.recv_mem_wr_req.msg @= AccelMemWrType(0, DataType(999, 1))
+  dut.sim_eval_combinational()
+  assert dut.recv_mem_wr_req.rdy == 0, \
+      "Expected backpressure at 255 pending stores to prevent 8-bit wraparound"
+  dut.sim_tick()
+
+  # Return 1 CMD_STORE_ACK on VC2 -> slot frees up and 256th store is accepted.
+  dut.recv_from_inter_cgra_noc[2].val @= 1
+  dut.recv_from_inter_cgra_noc[2].msg @= InterPktType(
+    0, 1, 0, 0, 1, 0, 0, 0, 0, STORE_ACK_OPQ, 2,
+    PayloadType(CMD_STORE_ACK, DataType(), 0),
+  )
+  dut.sim_eval_combinational()
+  assert dut.recv_from_inter_cgra_noc[2].rdy == 1
+  dut.sim_tick()
+  dut.recv_from_inter_cgra_noc[2].val @= 0
+
+  accepted = False
+  for _ in range(5):
+    dut.sim_eval_combinational()
+    if dut.recv_mem_wr_req.rdy:
+      accepted = True
+      dut.sim_tick()
+      break
+    dut.sim_tick()
+  assert accepted, "256th store was not accepted after a CMD_STORE_ACK returned"
+

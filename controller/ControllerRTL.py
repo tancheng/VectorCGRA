@@ -231,8 +231,8 @@ class ControllerRTL( Component ):
       s.recv_from_tile_load_request_pkt )
     s.recv_from_tile_load_response_pkt_queue.recv //= (
       s.recv_from_tile_load_response_pkt )
-    s.recv_from_tile_store_request_pkt_queue.recv //= (
-      s.recv_from_tile_store_request_pkt )
+    s.recv_from_tile_store_request_pkt_queue.recv.msg //= (
+      s.recv_from_tile_store_request_pkt.msg )
 
     s.send_to_mem_load_request_queue.send //= (
       s.send_to_sram_load_request_from_noc )
@@ -286,10 +286,11 @@ class ControllerRTL( Component ):
     # store enters from DataMemControllerRTL, decrement when CMD_STORE_ACK
     # returns on Resp VC. CMD_COMPLETE waits until both local writes AND
     # all remote store acks have drained.
-    PendingRemoteStoreCntType = mk_bits( 8 )
-    s.pending_remote_stores   = Wire( PendingRemoteStoreCntType )
-    s.remote_store_enq        = Wire( b1 )
-    s.remote_store_ack        = Wire( b1 )
+    PendingRemoteStoreCntType    = mk_bits( 8 )
+    s.pending_remote_stores      = Wire( PendingRemoteStoreCntType )
+    s.pending_remote_stores_full = Wire( b1 )
+    s.remote_store_enq           = Wire( b1 )
+    s.remote_store_ack           = Wire( b1 )
 
     s.hold_complete  = Wire( b1 )
     s.launch_host_id = Wire( CgraIdType )
@@ -422,6 +423,16 @@ class ControllerRTL( Component ):
 
     @update
     def up_remote_store_events():
+      s.pending_remote_stores_full @= (
+        s.pending_remote_stores == PendingRemoteStoreCntType(255)
+      )
+      s.recv_from_tile_store_request_pkt_queue.recv.val @= (
+        s.recv_from_tile_store_request_pkt.val & ~s.pending_remote_stores_full
+      )
+      s.recv_from_tile_store_request_pkt.rdy @= (
+        s.recv_from_tile_store_request_pkt_queue.recv.rdy &
+        ~s.pending_remote_stores_full
+      )
       s.remote_store_enq @= (
         s.recv_from_tile_store_request_pkt.val &
         s.recv_from_tile_store_request_pkt.rdy &
