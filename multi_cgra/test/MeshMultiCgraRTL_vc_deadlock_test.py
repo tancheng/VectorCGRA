@@ -37,6 +37,7 @@ from ...lib.util.common import (
 from ...mem.data.DataMemControllerRTL import DataMemControllerRTL
 from ...noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ...noc.NoCHostTapRTL import NoCHostTapRTL
+from ...noc.NoCMflitMeshRTL import NoCMflitMeshRTL
 
 #-------------------------------------------------------------------------
 # Helper: shared packet types and address map
@@ -102,7 +103,8 @@ class VcMeshNodeClusterRTL( Component ):
                  use_vc_mesh                 = True,
                  num_noc_vcs                 = NOC_NUM_VCS,
                  noc_credit_line             = 2,
-                 noc_chl_lat                 = 0 ):
+                 noc_chl_lat                 = 0,
+                 noc_flit_width              = None ):
 
     (
       DataType, AddrType, CgraPayloadType, IntraCgraPktType,
@@ -199,15 +201,24 @@ class VcMeshNodeClusterRTL( Component ):
         c0.send_to_inter_cgra_noc[v] //= ht.recv_from_cgra[v]
         ht.send_to_cgra[v]           //= c0.recv_from_inter_cgra_noc[v]
 
-    # Inter-CGRA mesh (credit-based VC mesh vs legacy single-VC mesh).
+    # Inter-CGRA mesh (credit-based VC mesh / multi-flit mesh vs legacy).
     if use_vc_mesh:
-      mesh = MeshNetworkCreditRTL(
-        InterCgraPktType, MeshPos, ncols, nrows,
-        vc = num_noc_vcs, credit_line = noc_credit_line,
-      )
-      if noc_chl_lat > 0 and num_cgras > 1:
-        mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
-      s.mesh = mesh
+      if noc_flit_width is not None:
+        s.mesh = NoCMflitMeshRTL(
+          InterCgraPktType, MeshPos, ncols, nrows,
+          vc          = num_noc_vcs,
+          credit_line = noc_credit_line,
+          flit_width  = noc_flit_width,
+          chl_lat     = noc_chl_lat,
+        )
+      else:
+        mesh = MeshNetworkCreditRTL(
+          InterCgraPktType, MeshPos, ncols, nrows,
+          vc = num_noc_vcs, credit_line = noc_credit_line,
+        )
+        if noc_chl_lat > 0 and num_cgras > 1:
+          mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
+        s.mesh = mesh
 
       if num_noc_vcs == 1:
         s.mesh.send[0][0] //= s.host_tap.recv_from_mesh
@@ -318,6 +329,7 @@ class MutualRemoteLoadHarness( Component ):
                  num_noc_vcs     = NOC_NUM_VCS,
                  noc_credit_line = 2,
                  noc_chl_lat     = 0,
+                 noc_flit_width  = None,
                  cpu_ctrl_pkts   = None,
                  exp_ctrl_pkts   = None ):
 
@@ -347,6 +359,7 @@ class MutualRemoteLoadHarness( Component ):
       num_noc_vcs                 = num_noc_vcs,
       noc_credit_line             = noc_credit_line,
       noc_chl_lat                 = noc_chl_lat,
+      noc_flit_width              = noc_flit_width,
     )
 
     # Preload 8 unique words per CGRA during cycles 0..7.
@@ -778,3 +791,42 @@ def test_vc_mesh_synth_translation( cmdline_opts ):
     [ 'UNSIGNED', 'UNOPTFLAT', 'WIDTH', 'WIDTHCONCAT', 'ALWCOMBORDER' ],
   )
   dut.apply( VerilogTranslationPass() )
+
+
+#-------------------------------------------------------------------------
+# Test 7: Multi-flit credit-based VC mesh deadlock freedom (#59)
+#-------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+  'noc_flit_width, noc_chl_lat, noc_credit_line',
+  [
+    ( 64, 0, 2 ),
+    ( 32, 0, 2 ),
+    ( 64, 1, 4 ),
+  ],
+)
+def test_mflit_mesh_deadlock_passes(
+  cmdline_opts, noc_flit_width, noc_chl_lat, noc_credit_line,
+):
+  th = MutualRemoteLoadHarness(
+    ncols           = 2,
+    nrows           = 2,
+    num_rd_tiles    = 3,
+    burst_per_port  = 14,
+    use_vc_mesh     = True,
+    num_noc_vcs     = NOC_NUM_VCS,
+    noc_credit_line = noc_credit_line,
+    noc_chl_lat     = noc_chl_lat,
+    noc_flit_width  = noc_flit_width,
+  )
+  th.elaborate()
+  th.dut.set_metadata(
+    VerilogVerilatorImportPass.vl_Wno_list,
+    [ 'UNSIGNED', 'UNOPTFLAT', 'WIDTH', 'WIDTHCONCAT', 'ALWCOMBORDER' ],
+  )
+  th = config_model_with_cmdline_opts( th, cmdline_opts, duts = [ 'dut' ] )
+  finished, cycles = run_bounded_sim( th, max_cycles = 2500 )
+  assert finished, (
+    f"Multi-flit VC mesh (w={noc_flit_width}, lat={noc_chl_lat}, "
+    f"credit={noc_credit_line}) failed to drain within {cycles} cycles!"
+  )

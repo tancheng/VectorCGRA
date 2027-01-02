@@ -46,10 +46,11 @@ from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.messages import *
 from ..lib.opt_type import *
-from ..lib.util.common import NOC_NUM_VCS
+from ..lib.util.common import NOC_FLIT_WIDTH, NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
+from ..noc.NoCMflitMeshRTL import NoCMflitMeshRTL
 from .reduce import has_remote_reduce
 
 # Packet shape of a mesh with no CGRA (#412) when the caller passes none:
@@ -74,6 +75,7 @@ class MeshMultiCgraTemplateRTL( Component ):
                  num_noc_vcs     = NOC_NUM_VCS,
                  noc_credit_line = 2,
                  noc_chl_lat     = 0,
+                 noc_flit_width  = NOC_FLIT_WIDTH,
                  host_node_ids   = None,
                  id2node_factory = None,
                  max_num_tiles    = None,
@@ -279,18 +281,28 @@ class MeshMultiCgraTemplateRTL( Component ):
     # Every non-host node attaches to the mesh the same way.
     noc_node_by_id = { **cgra_by_id, **accel_by_id }
 
-    # Inter-CGRA NoC (#397): pymtl3-net@c7b3d11 natively supports
-    # 1x1, 1xN, Nx1, and MxN in both MeshNetworkCreditRTL and
-    # MeshNetworkRTL, eliminating the legacy Mesh/Ring/Queue fallback.
+    # Inter-CGRA NoC (#59, #397): multi-flit credit-based multi-VC mesh
+    # by default (noc_flit_width = NOC_FLIT_WIDTH), with single-flit
+    # MeshNetworkCreditRTL behind noc_flit_width = None and legacy
+    # MeshNetworkRTL behind use_vc_mesh = False.
     MeshPos = mk_mesh_pos( cgra_columns, cgra_rows )
     if use_vc_mesh:
-      mesh = MeshNetworkCreditRTL(
-        NocPktType, MeshPos, cgra_columns, cgra_rows,
-        vc = num_noc_vcs, credit_line = noc_credit_line,
-      )
-      if noc_chl_lat > 0 and total_nodes > 1:
-        mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
-      s.mesh = mesh
+      if noc_flit_width is not None:
+        s.mesh = NoCMflitMeshRTL(
+          NocPktType, MeshPos, cgra_columns, cgra_rows,
+          vc          = num_noc_vcs,
+          credit_line = noc_credit_line,
+          flit_width  = noc_flit_width,
+          chl_lat     = noc_chl_lat,
+        )
+      else:
+        mesh = MeshNetworkCreditRTL(
+          NocPktType, MeshPos, cgra_columns, cgra_rows,
+          vc = num_noc_vcs, credit_line = noc_credit_line,
+        )
+        if noc_chl_lat > 0 and total_nodes > 1:
+          mesh.set_param( 'top.channels*.construct', latency = noc_chl_lat )
+        s.mesh = mesh
     else:
       s.mesh = MeshNetworkRTL(
         NocPktType, MeshPos, cgra_columns, cgra_rows, 1

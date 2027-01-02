@@ -104,13 +104,14 @@ kFromInterTileRingIdx    = 4
 kFromReduceUnitIdx       = 5
 kFromIm2colIdx           = 6
 
-# Inter-CGRA NoC virtual channel assignment (#397).
+# Inter-CGRA NoC virtual channel assignment (#397) and default flit width (#59).
 # Class ordering is strictly acyclic (Ctrl / Req -> Resp -> sink) so
 # response delivery can never be blocked by saturated request buffers.
-NOC_NUM_VCS = 3
-kVcCtrl     = 0  # Control (CONFIG, CONST, LAUNCH, COMPLETE, REDUCE_REQ)
-kVcReq      = 1  # Requests (LOAD_REQUEST, STORE_REQUEST, STREAM_DATA)
-kVcResp     = 2  # Responses (LOAD_RESPONSE, GLOBAL_REDUCE_*_RESPONSE)
+NOC_NUM_VCS    = 3
+NOC_FLIT_WIDTH = 64  # Default inter-CGRA multi-flit link width (bits)
+kVcCtrl        = 0   # Control (CONFIG, CONST, LAUNCH, COMPLETE, REDUCE_REQ)
+kVcReq         = 1   # Requests (LOAD_REQUEST, STORE_REQUEST, STREAM_DATA)
+kVcResp        = 2   # Responses (LOAD_RESPONSE, GLOBAL_REDUCE_*_RESPONSE)
 
 
 def noc_vc_of_class( msg_class, num_noc_vcs ):
