@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="500" viewBox="0 0 880 500" font-family="Helvetica,Arial,sans-serif">
+<rect width="880" height="500" fill="#fff"/>
+<text x="20" y="28" font-size="14" fill="#1f1f1f" text-anchor="start" font-weight="bold">Loop 2 started too early, so b[0], b[1] and b[2] got + 5 twice. With this PR, it starts when its start value is valid.</text>
+<text x="20" y="56" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">Loop 1</text>
+<text x="74" y="56" font-size="12" fill="#1f1f1f" text-anchor="start" font-weight="normal" font-family="Menlo,Consolas,monospace">for (i = 0; i &lt; 4; ++i) a[i] = a[i] * 3;</text>
+<text x="20" y="76" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">Loop 2</text>
+<text x="74" y="76" font-size="12" fill="#1f1f1f" text-anchor="start" font-weight="normal" font-family="Menlo,Consolas,monospace">for (j = 0; j &lt; 4; ++j) b[j] = b[j] + 5;</text>
+<text x="390" y="76" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">b starts as 14, 15, 16, 17</text>
+<text x="20" y="116" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">Loop 2, one iteration per column</text>
+<text x="305.0" y="116" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">1</text>
+<text x="391.0" y="116" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">2</text>
+<text x="477.0" y="116" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">3</text>
+<text x="563.0" y="116" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">4</text>
+<text x="649.0" y="116" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">5</text>
+<text x="735.0" y="116" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">6</text>
+<text x="821.0" y="116" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">7</text>
+<line x1="20" y1="126" x2="864" y2="126" stroke="#d5d8db"/>
+<text x="20" y="156" font-size="14" fill="#1f1f1f" text-anchor="start" font-weight="normal">Loop 1 runs</text>
+<rect x="268.0" y="136" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="305.0" y="156" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">i = 0</text>
+<rect x="354.0" y="136" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="391.0" y="156" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">i = 1</text>
+<rect x="440.0" y="136" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="477.0" y="156" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">i = 2</text>
+<rect x="526.0" y="136" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="563.0" y="156" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">i = 3</text>
+<text x="735.0" y="156" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">loop 1 is done</text>
+<text x="20" y="193" font-size="14" fill="#1f1f1f" text-anchor="start" font-weight="normal">Start value of j</text>
+<text x="20" y="209" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">valid from the last iteration of loop 1</text>
+<rect x="268.0" y="180" width="74" height="30" rx="3" fill="#fff" stroke="#8a8f94" stroke-dasharray="4 3"/>
+<text x="305.0" y="200" font-size="14" fill="#5f6368" text-anchor="middle" font-weight="normal">not valid</text>
+<rect x="354.0" y="180" width="74" height="30" rx="3" fill="#fff" stroke="#8a8f94" stroke-dasharray="4 3"/>
+<text x="391.0" y="200" font-size="14" fill="#5f6368" text-anchor="middle" font-weight="normal">not valid</text>
+<rect x="440.0" y="180" width="74" height="30" rx="3" fill="#fff" stroke="#8a8f94" stroke-dasharray="4 3"/>
+<text x="477.0" y="200" font-size="14" fill="#5f6368" text-anchor="middle" font-weight="normal">not valid</text>
+<rect x="526.0" y="180" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="563.0" y="200" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">0, valid</text>
+<text x="735.0" y="200" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">not needed, j + 1 is used</text>
+<line x1="20" y1="224" x2="864" y2="224" stroke="#d5d8db"/>
+<text x="20" y="249" font-size="14" fill="#C62828" text-anchor="start" font-weight="bold">Before this PR</text>
+<text x="20" y="265" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">PHI_START sends j =</text>
+<rect x="268.0" y="236" width="74" height="30" rx="3" fill="#fdeeee" stroke="#C62828"/>
+<text x="305.0" y="256" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">0</text>
+<rect x="354.0" y="236" width="74" height="30" rx="3" fill="#fdeeee" stroke="#C62828"/>
+<text x="391.0" y="256" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">1</text>
+<rect x="440.0" y="236" width="74" height="30" rx="3" fill="#fdeeee" stroke="#C62828"/>
+<text x="477.0" y="256" font-size="14" fill="#C62828" text-anchor="middle" font-weight="bold">2</text>
+<rect x="526.0" y="236" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="563.0" y="256" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">0</text>
+<rect x="612.0" y="236" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="649.0" y="256" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">1</text>
+<rect x="698.0" y="236" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="735.0" y="256" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">2</text>
+<rect x="784.0" y="236" width="74" height="30" rx="3" fill="#eceef0" stroke="none"/>
+<text x="821.0" y="256" font-size="14" fill="#1f1f1f" text-anchor="middle" font-weight="normal">3</text>
+<text x="391.0" y="284" font-size="12" fill="#C62828" text-anchor="middle" font-weight="normal">3 extra iterations: the invalid 0, then j + 1</text>
+<rect x="10" y="292" width="860" height="52" rx="3" fill="#eaf3fa" stroke="#0072B2"/>
+<text x="20" y="315" font-size="14" fill="#0072B2" text-anchor="start" font-weight="bold">After this PR</text>
+<text x="20" y="331" font-size="12" fill="#5f6368" text-anchor="start" font-weight="normal">PHI_START sends j =</text>
+<rect x="268.0" y="302" width="74" height="30" rx="3" fill="#fff" stroke="#0072B2" stroke-dasharray="4 3"/>
+<text x="305.0" y="322" font-size="14" fill="#0072B2" text-anchor="middle" font-weight="normal">not valid</text>
+<rect x="354.0" y="302" width="74" height="30" rx="3" fill="#fff" stroke="#0072B2" stroke-dasharray="4 3"/>
+<text x="391.0" y="322" font-size="14" fill="#0072B2" text-anchor="middle" font-weight="normal">not valid</text>
+<rect x="440.0" y="302" width="74" height="30" rx="3" fill="#fff" stroke="#0072B2" stroke-dasharray="4 3"/>
+<text x="477.0" y="322" font-size="14" fill="#0072B2" text-anchor="middle" font-weight="normal">not valid</text>
+<rect x="526.0" y="302" width="74" height="30" rx="3" fill="#0072B2" stroke="none"/>
+<text x="563.0" y="322" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">0</text>
+<rect x="612.0" y="302" width="74" height="30" rx="3" fill="#0072B2" stroke="none"/>
+<text x="649.0" y="322" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<rect x="698.0" y="302" width="74" height="30" rx="3" fill="#0072B2" stroke="none"/>
+<text x="735.0" y="322" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<rect x="784.0" y="302" width="74" height="30" rx="3" fill="#0072B2" stroke="none"/>
+<text x="821.0" y="322" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="20" y="382" font-size="14" fill="#1f1f1f" text-anchor="start" font-weight="bold">b after the kernel</text>
+<text x="563.0" y="382" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">b[0]</text>
+<text x="649.0" y="382" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">b[1]</text>
+<text x="735.0" y="382" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">b[2]</text>
+<text x="821.0" y="382" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal" font-family="Menlo,Consolas,monospace">b[3]</text>
+<line x1="20" y1="392" x2="864" y2="392" stroke="#d5d8db"/>
+<text x="20" y="414" font-size="14" fill="#5f6368" text-anchor="start" font-weight="normal">Correct: one + 5</text>
+<text x="20" y="444" font-size="14" fill="#C62828" text-anchor="start" font-weight="bold">Before this PR</text>
+<text x="20" y="474" font-size="14" fill="#0072B2" text-anchor="start" font-weight="bold">After this PR</text>
+<text x="563.0" y="414" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">14 + 5 = 19</text>
+<text x="563.0" y="444" font-size="16" fill="#C62828" text-anchor="middle" font-weight="bold">24</text>
+<text x="563.0" y="474" font-size="16" fill="#0072B2" text-anchor="middle" font-weight="bold">19</text>
+<text x="649.0" y="414" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">15 + 5 = 20</text>
+<text x="649.0" y="444" font-size="16" fill="#C62828" text-anchor="middle" font-weight="bold">25</text>
+<text x="649.0" y="474" font-size="16" fill="#0072B2" text-anchor="middle" font-weight="bold">20</text>
+<text x="735.0" y="414" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">16 + 5 = 21</text>
+<text x="735.0" y="444" font-size="16" fill="#C62828" text-anchor="middle" font-weight="bold">26</text>
+<text x="735.0" y="474" font-size="16" fill="#0072B2" text-anchor="middle" font-weight="bold">21</text>
+<text x="821.0" y="414" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="normal">17 + 5 = 22</text>
+<text x="821.0" y="444" font-size="16" fill="#1f1f1f" text-anchor="middle" font-weight="normal">22</text>
+<text x="821.0" y="474" font-size="16" fill="#0072B2" text-anchor="middle" font-weight="bold">22</text>
+<line x1="20" y1="424" x2="864" y2="424" stroke="#d5d8db"/>
+<line x1="20" y1="454" x2="864" y2="454" stroke="#d5d8db"/>
+<text x="391.0" y="444" font-size="12" fill="#C62828" text-anchor="middle" font-weight="normal">5 too large in b[0], b[1], b[2]</text>
+</svg>
