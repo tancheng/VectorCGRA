@@ -294,6 +294,7 @@ class ControllerRTL( Component ):
 
     s.hold_complete  = Wire( b1 )
     s.launch_host_id = Wire( CgraIdType )
+    s.launch_opaque  = Wire( OpqType )
 
     @update
     def up_ring_to_ni_fwd():
@@ -316,7 +317,8 @@ class ControllerRTL( Component ):
       )
       if ( ( ring_pkt.payload.cmd == CMD_COMPLETE ) &
            ( ring_pkt.dst_cgra_id == CgraIdType(0) ) ):
-        s.ni.recv_ctrl[0].msg.dst @= s.launch_host_id
+        s.ni.recv_ctrl[0].msg.dst    @= s.launch_host_id
+        s.ni.recv_ctrl[0].msg.opaque @= s.launch_opaque
 
     @update
     def up_ring_to_ni_rdy():
@@ -492,10 +494,12 @@ class ControllerRTL( Component ):
     def up_launch_host_id():
       if s.reset:
         s.launch_host_id <<= CgraIdType(0)
+        s.launch_opaque  <<= OpqType(0)
       elif ( s.ni.send_ctrl.val & s.ni.send_ctrl.rdy &
              ( ( s.ctrl_cmd == CMD_LAUNCH ) |
                ( s.ctrl_cmd == CMD_RESUME ) ) ):
         s.launch_host_id <<= s.ni.send_ctrl.msg.src
+        s.launch_opaque  <<= s.ni.send_ctrl.msg.opaque
 
     @update
     def up_ni_ctrl_decode():
