@@ -347,36 +347,16 @@ class TileRTL( Component ):
       cmd = s.recv_from_controller_pkt.msg.payload.cmd
       val = s.recv_from_controller_pkt.val
 
+      is_const = val & ( cmd == CMD_CONST )
       is_stream = val & (
         ( cmd == CMD_CONFIG_STREAMING_LD_START_ADDR ) |
         ( cmd == CMD_CONFIG_STREAMING_LD_STRIDE ) |
         ( cmd == CMD_CONFIG_STREAMING_LD_END_ADDR )
       )
-      is_ctrl = val & (
-        ( cmd == CMD_CONFIG ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_FU ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR ) |
-        ( cmd == CMD_CONFIG_TOTAL_CTRL_COUNT ) |
-        ( cmd == CMD_CONFIG_COUNT_PER_ITER ) |
-        ( cmd == CMD_CONFIG_CTRL_LOWER_BOUND ) |
-        ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
-        ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) |
-        ( cmd == CMD_LAUNCH ) |
-        ( cmd == CMD_CONFIG_LOOP_LOWER ) |
-        ( cmd == CMD_CONFIG_LOOP_UPPER ) |
-        ( cmd == CMD_CONFIG_LOOP_STEP ) |
-        ( cmd == CMD_CONFIG_GEP_STRIDE ) |
-        ( cmd == CMD_RECORD_PHI_ADDR ) |
-        ( cmd == CMD_PAUSE ) |
-        ( cmd == CMD_PRESERVE ) |
-        ( cmd == CMD_RESUME ) |
-        ( cmd == CMD_TERMINATE )
-      )
 
+      s.pkt_is_const  @= is_const
       s.pkt_is_stream @= is_stream
-      s.pkt_is_ctrl   @= is_ctrl
-      s.pkt_is_const  @= val & ( cmd == CMD_CONST )
+      s.pkt_is_ctrl   @= val & ~is_const & ~is_stream
 
     if support_context_switch:
       @update

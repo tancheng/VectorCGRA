@@ -101,7 +101,9 @@ class CtrlMemDynamicRTL(Component):
 
     @update
     def update_msg():
-      s.recv_pkt_from_controller_queue.send.rdy @= 0
+      # TileRTL already routes CMD_CONST (and streaming-load config when
+      # enabled) away from ctrl_mem, so accept any command arriving here.
+      s.recv_pkt_from_controller_queue.send.rdy @= 1
       s.send_to_element.msg @= CgraPayloadType(0, 0, 0, 0, 0, 0)
       s.send_to_element.val @= 0
       s.reg_file.wen[0] @= 0
@@ -121,35 +123,6 @@ class CtrlMemDynamicRTL(Component):
             (s.ctrl_payload.cmd == CMD_RESET_LEAF_COUNTER)):
         s.send_to_element.msg @= s.ctrl_payload
         s.send_to_element.val @= 1
-
-      if (s.ctrl_payload.cmd == CMD_CONFIG) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_FU) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR) | \
-         (s.ctrl_payload.cmd == CMD_LAUNCH) | \
-         (s.ctrl_payload.cmd == CMD_TERMINATE) | \
-         (s.ctrl_payload.cmd == CMD_PAUSE) | \
-         (s.ctrl_payload.cmd == CMD_PRESERVE) | \
-         (s.ctrl_payload.cmd == CMD_RESUME) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_TOTAL_CTRL_COUNT) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_COUNT_PER_ITER) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_CTRL_LOWER_BOUND) | \
-         (s.ctrl_payload.cmd == CMD_RECORD_PHI_ADDR) | \
-         (s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_STREAMING_LD_START_ADDR) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_STREAMING_LD_STRIDE) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_STREAMING_LD_END_ADDR) | \
-         (s.ctrl_payload.cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_LOWER) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_UPPER) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_LOOP_STEP) | \
-         (s.ctrl_payload.cmd == CMD_CONFIG_GEP_STRIDE) | \
-         (s.ctrl_payload.cmd == CMD_UPDATE_COUNTER_SHADOW_VALUE) | \
-         (s.ctrl_payload.cmd == CMD_RESET_LEAF_COUNTER):
-        s.recv_pkt_from_controller_queue.send.rdy @= 1
-      # TODO: Extend for the other commands. Maybe another queue to
-      # handle complicated actions.
-      # else:
 
     # The queue only drains while the ctrl iterates, so a partial left in it by a
     # terminated kernel would be sent after the next launch.

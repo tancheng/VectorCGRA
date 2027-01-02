@@ -475,29 +475,6 @@ class ControllerRTL( Component ):
       s.ctrl_is_reduce_dat @= ( ( cmd == CMD_GLOBAL_REDUCE_ADD ) |
                                 ( cmd == CMD_GLOBAL_REDUCE_MUL ) )
       s.ctrl_is_reduce_cnt @= ( cmd == CMD_GLOBAL_REDUCE_COUNT )
-      s.ctrl_is_ring       @= (
-        ( cmd == CMD_CONFIG ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_FU ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_FU_CROSSBAR ) |
-        ( cmd == CMD_CONFIG_PROLOGUE_ROUTING_CROSSBAR ) |
-        ( cmd == CMD_CONFIG_TOTAL_CTRL_COUNT ) |
-        ( cmd == CMD_CONFIG_COUNT_PER_ITER ) |
-        ( cmd == CMD_CONFIG_CTRL_LOWER_BOUND ) |
-        ( cmd == CMD_CONST ) |
-        ( cmd == CMD_CONFIG_STREAMING_LD_START_ADDR ) |
-        ( cmd == CMD_CONFIG_STREAMING_LD_STRIDE ) |
-        ( cmd == CMD_CONFIG_STREAMING_LD_END_ADDR ) |
-        ( cmd == CMD_PAUSE ) |
-        ( cmd == CMD_PRESERVE ) |
-        ( cmd == CMD_RESUME ) |
-        ( cmd == CMD_RECORD_PHI_ADDR ) |
-        ( cmd == CMD_TERMINATE ) |
-        ( cmd == CMD_LAUNCH ) |
-        ( cmd == CMD_CONFIG_LOOP_LOWER ) |
-        ( cmd == CMD_CONFIG_LOOP_UPPER ) |
-        ( cmd == CMD_CONFIG_LOOP_STEP ) |
-        ( cmd == CMD_CONFIG_GEP_STRIDE )
-      )
 
     # Optional per-CGRA DMA command decode & CMD_DMA_DONE over NoC.
     if has_dma_ports:
@@ -653,6 +630,32 @@ class ControllerRTL( Component ):
         s.global_reduce_unit.recv_data.msg  @= ctrl_msg
         s.global_reduce_unit.recv_count.val @= ctrl_val & s.ctrl_is_reduce_cnt
         s.global_reduce_unit.recv_count.msg @= ctrl_msg
+
+    # Forward any Ctrl-class packet not handled locally by the controller
+    # and not belonging to Req/Resp/Host-only classes onto the intra-CGRA
+    # ctrl ring.
+    @update
+    def up_ni_ctrl_ring_decode():
+      cmd = s.ctrl_cmd
+      is_non_ring_noc_cmd = (
+        ( cmd == CMD_LOAD_REQUEST ) |
+        ( cmd == CMD_STORE_REQUEST ) |
+        ( cmd == CMD_STREAM_DATA ) |
+        ( cmd == CMD_LOAD_RESPONSE ) |
+        ( cmd == CMD_GLOBAL_REDUCE_ADD_RESPONSE ) |
+        ( cmd == CMD_GLOBAL_REDUCE_MUL_RESPONSE ) |
+        ( cmd == CMD_DMA_DONE ) |
+        ( cmd == CMD_COMPLETE )
+      )
+      s.ctrl_is_ring @= ~(
+        s.ctrl_is_dma_cfg |
+        s.ctrl_is_dma_cmd |
+        s.ctrl_is_im2col |
+        s.ctrl_is_leaf_done |
+        s.ctrl_is_reduce_dat |
+        s.ctrl_is_reduce_cnt |
+        is_non_ring_noc_cmd
+      )
 
     # Shared ctrl-ring egress with strict Resp > Ctrl priority.
     @update
