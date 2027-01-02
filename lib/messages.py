@@ -599,6 +599,8 @@ def mk_mem_access_pkt(DataType,
       kAttrSrcCgra: CgraIdType,
       kAttrSrcTile: TileIdType,
       kAttrRemoteSrcPort: RemoteSrcPortType,
+      kAttrOpaque: mk_bits(8),
+      kAttrAck: mk_bits(1),
     },
     namespace = {'__str__': str_func}
   )

@@ -41,6 +41,7 @@ kAttrSrcCgraY = 'src_cgra_y'
 kAttrDstCgraX = 'dst_cgra_x'
 kAttrDstCgraY = 'dst_cgra_y'
 kAttrAddr = 'addr'
+kAttrAck = 'ack'
 
 # DMA attributes
 kAttrOpcode = 'opcode'

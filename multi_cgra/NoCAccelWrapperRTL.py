@@ -118,12 +118,13 @@ from pymtl3_net.channel.ChannelRTL import ChannelRTL
 
 from ..lib.cmd_type import (CMD_COMPLETE, CMD_CONFIG, CMD_LAUNCH,
                             CMD_LOAD_REQUEST, CMD_LOAD_RESPONSE,
-                            CMD_STORE_REQUEST, CMD_STREAM_DATA)
+                            CMD_STORE_ACK, CMD_STORE_REQUEST,
+                            CMD_STREAM_DATA, STORE_ACK_OPAQUE_BIT)
 from ..lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                             mk_accel_mem_wr_req, mk_cgra_id_type)
 from ..lib.util.common import kVcCtrl, kVcReq, kVcResp, noc_vc_of_class
 from ..lib.util.data_struct_attr import (kAttrCmd, kAttrData, kAttrDataAddr,
-                                         kAttrPayload, kAttrVcId)
+                                         kAttrOpaque, kAttrPayload, kAttrVcId)
 from ..noc.NoCNiRTL import NoCNiRTL
 
 
@@ -151,6 +152,8 @@ class NoCAccelWrapperRTL(Component):
     CmdType         = CgraPayloadType.get_field_type(kAttrCmd)
     DataType        = CgraPayloadType.get_field_type(kAttrData)
     DataAddrType    = CgraPayloadType.get_field_type(kAttrDataAddr)
+    OpqType         = InterCgraPktType.get_field_type(kAttrOpaque)
+    kStoreAckOpaque = OpqType(1 << STORE_ACK_OPAQUE_BIT)
     VcIdType        = InterCgraPktType.get_field_type(kAttrVcId)
     CgraIdType      = mk_cgra_id_type(multi_cgra_columns, multi_cgra_rows)
 
@@ -293,16 +296,18 @@ class NoCAccelWrapperRTL(Component):
       s.local_rd_q = ChannelRTL(AccelMemRdRespType, latency = 1)
 
     #---------------------------------------------------------------------
-    # Plane 1: Response ingress (CMD_LOAD_RESPONSE -> send_mem_rd_resp)
-    # Independent of control backpressure. Other response-class commands
-    # (e.g. global-reduce responses) are drained.
+    # Plane 1: Response ingress (CMD_LOAD_RESPONSE -> send_mem_rd_resp,
+    # CMD_STORE_ACK -> pending_stores decrement). Independent of control
+    # backpressure. Other response-class commands are drained.
     #---------------------------------------------------------------------
-    s.resp_is_ld = Wire(b1)
+    s.resp_is_ld     = Wire(b1)
+    s.resp_is_st_ack = Wire(b1)
 
     @update
     def up_resp_decode():
-      s.resp_is_ld @= (s.ni.send_resp.msg.payload.cmd ==
-                       CmdType(CMD_LOAD_RESPONSE))
+      cmd = s.ni.send_resp.msg.payload.cmd
+      s.resp_is_ld     @= (cmd == CmdType(CMD_LOAD_RESPONSE))
+      s.resp_is_st_ack @= (cmd == CmdType(CMD_STORE_ACK))
 
     if not mem_home:
       s.send_mem_rd_resp.msg.addr //= s.ni.send_resp.msg.payload.data_addr
@@ -454,10 +459,13 @@ class NoCAccelWrapperRTL(Component):
       s.ni.recv_req[0].msg.payload.data_addr @= s.rd_req_q.send.msg
 
     # Remote SPM store request (Req class, address-routed by the NI).
+    # Sets opaque[STORE_ACK_OPAQUE_BIT] = 1 so the destination memory home
+    # returns CMD_STORE_ACK on Resp VC once the store commits (#382).
     @update
     def up_st_pkt():
       s.ni.recv_req[1].msg                   @= s.zero_noc_pkt
       s.ni.recv_req[1].msg.vc_id             @= kFieldVcReq
+      s.ni.recv_req[1].msg.opaque            @= kStoreAckOpaque
       s.ni.recv_req[1].msg.payload.cmd       @= CmdType(CMD_STORE_REQUEST)
       s.ni.recv_req[1].msg.payload.data      @= s.wr_req_q.send.msg.data
       s.ni.recv_req[1].msg.payload.data_addr @= s.wr_req_q.send.msg.addr
@@ -522,20 +530,24 @@ class NoCAccelWrapperRTL(Component):
       # checks this), so the SPM index is the low address bits, i.e.
       # addr - address_lower.
       #-------------------------------------------------------------------
-      s.req_is_ld = Wire(b1)
-      s.req_is_st = Wire(b1)
+      s.req_is_ld      = Wire(b1)
+      s.req_is_st      = Wire(b1)
+      s.req_st_ack     = Wire(b1)
+      s.noc_st_fire    = Wire(b1)
 
       @update
       def up_req_decode():
-        s.req_is_ld @= (s.ni.send_req.msg.payload.cmd ==
-                        CmdType(CMD_LOAD_REQUEST))
-        s.req_is_st @= (s.ni.send_req.msg.payload.cmd ==
-                        CmdType(CMD_STORE_REQUEST))
+        s.req_is_ld  @= (s.ni.send_req.msg.payload.cmd ==
+                         CmdType(CMD_LOAD_REQUEST))
+        s.req_is_st  @= (s.ni.send_req.msg.payload.cmd ==
+                         CmdType(CMD_STORE_REQUEST))
+        s.req_st_ack @= (s.req_is_st &
+                         s.ni.send_req.msg.opaque[STORE_ACK_OPAQUE_BIT])
 
       s.spm.raddr[0] //= s.ni.send_req.msg.payload.data_addr[0:spm_idx_nbits]
 
-      # CMD_LOAD_RESPONSE back to the requester (Resp class). The NI
-      # stamps src / src_x / src_y and resolves dst_x / dst_y from dst.
+      # CMD_LOAD_RESPONSE / CMD_STORE_ACK back to the requester (Resp class).
+      # The NI stamps src / src_x / src_y and resolves dst_x / dst_y from dst.
       @update
       def up_ld_resp_pkt():
         s.ni.recv_resp[0].msg                   @= s.zero_noc_pkt
@@ -544,30 +556,35 @@ class NoCAccelWrapperRTL(Component):
             s.ni.send_req.msg.src_tile_id
         s.ni.recv_resp[0].msg.remote_src_port   @= \
             s.ni.send_req.msg.remote_src_port
+        s.ni.recv_resp[0].msg.opaque            @= s.ni.send_req.msg.opaque
         s.ni.recv_resp[0].msg.vc_id             @= kFieldVcResp
-        s.ni.recv_resp[0].msg.payload.cmd       @= CmdType(CMD_LOAD_RESPONSE)
-        s.ni.recv_resp[0].msg.payload.data      @= s.spm.rdata[0]
+        if s.req_st_ack:
+          s.ni.recv_resp[0].msg.payload.cmd     @= CmdType(CMD_STORE_ACK)
+        else:
+          s.ni.recv_resp[0].msg.payload.cmd     @= CmdType(CMD_LOAD_RESPONSE)
+          s.ni.recv_resp[0].msg.payload.data    @= s.spm.rdata[0]
         s.ni.recv_resp[0].msg.payload.data_addr @= \
             s.ni.send_req.msg.payload.data_addr
 
       @update
       def up_req_serve_fwd():
-        s.ni.recv_resp[0].val @= s.ni.send_req.val & s.req_is_ld
+        s.ni.recv_resp[0].val @= s.ni.send_req.val & (s.req_is_ld | s.req_st_ack)
         s.noc_st_val          @= s.ni.send_req.val & s.req_is_st
+        s.noc_st_fire         @= s.noc_st_val & (~s.req_st_ack | s.ni.recv_resp[0].rdy)
 
-      # Loads wait for the Resp egress; stores always take the write
-      # port; any other Req-class packet is drained.
+      # Loads and ack-requested stores wait for the Resp egress; unacked
+      # stores take the write port immediately; other Req packets drain.
       @update
       def up_req_serve_rdy():
-        s.req_rdy_mem @= ~s.req_is_ld | s.ni.recv_resp[0].rdy
+        s.req_rdy_mem @= ~(s.req_is_ld | s.req_st_ack) | s.ni.recv_resp[0].rdy
 
       # Single SPM write port: a NoC store wins over a local store.
       @update
       def up_spm_write():
         s.local_wr_fire @= (s.wr_req_q.send.val & s.wr_is_local &
                             ~s.noc_st_val)
-        s.spm.wen[0] @= s.noc_st_val | s.local_wr_fire
-        if s.noc_st_val:
+        s.spm.wen[0] @= s.noc_st_fire | s.local_wr_fire
+        if s.noc_st_fire:
           s.spm.waddr[0] @= \
               s.ni.send_req.msg.payload.data_addr[0:spm_idx_nbits]
           s.spm.wdata[0] @= s.ni.send_req.msg.payload.data
@@ -589,26 +606,24 @@ class NoCAccelWrapperRTL(Component):
       s.stream_out_q.send.rdy //= s.ni.recv_req[2].rdy
 
     #---------------------------------------------------------------------
-    # Plane 4: Store-drain gate for CMD_COMPLETE
+    # Plane 4: Store-commit gate for CMD_COMPLETE (#382)
     # pending_stores counts stores accepted at recv_mem_wr_req that have
-    # not yet exited the NI's Req VC egress port (across wr_req_q and the
-    # NI egress arbiter). CMD_COMPLETE is held until it reaches zero, so
-    # it is never injected ahead of a buffered store. This is an
-    # injection-level guarantee, not destination commit (see the module
-    # docstring). In memory-home mode a local store leaves the count when
-    # it commits to the SPM.
+    # not yet committed: remote stores leave the count when CMD_STORE_ACK
+    # returns on Resp VC, and (in memory-home mode) local stores leave the
+    # count when they commit to the local SPM. CMD_COMPLETE is held until
+    # pending_stores reaches zero, guaranteeing destination commit before
+    # the host observes completion.
     #---------------------------------------------------------------------
-    PendingStoreCntType = mk_bits(4)
+    PendingStoreCntType = mk_bits(8)
     s.pending_stores    = Wire(PendingStoreCntType)
     s.no_pending_stores = Wire(b1)
     s.wr_enq            = Wire(b1)
     s.wr_deq            = Wire(b1)
 
-    s.wr_deq //= s.ni.store_egress_fire
-
     @update
     def up_store_events():
       s.wr_enq @= s.recv_mem_wr_req.val & s.recv_mem_wr_req.rdy
+      s.wr_deq @= s.ni.send_resp.val & s.ni.send_resp.rdy & s.resp_is_st_ack
       s.no_pending_stores @= (s.pending_stores == PendingStoreCntType(0))
 
     @update

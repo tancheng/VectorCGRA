@@ -21,7 +21,10 @@ from ...lib.basic.val_rdy.SourceRTL import SourceRTL as TestSrcRTL
 from ...lib.cmd_type import (CMD_CONFIG, CMD_LAUNCH,
                              CMD_COMPLETE, CMD_LOAD_REQUEST,
                              CMD_LOAD_RESPONSE, CMD_PAUSE,
-                             CMD_STORE_REQUEST)
+                             CMD_STORE_ACK, CMD_STORE_REQUEST,
+                             STORE_ACK_OPAQUE_BIT)
+
+STORE_ACK_OPQ = 1 << STORE_ACK_OPAQUE_BIT
 from ...lib.messages import (mk_accel_cfg_write, mk_accel_mem_rd_resp,
                              mk_accel_mem_wr_req, mk_cgra_payload, mk_ctrl,
                              mk_data, mk_inter_cgra_pkt)
@@ -233,7 +236,7 @@ def test_noc_accel_wrapper_outbound_load_store_done(cmdline_opts):
       wr_req_msgs         = [AccelMemWrType(40, DataType(123, 1))],
       done_msgs           = [],
       expected_to_noc_pkts = [
-          PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1,
+          PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, STORE_ACK_OPQ, 1,
                   PayloadType(CMD_STORE_REQUEST, DataType(123, 1), 40, CtrlType(), 0, 0)),
       ],
   )
@@ -278,7 +281,7 @@ def test_noc_accel_wrapper_single_spm_node(cmdline_opts):
       wr_req_msgs         = [AccelMemWrType(12, DataType(77, 1))],
       done_msgs           = [],
       expected_to_noc_pkts = [
-          PktType(1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1,
+          PktType(1, 0, 1, 0, 0, 0, 0, 0, 0, STORE_ACK_OPQ, 1,
                   PayloadType(CMD_STORE_REQUEST, DataType(77, 1), 12, CtrlType(), 0, 0)),
       ],
   )
@@ -437,12 +440,34 @@ def test_noc_accel_wrapper_store_before_complete_under_stall(cmdline_opts):
     dut.sim_tick()
 
   # Release NoC backpressure and collect emitted packet commands.
+  # CMD_COMPLETE must stay held even after CMD_STORE_REQUEST leaves, until
+  # CMD_STORE_ACK returns (#382).
   dut.send_to_inter_cgra_noc.rdy @= 1
   emitted_cmds = []
-  for _ in range(15):
+  ack_sent = False
+  for _ in range(25):
     dut.sim_eval_combinational()
     if dut.send_to_inter_cgra_noc.val:
-      emitted_cmds.append(int(dut.send_to_inter_cgra_noc.msg.payload.cmd))
+      cmd = int(dut.send_to_inter_cgra_noc.msg.payload.cmd)
+      emitted_cmds.append(cmd)
+    if (emitted_cmds == [CMD_STORE_REQUEST]) and not ack_sent:
+      # Verify CMD_COMPLETE does not fire before CMD_STORE_ACK arrives.
+      dut.sim_tick()
+      for _ in range(3):
+        dut.sim_eval_combinational()
+        assert not dut.send_to_inter_cgra_noc.val, \
+            "CMD_COMPLETE must wait for CMD_STORE_ACK"
+        dut.sim_tick()
+      dut.recv_from_inter_cgra_noc.val @= 1
+      dut.recv_from_inter_cgra_noc.msg @= PktType(
+          1, 3, 1, 0, 1, 1, 0, 0, 0, STORE_ACK_OPQ, 0,
+          PayloadType(CMD_STORE_ACK, DataType(), 40, CtrlType(), 0, 0))
+      dut.sim_eval_combinational()
+      assert dut.recv_from_inter_cgra_noc.rdy == 1
+      dut.sim_tick()
+      dut.recv_from_inter_cgra_noc.val @= 0
+      ack_sent = True
+      continue
     dut.sim_tick()
     if len(emitted_cmds) == 2:
       break
@@ -474,10 +499,27 @@ def _run_same_cycle_store_and_done(cmdline_opts, stall_cycles, num_prior_stores)
   dut.send_to_inter_cgra_noc.rdy   @= 1 if stall_cycles == 0 else 0
 
   emitted_cmds = []
+  acks_to_send = []
   def tick():
+    has_ack = len(acks_to_send) > 0
+    if has_ack:
+      dut.recv_from_inter_cgra_noc.val @= 1
+      dut.recv_from_inter_cgra_noc.msg @= acks_to_send[0]
+    else:
+      dut.recv_from_inter_cgra_noc.val @= 0
     dut.sim_eval_combinational()
+    ack_consumed = has_ack and bool(dut.recv_from_inter_cgra_noc.rdy)
     if dut.send_to_inter_cgra_noc.val & dut.send_to_inter_cgra_noc.rdy:
-      emitted_cmds.append(int(dut.send_to_inter_cgra_noc.msg.payload.cmd))
+      cmd = int(dut.send_to_inter_cgra_noc.msg.payload.cmd)
+      emitted_cmds.append(cmd)
+      if cmd == CMD_STORE_REQUEST:
+        acks_to_send.append(PktType(
+            1, 3, 1, 0, 1, 1, 0, 0, 0, STORE_ACK_OPQ, 0,
+            PayloadType(CMD_STORE_ACK, DataType(),
+                        dut.send_to_inter_cgra_noc.msg.payload.data_addr,
+                        CtrlType(), 0, 0)))
+    if ack_consumed:
+      acks_to_send.pop(0)
     dut.sim_tick()
 
   # Optionally back up the store path first so the final store sits behind
@@ -674,18 +716,20 @@ def test_noc_accel_wrapper_3vc_class_routing(cmdline_opts):
       # VC1: a memory request an accelerator never serves (drained).
       [PktType(1, 3, 1, 0, 1, 1, 0, 0, 0, 0, 1,
                PayloadType(CMD_LOAD_REQUEST, DataType(), 9, CtrlType(), 0, 0))],
-      # VC2: load response.
+      # VC2: load response + store ack for the outbound store (#382).
       [PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 2,
-               PayloadType(CMD_LOAD_RESPONSE, DataType(42, 1), 70, CtrlType(), 0, 0))],
+               PayloadType(CMD_LOAD_RESPONSE, DataType(42, 1), 70, CtrlType(), 0, 0)),
+       PktType(1, 3, 1, 0, 1, 1, 0, 0, 0, STORE_ACK_OPQ, 2,
+               PayloadType(CMD_STORE_ACK, DataType(), 40, CtrlType(), 0, 0))],
   ]
   to_noc = [
-      # VC0: CMD_COMPLETE to the CPU node, after the store left VC1.
+      # VC0: CMD_COMPLETE to the CPU node, after CMD_STORE_ACK returns.
       [PktType(3, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
                PayloadType(CMD_COMPLETE, DataType(), 0, CtrlType(), 0, 0))],
       # VC1: load then store, address-routed, vc_id = 1.
       [PktType(3, 2, 1, 1, 0, 1, 0, 0, 0, 0, 1,
                PayloadType(CMD_LOAD_REQUEST, DataType(), 70, CtrlType(), 0, 0)),
-       PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1,
+       PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, STORE_ACK_OPQ, 1,
                PayloadType(CMD_STORE_REQUEST, DataType(123, 1), 40, CtrlType(), 0, 0))],
       # VC2: an accelerator never sends responses.
       [],
@@ -751,11 +795,13 @@ def test_noc_accel_wrapper_2vc_class_routing(cmdline_opts):
       [PktType(0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0,
                PayloadType(CMD_LAUNCH, DataType(0, 0), 0, CtrlType(), 0, 0))],
       [PktType(2, 3, 0, 1, 1, 1, 0, 0, 0, 0, 1,
-               PayloadType(CMD_LOAD_RESPONSE, DataType(7, 1), 66, CtrlType(), 0, 0))],
+               PayloadType(CMD_LOAD_RESPONSE, DataType(7, 1), 66, CtrlType(), 0, 0)),
+       PktType(1, 3, 1, 0, 1, 1, 0, 0, 0, STORE_ACK_OPQ, 1,
+               PayloadType(CMD_STORE_ACK, DataType(), 33, CtrlType(), 0, 0))],
   ]
   to_noc = [
-      # Store first (it gates CMD_COMPLETE), then the completion; both on VC0.
-      [PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+      # Store first (it gates CMD_COMPLETE until CMD_STORE_ACK returns), then COMPLETE; both on VC0.
+      [PktType(3, 1, 1, 1, 1, 0, 0, 0, 0, STORE_ACK_OPQ, 0,
                PayloadType(CMD_STORE_REQUEST, DataType(5, 1), 33, CtrlType(), 0, 0)),
        PktType(3, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
                PayloadType(CMD_COMPLETE, DataType(), 0, CtrlType(), 0, 0))],

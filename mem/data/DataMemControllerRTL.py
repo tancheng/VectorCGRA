@@ -31,7 +31,9 @@ from ...lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ...lib.cmd_type import (
   CMD_LOAD_REQUEST,
   CMD_LOAD_RESPONSE,
+  CMD_STORE_ACK,
   CMD_STORE_REQUEST,
+  STORE_ACK_OPAQUE_BIT,
 )
 from ...lib.messages import (
   mk_dma_cmd,
@@ -43,6 +45,7 @@ from ...lib.messages import (
 )
 from ...lib.util.data_struct_attr import (
   kAttrData,
+  kAttrOpaque,
   kAttrPayload,
   kAttrRemoteSrcPort,
   kAttrSpmAddr,
@@ -108,6 +111,8 @@ class DataMemControllerRTL( Component ):
     DmaSpmReadRespType = mk_dma_spm_read_resp( DmaSpmDataType.nbits )
 
     NocRemoteSrcPortType = NocPktType.get_field_type( kAttrRemoteSrcPort )
+    OpqType              = NocPktType.get_field_type( kAttrOpaque )
+    kStoreAckOpaque      = OpqType( 1 << STORE_ACK_OPAQUE_BIT )
 
     s.num_banks_per_cgra = num_banks_per_cgra
     s.has_dma_ports      = has_dma_ports
@@ -222,6 +227,7 @@ class DataMemControllerRTL( Component ):
         data_mem_size_global,
         data_mem_size_per_bank,
         mem_access_is_combinational,
+        noc_resp_dst = num_rd_tiles,
       )
       for _ in range( num_banks_per_cgra )
     ]
@@ -319,6 +325,7 @@ class DataMemControllerRTL( Component ):
         s.recv_from_noc_load_request.msg.src_tile_id
       s.rd_noc_msg.remote_src_port @= \
         s.recv_from_noc_load_request.msg.remote_src_port
+      s.rd_noc_msg.opaque          @= s.recv_from_noc_load_request.msg.opaque
 
     if has_dma_ports:
       dma_rd_idx = num_xbar_in_rd_ports - 1
@@ -414,7 +421,13 @@ class DataMemControllerRTL( Component ):
         s.recv_from_noc_store_request.msg.payload.data_addr
       s.wr_noc_msg.data            @= \
         s.recv_from_noc_store_request.msg.payload.data
+      s.wr_noc_msg.src_cgra        @= s.recv_from_noc_store_request.msg.src
+      s.wr_noc_msg.src_tile        @= \
+        s.recv_from_noc_store_request.msg.src_tile_id
       s.wr_noc_msg.remote_src_port @= num_wr_tiles
+      s.wr_noc_msg.opaque          @= s.recv_from_noc_store_request.msg.opaque
+      s.wr_noc_msg.ack             @= \
+        s.recv_from_noc_store_request.msg.opaque[STORE_ACK_OPAQUE_BIT]
 
     if has_dma_ports:
       dma_wr_idx = num_xbar_in_wr_ports - 1
@@ -517,6 +530,7 @@ class DataMemControllerRTL( Component ):
         s.write_crossbar.send[num_banks_per_cgra].msg.src,
         NocRemoteSrcPortType,
       )
+      s.send_to_noc_store_pkt.msg.opaque            @= kStoreAckOpaque
       s.send_to_noc_store_pkt.msg.payload.cmd       @= CMD_STORE_REQUEST
       s.send_to_noc_store_pkt.msg.payload.data      @= \
         s.write_crossbar.send[num_banks_per_cgra].msg.data
@@ -584,8 +598,12 @@ class DataMemControllerRTL( Component ):
       s.send_to_noc_load_response_pkt.msg.dst_tile_id @= from_tile_id
       s.send_to_noc_load_response_pkt.msg.remote_src_port @= \
         s.response_crossbar.send[num_rd_tiles].msg.remote_src_port
-      s.send_to_noc_load_response_pkt.msg.payload.cmd       @= \
-        CMD_LOAD_RESPONSE
+      s.send_to_noc_load_response_pkt.msg.opaque          @= \
+        s.response_crossbar.send[num_rd_tiles].msg.opaque
+      if s.response_crossbar.send[num_rd_tiles].msg.ack:
+        s.send_to_noc_load_response_pkt.msg.payload.cmd   @= CMD_STORE_ACK
+      else:
+        s.send_to_noc_load_response_pkt.msg.payload.cmd   @= CMD_LOAD_RESPONSE
       s.send_to_noc_load_response_pkt.msg.payload.data      @= \
         s.response_crossbar.send[num_rd_tiles].msg.data
       s.send_to_noc_load_response_pkt.msg.payload.data_addr @= \
