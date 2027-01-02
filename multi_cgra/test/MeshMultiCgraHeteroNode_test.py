@@ -19,6 +19,7 @@ from pymtl3.stdlib.test_utils import config_model_with_cmdline_opts
 
 from ..MeshMultiCgraTemplateRTL import MeshMultiCgraTemplateRTL
 from ..NoCAccelWrapperRTL import NoCAccelWrapperRTL
+from ...noc.NoCNodeRTL import NoCNodeRTL
 from ...fu.flexible.FlexibleFuRTL import FlexibleFuRTL
 from ...fu.single.AdderRTL import AdderRTL
 from ...fu.single.MemUnitRTL import MemUnitRTL
@@ -138,7 +139,7 @@ class VecAddConstAccelRTL(Component):
           s.state <<= S_IDLE
 
 
-class VecAddConstNoCNodeRTL(Component):
+class VecAddConstNoCNodeRTL(NoCNodeRTL):
   """Pluggable NoC node combining NoCAccelWrapperRTL + VecAddConstAccelRTL.
   With local_spm_words > 0 it is a memory-home node (#411): it owns an
   SPM, serves NoC LOAD/STORE requests, and the template drives its
@@ -153,22 +154,16 @@ class VecAddConstNoCNodeRTL(Component):
                 num_noc_vcs = 1,
                 local_spm_words = 0):
 
+    super().construct(
+      InterCgraPktType,
+      multi_cgra_rows,
+      multi_cgra_columns,
+      num_noc_vcs = num_noc_vcs,
+    )
+
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
     DataType        = CgraPayloadType.get_field_type(kAttrData)
     DataAddrType    = CgraPayloadType.get_field_type(kAttrDataAddr)
-    CgraIdType      = mk_cgra_id_type(multi_cgra_columns, multi_cgra_rows)
-
-    s.node_id = InPort(CgraIdType)
-    # Same NoC interface shape as ControllerRTL / NoCAccelWrapperRTL:
-    # scalar for 1 VC, per-VC list otherwise.
-    if num_noc_vcs == 1:
-      s.recv_from_inter_cgra_noc = RecvIfcRTL(InterCgraPktType)
-      s.send_to_inter_cgra_noc   = SendIfcRTL(InterCgraPktType)
-    else:
-      s.recv_from_inter_cgra_noc = [RecvIfcRTL(InterCgraPktType)
-                                    for _ in range(num_noc_vcs)]
-      s.send_to_inter_cgra_noc   = [SendIfcRTL(InterCgraPktType)
-                                    for _ in range(num_noc_vcs)]
 
     s.wrapper = NoCAccelWrapperRTL(InterCgraPktType,
                                    multi_cgra_rows,

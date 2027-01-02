@@ -125,6 +125,7 @@ from ..lib.util.common import kVcCtrl, kVcReq, kVcResp, noc_vc_of_class
 from ..lib.util.data_struct_attr import (kAttrCmd, kAttrData, kAttrDataAddr,
                                          kAttrPayload, kAttrVcId)
 from ..noc.NoCNiRTL import NoCNiRTL
+from ..noc.NoCNodeRTL import NoCNodeRTL
 
 
 def ni_stream_route_reg(DataAddrType):
@@ -133,7 +134,7 @@ def ni_stream_route_reg(DataAddrType):
   return (1 << DataAddrType.nbits) - 1
 
 
-class NoCAccelWrapperRTL(Component):
+class NoCAccelWrapperRTL(NoCNodeRTL):
 
   def construct(s,
                 InterCgraPktType,
@@ -145,6 +146,13 @@ class NoCAccelWrapperRTL(Component):
                 enable_stream_ports = False,
                 num_noc_vcs         = 1,
                 local_spm_words     = 0):
+
+    super().construct(
+      InterCgraPktType,
+      multi_cgra_rows,
+      multi_cgra_columns,
+      num_noc_vcs = num_noc_vcs,
+    )
 
     # Derived types from InterCgraPktType.
     CgraPayloadType = InterCgraPktType.get_field_type(kAttrPayload)
@@ -194,27 +202,13 @@ class NoCAccelWrapperRTL(Component):
                               noc_vc_of_class(kVcResp, num_noc_vcs))
 
     #---------------------------------------------------------------------
-    # Interfaces
+    # Interfaces (node_id and NoC ports inherited from NoCNodeRTL)
     #---------------------------------------------------------------------
-    # Node identity on the Multi-CGRA NoC.
-    s.node_id = InPort(CgraIdType)
-
     # Address range served by the local SPM (memory-home only), driven
     # by the template from controller2addr_map like a CGRA's.
     if mem_home:
       s.address_lower = InPort(DataAddrType)
       s.address_upper = InPort(DataAddrType)
-
-    # Multi-CGRA NoC side: scalar when num_noc_vcs == 1 (legacy
-    # compatibility), per-VC list otherwise (same as ControllerRTL).
-    if num_noc_vcs == 1:
-      s.recv_from_inter_cgra_noc = RecvIfcRTL(InterCgraPktType)
-      s.send_to_inter_cgra_noc   = SendIfcRTL(InterCgraPktType)
-    else:
-      s.recv_from_inter_cgra_noc = [RecvIfcRTL(InterCgraPktType)
-                                    for _ in range(num_noc_vcs)]
-      s.send_to_inter_cgra_noc   = [SendIfcRTL(InterCgraPktType)
-                                    for _ in range(num_noc_vcs)]
 
     # Pluggable accelerator side (NoC-agnostic val/rdy).
     s.send_cfg_write   = SendIfcRTL(AccelCfgWriteType)

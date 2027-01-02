@@ -6,6 +6,7 @@ CgraRTL.py
 Author : Cheng Tan
   Date : Dec 22, 2024
 """
+from .CgraNodeRTL import CgraNodeRTL
 from ..controller.ControllerRTL import ControllerRTL
 from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
@@ -21,7 +22,7 @@ from ..lib.messages import *
 from ..lib.util.common import *
 
 
-class CgraRTL(Component):
+class CgraRTL(CgraNodeRTL):
 
   def construct(s, CgraPayloadType,
                 multi_cgra_rows,
@@ -80,38 +81,22 @@ class CgraRTL(Component):
     assert(data_mem_size_per_bank * num_banks_per_cgra <= \
            data_mem_size_global)
 
-    # Interfaces
-    if is_multi_cgra:
-      if num_noc_vcs == 1:
-        s.recv_from_inter_cgra_noc = RecvIfcRTL( NocPktType )
-        s.send_to_inter_cgra_noc   = SendIfcRTL( NocPktType )
-      else:
-        s.recv_from_inter_cgra_noc = [
-          RecvIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-        ]
-        s.send_to_inter_cgra_noc   = [
-          SendIfcRTL( NocPktType ) for _ in range( num_noc_vcs )
-        ]
-    else:
-      s.recv_from_cpu_pkt = RecvIfcRTL( CtrlPktType )
-      s.send_to_cpu_pkt   = SendIfcRTL( CtrlPktType )
+    # Interfaces (node_id, NoC/CPU, address range, boundary ports from CgraNodeRTL)
+    super().construct(
+      NocPktType, CtrlPktType, DataType, DataAddrType,
+      multi_cgra_rows, multi_cgra_columns,
+      boundary_rows      = height,
+      boundary_cols      = width,
+      num_noc_vcs        = num_noc_vcs,
+      is_multi_cgra      = is_multi_cgra,
+      has_boundary_ports = True,
+    )
     # DMA-style bidirectional interface with an Im2col engine. Only
     # exposed on the CGRA when has_im2col_engine=True; existing tests
     # use the default False.
     if has_im2col_engine:
       s.send_to_im2col_engine_pkt = SendIfcRTL(CtrlPktType)
       s.recv_from_im2col_pkt      = RecvIfcRTL(CtrlPktType)
-
-    # Interfaces on the boundary of the CGRA.
-    s.recv_data_on_boundary_south = [RecvIfcRTL(DataType) for _ in range(width )]
-    s.send_data_on_boundary_south = [SendIfcRTL(DataType) for _ in range(width )]
-    s.recv_data_on_boundary_north = [RecvIfcRTL(DataType) for _ in range(width )]
-    s.send_data_on_boundary_north = [SendIfcRTL(DataType) for _ in range(width )]
-
-    s.recv_data_on_boundary_east  = [RecvIfcRTL(DataType) for _ in range(height)]
-    s.send_data_on_boundary_east  = [SendIfcRTL(DataType) for _ in range(height)]
-    s.recv_data_on_boundary_west  = [RecvIfcRTL(DataType) for _ in range(height)]
-    s.send_data_on_boundary_west  = [SendIfcRTL(DataType) for _ in range(height)]
 
     # Components
     s.tile = [TileRTL(CtrlPktType,
@@ -146,16 +131,10 @@ class CgraRTL(Component):
     if has_ctrl_ring:
       s.ctrl_ring = CtrlRingRTL(CtrlPktType, s.num_tiles + 1,
                                 has_reduce=has_reduce)
-    s.cgra_id = InPort(CgraIdType)
-
-    # Address lower and upper bound.
-    s.address_lower = InPort(DataAddrType)
-    s.address_upper = InPort(DataAddrType)
-
     # Connections
     # Connects the controller id.
-    s.controller.cgra_id //= s.cgra_id
-    s.data_mem.cgra_id //= s.cgra_id
+    s.controller.cgra_id //= s.node_id
+    s.data_mem.cgra_id //= s.node_id
     s.controller.mem_write_pending //= s.data_mem.write_pending
 
     # Connects the address lower and upper bound.
@@ -194,7 +173,7 @@ class CgraRTL(Component):
       hb   = s.host_bridge
       ht   = s.host_tap
       ctrl = s.controller
-      hb.node_id          //= s.cgra_id
+      hb.node_id          //= s.node_id
       s.recv_from_cpu_pkt //= hb.recv_from_cpu_pkt
       s.send_to_cpu_pkt   //= hb.send_to_cpu_pkt
       if num_noc_vcs == 1:
@@ -224,7 +203,7 @@ class CgraRTL(Component):
     # Assigns tile id.
     for i in range(s.num_tiles):
       s.tile[i].tile_id //= i
-      s.tile[i].cgra_id //= s.cgra_id
+      s.tile[i].cgra_id //= s.node_id
 
     if has_ctrl_ring:
       # Connects ring with each control memory.
@@ -330,7 +309,7 @@ class CgraRTL(Component):
     if logger is not None:
       logger.log_cycle(s)
 
-    res = "||\n".join([(("\n[cgra"+str(s.cgra_id)+"_tile"+str(i)+"]: ") + x.line_trace() + x.ctrl_mem.line_trace())
+    res = "||\n".join([(("\n[cgra"+str(s.node_id)+"_tile"+str(i)+"]: ") + x.line_trace() + x.ctrl_mem.line_trace())
                        for (i,x) in enumerate(s.tile)])
     if s.has_ctrl_ring:
       res += "\n :: [" + s.ctrl_ring.line_trace() + "]    \n"

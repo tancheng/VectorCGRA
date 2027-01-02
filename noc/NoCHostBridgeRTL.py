@@ -30,6 +30,7 @@ from pymtl3.stdlib.stream.ifcs import RecvIfcRTL, SendIfcRTL
 from pymtl3.stdlib.stream.queues import NormalQueueRTL
 
 from .NoCNiRTL import NoCNiRTL
+from .NoCNodeRTL import NoCNodeRTL
 from ..lib.cmd_type import (
   CMD_COMPLETE,
   CMD_DMA_DONE,
@@ -46,7 +47,7 @@ from ..lib.util.data_struct_attr import kAttrCmd, kAttrPayload
 # NoCHostBridgeRTL
 #-------------------------------------------------------------------------
 
-class NoCHostBridgeRTL( Component ):
+class NoCHostBridgeRTL( NoCNodeRTL ):
 
   def construct( s,
                  InterCgraPktType,
@@ -57,9 +58,12 @@ class NoCHostBridgeRTL( Component ):
                  idTo2d_map,
                  num_noc_vcs = NOC_NUM_VCS ):
 
-    assert num_noc_vcs in ( 1, 2, 3 ), \
-        'num_noc_vcs must be 1 (legacy), 2 (ctrl+req/resp), or 3 (ctrl/req/resp)'
-    s.num_noc_vcs = num_noc_vcs
+    super().construct(
+      InterCgraPktType,
+      multi_cgra_rows,
+      multi_cgra_columns,
+      num_noc_vcs = num_noc_vcs,
+    )
 
     #---------------------------------------------------------------------
     # Derived types
@@ -67,7 +71,6 @@ class NoCHostBridgeRTL( Component ):
 
     CgraPayloadType  = InterCgraPktType.get_field_type( kAttrPayload )
     CmdType          = CgraPayloadType.get_field_type( kAttrCmd )
-    CgraIdType       = mk_cgra_id_type( multi_cgra_columns, multi_cgra_rows )
     IntraCgraPktType = mk_intra_cgra_pkt( multi_cgra_columns,
                                           multi_cgra_rows,
                                           num_tiles,
@@ -76,20 +79,6 @@ class NoCHostBridgeRTL( Component ):
     #---------------------------------------------------------------------
     # Interfaces
     #---------------------------------------------------------------------
-
-    s.node_id = InPort( CgraIdType )
-
-    # Mesh-side per-VC interfaces (same socket as CGRA and accel nodes).
-    if num_noc_vcs == 1:
-      s.recv_from_inter_cgra_noc = RecvIfcRTL( InterCgraPktType )
-      s.send_to_inter_cgra_noc   = SendIfcRTL( InterCgraPktType )
-    else:
-      s.recv_from_inter_cgra_noc = [
-        RecvIfcRTL( InterCgraPktType ) for _ in range( num_noc_vcs )
-      ]
-      s.send_to_inter_cgra_noc   = [
-        SendIfcRTL( InterCgraPktType ) for _ in range( num_noc_vcs )
-      ]
 
     # Host / CPU-facing packet queues.
     s.recv_from_cpu_pkt = RecvIfcRTL( IntraCgraPktType )

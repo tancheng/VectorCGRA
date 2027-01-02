@@ -50,6 +50,7 @@ from ..lib.util.common import NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
+from ..noc.NoCNodeRTL import NoCNodeRTL
 from .reduce import has_remote_reduce
 
 # Packet shape of a mesh with no CGRA (#412) when the caller passes none:
@@ -230,7 +231,7 @@ class MeshMultiCgraTemplateRTL( Component ):
 
     cgra_by_id = { cid: s.cgra[idx] for idx, cid in enumerate( cgra_ids ) }
     for cid, cgra_inst in cgra_by_id.items():
-      cgra_inst.cgra_id       //= cid
+      cgra_inst.node_id       //= cid
       cgra_inst.address_lower //= DataAddrType( controller2addr_map[cid][0] )
       cgra_inst.address_upper //= DataAddrType( controller2addr_map[cid][1] )
 
@@ -242,6 +243,10 @@ class MeshMultiCgraTemplateRTL( Component ):
         NocPktType, cgra_rows, cgra_columns,
         controller2addr_map, idTo2d_map,
         num_noc_vcs = cgra_noc_vcs,
+      )
+      assert isinstance( accel_inst, NoCNodeRTL ), (
+        f'id2node_factory[{aid}] returned {type(accel_inst).__name__}, '
+        f'expected a NoCNodeRTL subclass'
       )
       setattr( s, f'accel_{aid}', accel_inst )
       accel_inst.node_id //= aid
@@ -296,7 +301,7 @@ class MeshMultiCgraTemplateRTL( Component ):
         NocPktType, MeshPos, cgra_columns, cgra_rows, 1
       )
 
-    def _wire_mesh_node( nid, node_recv, node_send ):
+    def _wire_mesh_ports( nid, node_recv, node_send ):
       if use_vc_mesh:
         if cgra_noc_vcs == 1:
           s.mesh.send[nid][0] //= node_recv
@@ -308,6 +313,14 @@ class MeshMultiCgraTemplateRTL( Component ):
       else:
         s.mesh.send[nid] //= node_recv
         s.mesh.recv[nid] //= node_send
+
+    def _wire_mesh_node( nid, node ):
+      assert isinstance( node, NoCNodeRTL )
+      _wire_mesh_ports(
+        nid,
+        node.recv_from_inter_cgra_noc,
+        node.send_to_inter_cgra_noc,
+      )
 
     # Host bridge attachment:
     #   - Dedicated router slot(s) when host_node_ids is provided.
@@ -325,11 +338,7 @@ class MeshMultiCgraTemplateRTL( Component ):
       ]
       for k, h in enumerate( host_ids ):
         s.host_bridge[k].node_id //= h
-        _wire_mesh_node(
-          h,
-          s.host_bridge[k].recv_from_inter_cgra_noc,
-          s.host_bridge[k].send_to_inter_cgra_noc,
-        )
+        _wire_mesh_node( h, s.host_bridge[k] )
         if len( host_ids ) == 1:
           s.recv_from_cpu_pkt //= s.host_bridge[0].recv_from_cpu_pkt
           s.send_to_cpu_pkt   //= s.host_bridge[0].send_to_cpu_pkt
@@ -338,11 +347,7 @@ class MeshMultiCgraTemplateRTL( Component ):
           s.send_to_cpu_pkt[k]   //= s.host_bridge[k].send_to_cpu_pkt
 
       for nid, node in noc_node_by_id.items():
-        _wire_mesh_node(
-          nid,
-          node.recv_from_inter_cgra_noc,
-          node.send_to_inter_cgra_noc,
-        )
+        _wire_mesh_node( nid, node )
     else:
       s.host_bridge = NoCHostBridgeRTL(
         NocPktType, cgra_rows, cgra_columns, max_num_tiles,
@@ -372,13 +377,9 @@ class MeshMultiCgraTemplateRTL( Component ):
           c0.send_to_inter_cgra_noc[v] //= ht.recv_from_cgra[v]
           ht.send_to_cgra[v]           //= c0.recv_from_inter_cgra_noc[v]
 
-      _wire_mesh_node( 0, s.host_tap.recv_from_mesh, s.host_tap.send_to_mesh )
+      _wire_mesh_ports( 0, s.host_tap.recv_from_mesh, s.host_tap.send_to_mesh )
       for nid in range( 1, total_nodes ):
-        _wire_mesh_node(
-          nid,
-          noc_node_by_id[nid].recv_from_inter_cgra_noc,
-          noc_node_by_id[nid].send_to_inter_cgra_noc,
-        )
+        _wire_mesh_node( nid, noc_node_by_id[nid] )
 
     # Connects the tiles on the boundary of each two adjacent CGRAs.
     for cgra_row in range( cgra_rows ):

@@ -86,7 +86,7 @@ class TestHarness(Component):
     s.sink_out_south_boundary = TestSinkRTL(DataType, sink_out_south_boundary)
 
     # Connections
-    s.dut.cgra_id //= cgra_id
+    s.dut.node_id //= cgra_id
     s.dut.recv_from_cpu_pkt //= s.src_ctrl_pkt.send
 
     # Connects memory address upper and lower bound for each CGRA.

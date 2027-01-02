@@ -141,7 +141,7 @@ class IntegratedIm2ColWithCgraRTL(Component):
     s.engine.recv_cmd_pkt //= s.cgra.send_to_im2col_engine_pkt
 
     # Pass-through wiring to CgraRTL.
-    s.cgra.cgra_id       //= s.cgra_id
+    s.cgra.node_id       //= s.cgra_id
     s.cgra.address_lower //= s.address_lower
     s.cgra.address_upper //= s.address_upper
 
