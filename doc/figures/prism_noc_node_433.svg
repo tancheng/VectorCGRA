@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" width="900" height="540" role="img">
+  <title>PrismNoCNodeRTL before and after #433: 32-bit CGRA only vs. heterogeneous NoC Edge-LLM node</title>
+  <defs>
+    <marker id="a_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/></marker>
+    <marker id="s_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="0.2" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 5.6,0 L 0,1.75 L 5.6,3.5 L 4.26,1.75 Z" fill="#000000"/></marker>
+    <marker id="a_c51717" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <text x="229" y="22" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11" fill="#000000" text-anchor="middle" font-weight="bold">Before (master): Homogeneous 32-bit CGRA / Im2col Only</text>
+  <text x="671" y="22" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11" fill="#000000" text-anchor="middle" font-weight="bold">After (#433): PrismNoCNodeRTL as a Mesh Node</text>
+
+  <!-- Left panel: Before -->
+  <rect x="14" y="32" width="430" height="330" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="22" y="46" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#555555" font-style="italic">No low-bit Edge-LLM accelerator node on NoCAccelWrapperRTL</text>
+
+  <rect x="34" y="68" width="180" height="175" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="124" y="84" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9.5" fill="#000000" text-anchor="middle" font-weight="bold">Node 0: VectorCGRA</text>
+  <rect x="46" y="96" width="156" height="24" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="124" y="112" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#000000" text-anchor="middle">NoCNiRTL + ControllerRTL</text>
+  <rect x="46" y="128" width="156" height="46" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="124" y="146" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">2x2 / 4x4 32-bit Tiles</text>
+  <text x="124" y="162" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" fill="#c51717" text-anchor="middle">no inline W4A8 / 1.58b unpacker</text>
+  <rect x="46" y="182" width="156" height="48" fill="#ecffd7" stroke="#2b5400" stroke-width="0.9"/>
+  <text x="124" y="201" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-weight="bold">Local SPM</text>
+  <text x="124" y="216" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" fill="#000000" text-anchor="middle">packed INT4/trit unpacked on CPU</text>
+
+  <rect x="242" y="68" width="184" height="175" fill="#f8f8f8" stroke="#888888" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="334" y="86" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9.5" fill="#555555" text-anchor="middle" font-weight="bold">Node 1: Accel Slot</text>
+  <text x="334" y="126" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#555555" text-anchor="middle">Only Im2colNoCNodeRTL</text>
+  <text x="334" y="142" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle">No W4A8 dot-product node</text>
+  <text x="334" y="158" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle">No multiplier-free ternary node</text>
+  <text x="334" y="174" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle">No ReLU / gated Mul-ReLU node</text>
+
+  <path d="M 134,274 L 324,274" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="124" cy="274" r="9" fill="#ffffff" stroke="#000000"/><text x="124" y="277" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle" font-weight="bold">R0</text>
+  <path d="M 124,243 L 124,265" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="334" cy="274" r="9" fill="#ffffff" stroke="#888888"/><text x="334" y="277" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" fill="#666666" text-anchor="middle" font-weight="bold">R1</text>
+  <text x="229" y="318" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#000000" text-anchor="middle" font-style="italic">Edge-LLM low-bit ops had to run in standalone SV outside VectorCGRA</text>
+
+  <!-- Right panel: After -->
+  <rect x="456" y="32" width="430" height="330" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="464" y="46" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#555555" font-style="italic">MeshMultiCgraTemplateRTL(1x2, id2node_factory={1: PrismNoCNodeRTL})</text>
+
+  <rect x="598" y="54" width="58" height="24" fill="#f3f3f3" stroke="#000000" stroke-width="0.9"/>
+  <text x="627" y="70" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9" text-anchor="middle" font-weight="bold">Host</text>
+  <path d="M 627,78 L 627,96" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+
+  <rect x="470" y="96" width="186" height="170" fill="#e8f6ff" stroke="#004455" stroke-width="1.1"/>
+  <text x="563" y="111" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9.5" text-anchor="middle" font-weight="bold">Node 0: CGRA 0 (unchanged)</text>
+  <rect x="480" y="120" width="166" height="24" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="563" y="136" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle">NoCNiRTL + ControllerRTL</text>
+  <rect x="480" y="150" width="166" height="28" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="563" y="168" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" text-anchor="middle">2x2 VectorCGRA tiles + ctrl ring</text>
+  <rect x="480" y="186" width="166" height="70" fill="#ecffd7" stroke="#2b5400" stroke-width="0.9"/>
+  <text x="563" y="202" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9" text-anchor="middle" font-weight="bold">Shared CGRA 0 SPM</text>
+  <text x="563" y="216" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle">src_a_base: 4xINT8 / i32</text>
+  <text x="563" y="228" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle">src_b_base: 4xINT4 / 4x2b trit</text>
+  <text x="563" y="240" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle">dst_base: result words</text>
+
+  <rect x="676" y="96" width="198" height="170" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="775" y="111" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9.5" text-anchor="middle" font-weight="bold">Node 1: PrismNoCNodeRTL (new)</text>
+  <rect x="686" y="120" width="178" height="20" fill="#ffffff" stroke="#000000" stroke-width="0.9"/>
+  <text x="775" y="133" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" text-anchor="middle">NoCNiRTL + NoCAccelWrapperRTL</text>
+  <rect x="686" y="146" width="178" height="112" fill="#ecffd7" stroke="#2b5400" stroke-width="0.9"/>
+  <text x="775" y="160" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9" text-anchor="middle" font-weight="bold">PrismCoreRTL (PyMTL3 -> SV)</text>
+  <text x="775" y="174" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle">CSR 0..4: mode, len, src_a, src_b, dst</text>
+  <text x="775" y="187" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" fill="#c51717" text-anchor="middle" font-weight="bold">Inline Unpacker: 4xINT8 + 4xINT4 / trit</text>
+  <text x="775" y="201" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle">0: W4A8_DOT (4-lane MAC reduce)</text>
+  <text x="775" y="213" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle">1: TERNARY_ADD (multiplier-free)</text>
+  <text x="775" y="225" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle">2: RELU_ACT  |  3: MUL_RELU</text>
+  <text x="775" y="241" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" fill="#555555" text-anchor="middle">VerilogTranslationPass verified</text>
+
+  <path d="M 572,296 L 766,296" fill="none" stroke="#000000" stroke-width="1.3" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="563" cy="296" r="9" fill="#ffffff" stroke="#000000"/><text x="563" y="299" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle" font-weight="bold">R0</text>
+  <path d="M 563,266 L 563,287" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <circle cx="775" cy="296" r="9" fill="#ffffff" stroke="#000000"/><text x="775" y="299" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" text-anchor="middle" font-weight="bold">R1</text>
+  <path d="M 775,266 L 775,287" fill="none" stroke="#000000" stroke-width="0.95" marker-end="url(#a_000000)" marker-start="url(#s_000000)"/>
+  <text x="669" y="288" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.5" fill="#555555" text-anchor="middle" font-style="italic">Unified NoC (0 new opcodes)</text>
+
+  <text x="470" y="324" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717">① CMD_CONFIG ×5 (CSR 0..4) + CMD_LAUNCH   host → node 1</text>
+  <text x="470" y="336" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717">② LOAD_REQUEST (src_a, src_b) → CGRA 0 SPM   ③ inline unpack + ALU</text>
+  <text x="470" y="348" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717">④ STORE_REQUEST (dst) → CGRA 0 SPM   ⑤ CMD_COMPLETE → host</text>
+
+  <!-- Comparison Table -->
+  <rect x="14" y="378" width="126" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="378" width="366" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="378" width="380" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <text x="148" y="393" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Before (master)</text>
+  <text x="514" y="393" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">After (#433)</text>
+
+  <rect x="14" y="400" width="126" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="400" width="366" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="400" width="380" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <text x="22" y="415" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">NoC / Controller</text>
+  <text x="148" y="415" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5">Only Im2colNoCNodeRTL on NoCAccelWrapperRTL</text>
+  <text x="514" y="415" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#c51717" font-weight="bold">Pluggable PrismNoCNodeRTL; 0 changes to NoC/Controller</text>
+
+  <rect x="14" y="422" width="126" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="422" width="366" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="422" width="380" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <text x="22" y="437" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Edge-LLM Ops</text>
+  <text x="148" y="437" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5">32-bit CGRA ops only; CPU unpacks INT4/trits</text>
+  <text x="514" y="437" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#c51717" font-weight="bold">Hardware W4A8_DOT, mul-free TERNARY_ADD, RELU, MUL_RELU</text>
+
+  <rect x="14" y="444" width="126" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="444" width="366" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="444" width="380" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <text x="22" y="459" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Opcodes</text>
+  <text x="148" y="459" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5">Fixed set in lib/cmd_type.py</text>
+  <text x="514" y="459" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#c51717" font-weight="bold">0 new opcodes (standard CMD_CONFIG CSR 0..4 + CMD_LAUNCH)</text>
+
+  <rect x="14" y="466" width="126" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="466" width="366" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="466" width="380" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <text x="22" y="481" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Verification</text>
+  <text x="148" y="481" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5">—</text>
+  <text x="514" y="481" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#c51717" font-weight="bold">5/5 pytest PASS (4 MeshMultiCgra E2E + VerilogTranslationPass)</text>
+</svg>
