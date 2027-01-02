@@ -28,7 +28,7 @@ from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.messages import *
 from ..lib.opt_type import *
-from ..lib.util.common import NOC_NUM_VCS
+from ..lib.util.common import NOC_FLIT_WIDTH, NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
@@ -52,7 +52,7 @@ class MeshMultiCgraRTL( Component ):
                  num_noc_vcs            = NOC_NUM_VCS,
                  noc_credit_line        = 2,
                  noc_chl_lat            = 0,
-                 noc_flit_width         = None,
+                 noc_flit_width         = NOC_FLIT_WIDTH,
                  host_node_ids          = None ):
 
     # Derives all types from CgraPayloadType.
@@ -155,12 +155,10 @@ class MeshMultiCgraRTL( Component ):
       cgra_inst.address_lower //= DataAddrType( controller2addr_map[cid][0] )
       cgra_inst.address_upper //= DataAddrType( controller2addr_map[cid][1] )
 
-    # Inter-CGRA NoC: credit-based multi-VC mesh by default (#397), with
-    # optional fixed-width multi-flit transport (#59) behind
-    # noc_flit_width != None, and legacy single-VC MeshNetworkRTL
-    # retained behind use_vc_mesh = False.
-    assert noc_flit_width is None or use_vc_mesh, \
-        'noc_flit_width requires use_vc_mesh = True'
+    # Inter-CGRA NoC: multi-flit credit-based multi-VC mesh by default
+    # (#59, #397), with single-flit MeshNetworkCreditRTL behind
+    # noc_flit_width = None and legacy MeshNetworkRTL behind
+    # use_vc_mesh = False.
     if use_vc_mesh:
       if noc_flit_width is not None:
         s.mesh = NoCMflitMeshRTL(

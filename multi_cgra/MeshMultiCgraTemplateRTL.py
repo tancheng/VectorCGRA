@@ -46,7 +46,7 @@ from ..lib.basic.val_rdy.ifcs import ValRdyRecvIfcRTL as RecvIfcRTL
 from ..lib.basic.val_rdy.ifcs import ValRdySendIfcRTL as SendIfcRTL
 from ..lib.messages import *
 from ..lib.opt_type import *
-from ..lib.util.common import NOC_NUM_VCS
+from ..lib.util.common import NOC_FLIT_WIDTH, NOC_NUM_VCS
 from ..lib.util.data_struct_attr import *
 from ..noc.NoCHostBridgeRTL import NoCHostBridgeRTL
 from ..noc.NoCHostTapRTL import NoCHostTapRTL
@@ -75,7 +75,7 @@ class MeshMultiCgraTemplateRTL( Component ):
                  num_noc_vcs     = NOC_NUM_VCS,
                  noc_credit_line = 2,
                  noc_chl_lat     = 0,
-                 noc_flit_width  = None,
+                 noc_flit_width  = NOC_FLIT_WIDTH,
                  host_node_ids   = None,
                  id2node_factory = None,
                  max_num_tiles    = None,
@@ -281,11 +281,10 @@ class MeshMultiCgraTemplateRTL( Component ):
     # Every non-host node attaches to the mesh the same way.
     noc_node_by_id = { **cgra_by_id, **accel_by_id }
 
-    # Inter-CGRA NoC (#397, #59): pymtl3-net@c7b3d11 natively supports
-    # 1x1, 1xN, Nx1, and MxN in MeshNetworkCreditRTL,
-    # MeshNetworkMflitCreditRTL, and MeshNetworkRTL.
-    assert noc_flit_width is None or use_vc_mesh, \
-        'noc_flit_width requires use_vc_mesh = True'
+    # Inter-CGRA NoC (#59, #397): multi-flit credit-based multi-VC mesh
+    # by default (noc_flit_width = NOC_FLIT_WIDTH), with single-flit
+    # MeshNetworkCreditRTL behind noc_flit_width = None and legacy
+    # MeshNetworkRTL behind use_vc_mesh = False.
     MeshPos = mk_mesh_pos( cgra_columns, cgra_rows )
     if use_vc_mesh:
       if noc_flit_width is not None:
